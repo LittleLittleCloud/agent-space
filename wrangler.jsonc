@@ -49,11 +49,13 @@
     "crons": ["*/5 * * * *"]
   },
   "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": false,
 
   // Remote environments. The top level above is local dev (`wrangler dev`) and tests.
   // Bindings and vars are not inherited by environments, so each one lists them all.
   // CI deploys `preview` on every push to main and `production` on a `v*` tag.
-  // Create each environment's resources once (see README › Deploying) and paste the IDs here.
+  // Resource IDs below are real (LittleLittleCloud account); local dev above keeps placeholders.
   "env": {
     "preview": {
       "name": "agent-space-preview",
@@ -61,11 +63,11 @@
         {
           "binding": "DB",
           "database_name": "agent-space-preview",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "3665222f-7f09-45f0-8543-005b4b8a7b8e",
           "migrations_dir": "drizzle"
         }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "b485f3e9b3cc4e54b4c3dd16d7a71e5c" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }],
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
@@ -74,12 +76,12 @@
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
       ],
       "vars": {
-        "APP_URL": "https://agent-space-preview.example.workers.dev",
+        "APP_URL": "https://agent-space-preview.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "preview",
         "EMAIL_FROM": "noreply@agent-space.example.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
-        "VAPID_PUBLIC_KEY": ""
+        "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
       }
     },
     "production": {
@@ -88,11 +90,11 @@
         {
           "binding": "DB",
           "database_name": "agent-space",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "3fb01baf-2ead-4b65-84ba-356192c86605",
           "migrations_dir": "drizzle"
         }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "3a025be277844901ac0a95d561ddfcdb" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
@@ -101,12 +103,12 @@
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
       ],
       "vars": {
-        "APP_URL": "https://agent-space.example.workers.dev",
+        "APP_URL": "https://agent-space.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "production",
         "EMAIL_FROM": "noreply@agent-space.example.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
-        "VAPID_PUBLIC_KEY": ""
+        "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
       }
     }
   }
