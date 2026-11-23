@@ -101,6 +101,13 @@ URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev
 
 All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then uploads a preview version with `wrangler versions upload --preview-alias pr-<n>` and comments its URL on the PR. That version runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue; a PR's pending migrations are applied to the preview database. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
 
+### Releasing to production
+
+1. In a PR, add an entry for the new version at the top of `src/releases.ts` (date, notes in English and Chinese). Merge it.
+2. Tag `main` and push the tag: `git tag -a v0.2.1 -m "…" && git push origin v0.2.1`.
+
+The production job refuses a tag that has no entry in `src/releases.ts`. The footer of every page shows the running version (`APP_VERSION`, injected at deploy: the tag in production, `main@<sha>` on preview, `pr-<n>@<sha>` on PR previews, `dev` locally) and links to `/releases`.
+
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
 Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview`; production uses `agent-space` / `agent-space-notify`.

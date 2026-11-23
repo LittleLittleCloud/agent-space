@@ -39,7 +39,7 @@ jobs:
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply DB --remote --env preview
       - name: Deploy
-        run: npx wrangler deploy --env preview
+        run: npx wrangler deploy --env preview --var "APP_VERSION:main@${GITHUB_SHA::7}"
 
   production:
     needs: ci
@@ -56,8 +56,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Require release notes for this tag
+        run: |
+          grep -q "version: \"${GITHUB_REF_NAME}\"" src/releases.ts || {
+            echo "::error::src/releases.ts has no entry for ${GITHUB_REF_NAME}. Add release notes in a PR, merge it, then tag."
+            exit 1
+          }
       - run: npm ci
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply DB --remote --env production
       - name: Deploy
-        run: npx wrangler deploy --env production
+        # The tag name is the version shown in the footer and matched against src/releases.ts.
+        run: npx wrangler deploy --env production --var "APP_VERSION:${GITHUB_REF_NAME}"

@@ -5,7 +5,9 @@ import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
 import type { SpaceSummary } from "./platform/spaces";
+import { RELEASES } from "./releases";
 import { spaceTypes } from "./spaces/registry";
+import { appVersion } from "./version";
 
 const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
 
@@ -58,6 +60,10 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, children }) => {
           </nav>
         </header>
         <main>{children}</main>
+        <footer class="site-footer">
+          <span>Agent Space <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
+          <a href="/releases">{m.footer.releaseNotes}</a>
+        </footer>
         <script type="application/json" id="i18n">{raw(safeJson({ locale, strings: clientStrings(locale) }))}</script>
         <script type="module" src="/app.js"></script>
       </body>
@@ -267,6 +273,28 @@ export const ConsentPage: FC<{
             <button type="submit" name="decision" value="approve">{m.allow}</button>
           </div>
         </form>
+      </section>
+    </Layout>
+  );
+};
+
+export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({ locale, user }) => {
+  const m = messagesFor(locale).releases;
+  const running = appVersion();
+  return (
+    <Layout locale={locale} title={m.title} user={user} page="releases">
+      <section>
+        <h1>{m.title}</h1>
+        <p class="muted">{m.running(running)}</p>
+        {RELEASES.map((r) => (
+          <article class="card release" id={r.version}>
+            <h2>
+              {r.version} <span class="muted">· {r.date}</span>
+              {r.version === running ? <span class="pill">{m.current}</span> : null}
+            </h2>
+            <ul>{r.notes[locale].map((note) => <li>{note}</li>)}</ul>
+          </article>
+        ))}
       </section>
     </Layout>
   );
