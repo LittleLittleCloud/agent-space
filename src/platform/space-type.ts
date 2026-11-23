@@ -53,6 +53,13 @@ export type WritePlan<R = unknown> = {
   activity: ActivityRecord;
 };
 
+/**
+ * A write tool that decides nothing should change (a dry run, or every row
+ * already present) returns this instead: no statements, no seq increment,
+ * no activity row, no idempotency record.
+ */
+export type NoWrite<R = unknown> = { noWrite: true; result: R };
+
 type ToolBase<S extends z.ZodRawShape> = {
   /** Unprefixed tool name, e.g. "log_feed". Root MCP exposes it as "<type>_<name>". */
   name: string;
@@ -74,7 +81,7 @@ export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
    * Optional per-tool authorization beyond minRole, e.g. "editing someone
    * else's record requires admin". Throw SpaceError("forbidden") to refuse.
    */
-  plan(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<WritePlan>;
+  plan(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<WritePlan | NoWrite>;
 };
 
 export type SpaceTool = ReadTool<any> | WriteTool<any>;

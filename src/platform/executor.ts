@@ -65,6 +65,7 @@ export async function executeTool(
   }
 
   const plan = await tool.plan(ctx, args);
+  if ("noWrite" in plan) return { result: plan.result };
   const at = ctx.now.getTime();
   const statements: D1PreparedStatement[] = [
     env.DB.prepare("UPDATE space SET seq = seq + 1 WHERE id = ?").bind(space.id),

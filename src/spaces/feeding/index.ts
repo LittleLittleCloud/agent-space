@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import * as z from "zod/v4";
 
 import { activity, membership } from "../../db/schema";
@@ -12,7 +12,7 @@ import {
 } from "../../lib/time";
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
-import { defineSpaceType, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
+import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
 import { DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
 const ML_PER_OZ = 29.5735;
@@ -62,6 +62,7 @@ const text = {
     length: (v: string) => `身长 ${v}`,
     head: (v: string) => `头围 ${v}`,
     birthInfo: (who: string) => `${who} 更新了出生信息`,
+    imported: (who: string, n: number) => `${who} 导入了 ${n} 条历史记录`,
   },
   en: {
     method: { breast_left: "breast (left)", breast_right: "breast (right)", bottle_breastmilk: "bottle, breast milk", bottle_formula: "formula bottle", solid: "solids" } as Record<Method, string>,
@@ -78,6 +79,7 @@ const text = {
     length: (v: string) => `length ${v}`,
     head: (v: string) => `head ${v}`,
     birthInfo: (who: string) => `${who} updated the birth details`,
+    imported: (who: string, n: number) => `${who} imported ${n} past ${n === 1 ? "entry" : "entries"}`,
   },
 };
 
@@ -614,9 +616,15 @@ const undoLast: WriteTool<Record<string, never>> = {
   input: {},
   async plan(ctx) {
     const recent = await ctx.db
-      .select({ seq: activity.seq, action: activity.action, entityId: activity.entityId, summary: activity.summary, data: activity.data })
+      .select({ seq: activity.seq, action: activity.action, entityType: activity.entityType, entityId: activity.entityId, summary: activity.summary, data: activity.data })
       .from(activity)
-      .where(and(eq(activity.spaceId, ctx.space.id), eq(activity.actorUserId, ctx.actor.userId), eq(activity.entityType, "feeding_event")))
+      .where(
+        and(
+          eq(activity.spaceId, ctx.space.id),
+          eq(activity.actorUserId, ctx.actor.userId),
+          inArray(activity.entityType, ["feeding_event", IMPORT_ENTITY]),
+        ),
+      )
       .orderBy(desc(activity.seq))
       .limit(50);
     const undone = new Set<number>();
@@ -626,6 +634,7 @@ const undoLast: WriteTool<Record<string, never>> = {
     }
     const target = recent.find((row) => row.action !== "undo" && !undone.has(row.seq));
     if (!target) throw new SpaceError("nothing_to_undo", "You have no recent changes to undo in this space.");
+    if (target.entityType === IMPORT_ENTITY) return undoImport(ctx, target);
 
     const current = await loadEvent(ctx, target.entityId);
     const data = JSON.parse(target.data) as { before?: ReturnType<typeof snapshot> };
@@ -648,6 +657,202 @@ const undoLast: WriteTool<Record<string, never>> = {
     };
   },
 };
+
+// ---------------------------------------------------------------------------
+// Bulk import
+// ---------------------------------------------------------------------------
+
+const IMPORT_ENTITY = "feeding_import";
+const MAX_IMPORT_ROWS = 1000;
+
+const importTime = (what: string) => z.string().describe(`${what}. ISO 8601: local "2026-11-23T03:00" in the space time zone, or with an offset.`);
+
+const importRow = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("feed"),
+    method: z.enum(FEED_METHODS),
+    amount: z.number().positive().max(1000).optional(),
+    unit,
+    durationMin: z.number().int().positive().max(240).optional(),
+    occurredAt: importTime("When the feed started"),
+    note,
+  }),
+  z.strictObject({ kind: z.literal("diaper"), diaper: z.enum(DIAPER_KINDS), occurredAt: importTime("When the diaper was changed"), note }),
+  z.strictObject({ kind: z.literal("sleep"), occurredAt: importTime("When the baby fell asleep"), endedAt: importTime("When the baby woke up"), note }),
+  z.strictObject({
+    kind: z.literal("weight"),
+    weight: z.number().positive(),
+    unit: weightUnit,
+    length: z.number().positive().optional(),
+    headCircumference: z.number().positive().optional(),
+    lengthUnit,
+    occurredAt: importTime("When the baby was weighed"),
+    note,
+  }),
+]);
+type ImportRow = z.infer<typeof importRow>;
+
+function importedEvent(ctx: ToolContext, row: ImportRow): Event {
+  const occurredAt = parseTime(ctx, row.occurredAt, "occurredAt");
+  const common = { occurredAt, note: row.note ?? null };
+  switch (row.kind) {
+    case "feed":
+      return newEvent(ctx, {
+        ...common,
+        kind: "feed",
+        method: row.method,
+        amountMl: toMl(ctx, row.amount, row.unit),
+        endedAt: row.durationMin ? new Date(occurredAt.getTime() + row.durationMin * 60_000) : null,
+      });
+    case "diaper":
+      return newEvent(ctx, { ...common, kind: "diaper", diaper: row.diaper });
+    case "sleep": {
+      const endedAt = parseTime(ctx, row.endedAt, "endedAt");
+      if (endedAt.getTime() <= occurredAt.getTime()) throw new SpaceError("invalid_input", "endedAt must be after occurredAt.");
+      return newEvent(ctx, { ...common, kind: "sleep", endedAt });
+    }
+    case "weight":
+      return newEvent(ctx, {
+        ...common,
+        kind: "weight",
+        weightG: weightG(ctx, row.weight, row.unit),
+        lengthCm: row.length === undefined ? null : lengthCm(ctx, row.length, row.lengthUnit, LENGTH_RANGE_CM, "Length"),
+        headCm: row.headCircumference === undefined ? null : lengthCm(ctx, row.headCircumference, row.lengthUnit, HEAD_RANGE_CM, "Head circumference"),
+      });
+  }
+}
+
+/** Two entries are the same record when kind, times and the main measurement match. */
+function fingerprint(e: Event): string {
+  const r = (v: number | null) => (v === null ? "" : String(Math.round(v)));
+  return [e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? "", e.method ?? "", r(e.amountMl), e.diaper ?? "", r(e.weightG)].join("|");
+}
+
+/** Inserts any number of events in one statement (D1 counts statements, not rows). */
+function insertEvents(env: Env, events: Event[]): D1PreparedStatement {
+  const rows = events.map(snapshot);
+  const cols = EVENT_COLUMNS.split(", ");
+  const keys = ["id", "spaceId", "kind", "occurredAt", "endedAt", "method", "amountMl", "diaper", "weightG", "lengthCm", "headCm", "note", "createdBy", "createdVia", "recordedAt", "updatedAt", "deletedAt"];
+  return env.DB.prepare(
+    `INSERT INTO feeding_event (${cols.join(", ")}) SELECT ${keys.map((k) => `json_extract(value, '$.${k}')`).join(", ")} FROM json_each(?)`,
+  ).bind(JSON.stringify(rows));
+}
+
+type ImportRowResult = { index: number; status: "imported" | "duplicate" | "invalid"; eventId?: string; error?: string; event?: ReturnType<typeof present> };
+
+const importShape = {
+  events: z
+    .array(importRow)
+    .min(1)
+    .max(MAX_IMPORT_ROWS)
+    .describe("Past entries, each { kind: feed | diaper | sleep | weight, ...the same fields as log_feed / log_diaper / log_weight }. occurredAt is required; sleeps need endedAt."),
+  atomic: z.boolean().default(true).describe("true (default): if any row is invalid, nothing is imported. false: import the valid rows and report the invalid ones."),
+  dryRun: z.boolean().default(false).describe("Validate and return what would be stored without writing anything."),
+};
+
+const importEvents: WriteTool<typeof importShape> = {
+  kind: "write",
+  name: "import_events",
+  title: "Import past entries",
+  description:
+    `Bulk-import history (e.g. from another app's export), up to ${MAX_IMPORT_ROWS} rows per call. Rows identical to an existing entry are skipped as duplicates, so re-running an import never double-logs; pass a clientRequestId too. Try dryRun first for large imports. undo_last reverts a whole import.`,
+  minRole: "member",
+  input: importShape,
+  async plan(ctx, input): Promise<WritePlan | NoWrite> {
+    const rows: (ImportRowResult & { built?: Event })[] = input.events.map((row, index) => {
+      try {
+        return { index, status: "imported" as const, built: importedEvent(ctx, row) };
+      } catch (error) {
+        if (!(error instanceof SpaceError)) throw error;
+        return { index, status: "invalid" as const, error: error.message };
+      }
+    });
+
+    const invalid = rows.filter((r) => r.status === "invalid");
+    if (invalid.length && input.atomic) {
+      throw new SpaceError(
+        "invalid_input",
+        `Nothing imported: ${invalid.length} of ${rows.length} rows are invalid. Fix them, or pass atomic=false to import the rest.`,
+        { invalidRows: invalid.map(({ index, error }) => ({ index, error })) },
+      );
+    }
+
+    const built = rows.filter((r) => r.built).map((r) => r.built!);
+    const seen = new Set<string>();
+    if (built.length) {
+      const times = built.map((e) => e.occurredAt.getTime());
+      const existing = await ctx.db
+        .select()
+        .from(feedingEvent)
+        .where(
+          and(
+            eq(feedingEvent.spaceId, ctx.space.id),
+            isNull(feedingEvent.deletedAt),
+            gte(feedingEvent.occurredAt, new Date(Math.min(...times))),
+            lte(feedingEvent.occurredAt, new Date(Math.max(...times))),
+          ),
+        );
+      for (const e of existing) seen.add(fingerprint(e));
+    }
+    for (const row of rows) {
+      if (!row.built) continue;
+      const key = fingerprint(row.built);
+      if (seen.has(key)) row.status = "duplicate";
+      seen.add(key);
+    }
+
+    const toInsert = rows.filter((r) => r.status === "imported").map((r) => r.built!);
+    const count = (status: ImportRowResult["status"]) => rows.filter((r) => r.status === status).length;
+    const result = {
+      dryRun: input.dryRun,
+      imported: input.dryRun ? 0 : toInsert.length,
+      ...(input.dryRun ? { wouldImport: toInsert.length } : {}),
+      duplicates: count("duplicate"),
+      invalid: count("invalid"),
+      rows: rows.map(({ built, ...r }) => ({
+        ...r,
+        ...(built && r.status === "imported" ? (input.dryRun ? { event: present(ctx, built) } : { eventId: built.id }) : {}),
+      })),
+    };
+    if (input.dryRun || toInsert.length === 0) return { noWrite: true, result };
+
+    const batchId = crypto.randomUUID();
+    return {
+      statements: [insertEvents(ctx.env, toInsert)],
+      result: { batchId, ...result },
+      activity: {
+        entityType: IMPORT_ENTITY,
+        entityId: batchId,
+        action: "import",
+        summary: t(ctx).imported(ctx.actor.displayName, toInsert.length),
+        data: { after: { eventIds: toInsert.map((e) => e.id) } },
+        // History, not news: don't wake the family for an import.
+        notify: false,
+      },
+    };
+  },
+};
+
+/** Soft-deletes what an import added (entries already deleted since stay as they are). */
+function undoImport(ctx: ToolContext, target: { seq: number; entityId: string; summary: string; data: string }): WritePlan {
+  const { after } = JSON.parse(target.data) as { after?: { eventIds?: string[] } };
+  const eventIds = after?.eventIds ?? [];
+  return {
+    statements: [
+      ctx.env.DB.prepare(
+        "UPDATE feeding_event SET deleted_at = ?, updated_at = ? WHERE space_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+      ).bind(ctx.now.getTime(), ctx.now.getTime(), ctx.space.id, JSON.stringify(eventIds)),
+    ],
+    result: { undid: target.summary, removed: eventIds.length },
+    activity: {
+      entityType: IMPORT_ENTITY,
+      entityId: target.entityId,
+      action: "undo",
+      summary: t(ctx).undone(ctx.actor.displayName, target.summary),
+      data: { undoesSeq: target.seq, after: { eventIds } },
+    },
+  };
+}
 
 const listEvents: ReadTool<{
   kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight" }>>;
@@ -799,11 +1004,12 @@ export const feedingSpace = defineSpaceType({
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
     "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end.",
     "After every write, repeat the stored entry back to the user. If they say it is wrong, call update_event, or undo_last for their latest change.",
+    "Moving from another app: convert its export to import_events rows (dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
     "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
     "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, setBirthInfo, updateEvent, deleteEvent, undoLast, listEvents, summarize],
+  tools: [logFeed, logDiaper, logSleep, logWeight, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId)],
 });
