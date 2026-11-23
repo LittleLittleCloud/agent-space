@@ -73,19 +73,20 @@
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
       },
       "send_email": [
-        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
+        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@feed.littlelittlecloud.com"] }
       ],
       "vars": {
         "APP_URL": "https://agent-space-preview.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "preview",
-        "EMAIL_FROM": "noreply@agent-space.example.com",
+        "EMAIL_FROM": "noreply@feed.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
-        "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
       }
     },
     "production": {
       "name": "agent-space",
+      "routes": [{ "pattern": "feed.littlelittlecloud.com", "custom_domain": true }],
       "d1_databases": [
         {
           "binding": "DB",
@@ -100,14 +101,14 @@
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
       "send_email": [
-        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
+        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@feed.littlelittlecloud.com"] }
       ],
       "vars": {
-        "APP_URL": "https://agent-space.g2260578356.workers.dev",
+        "APP_URL": "https://feed.littlelittlecloud.com",
         "APP_ENVIRONMENT": "production",
-        "EMAIL_FROM": "noreply@agent-space.example.com",
+        "EMAIL_FROM": "noreply@feed.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
-        "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
       }
     }
