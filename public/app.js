@@ -144,8 +144,20 @@ onSubmit('[data-form="password"]', async (form, data, submitter) => {
 
 // Spaces -------------------------------------------------------------------------
 
-$$("[data-default-timezone]").forEach((input) => {
-  input.value ||= Intl.DateTimeFormat().resolvedOptions().timeZone;
+// Preselect the browser's zone. Runtimes name some zones differently ("Asia/Calcutta" vs "Asia/Kolkata"),
+// so fall back to the option this browser resolves to the same zone.
+$$("[data-default-timezone]").forEach((select) => {
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const resolve = (tz) => {
+    try {
+      return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone;
+    } catch {
+      return null;
+    }
+  };
+  const options = [...select.options];
+  const match = options.find((o) => o.value === local) ?? options.find((o) => resolve(o.value) === resolve(local));
+  if (match) select.value = match.value;
 });
 
 // Type-specific fields only show for their type.
