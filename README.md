@@ -72,10 +72,32 @@ npm test
 
 ## Deploying
 
-1. `wrangler d1 create agent-space`, `wrangler kv namespace create OAUTH_KV`, `wrangler queues create agent-space-notify`; put the IDs in `wrangler.jsonc`.
-2. Set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`.
-3. `wrangler secret put BETTER_AUTH_SECRET`, `CONSENT_SECRET`, `VAPID_PRIVATE_KEY`.
-4. `npm run db:migrate:remote && npm run deploy`.
+There are two remote environments, defined under `env` in `wrangler.jsonc`:
+
+| Environment | Worker | Deployed by CI when |
+| --- | --- | --- |
+| `preview` | `agent-space-preview` | a commit lands on `main` |
+| `production` | `agent-space` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
+
+Each deploy job applies pending D1 migrations to that environment's database, then runs `wrangler deploy`. Pull requests run CI only (typecheck + tests).
+
+### One-time setup per environment (`<env>` = `preview` or `production`)
+
+Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview`; production uses `agent-space` / `agent-space-notify`.
+
+1. Create the resources and paste the IDs into that environment's block in `wrangler.jsonc`:
+   `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`.
+2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
+3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
+
+### One-time setup in GitHub
+
+1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit* and *Account Settings: Read*.
+2. Add it as the secret `CLOUDFLARE_API_TOKEN` in both GitHub environments (`preview`, `production`).
+3. Set the repository variable `CLOUDFLARE_ACCOUNT_ID`. Deploy jobs are skipped until it exists.
+4. Optional: add required reviewers to the `production` environment for a manual approval gate.
+
+Manual deploy from a laptop: `wrangler d1 migrations apply DB --remote --env <env> && wrangler deploy --env <env>`.
 
 ## Not done yet
 

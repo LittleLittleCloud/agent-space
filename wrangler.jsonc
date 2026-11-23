@@ -48,5 +48,66 @@
     // Outbox sweep: re-enqueue activity whose notification was never dispatched.
     "crons": ["*/5 * * * *"]
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  // Remote environments. The top level above is local dev (`wrangler dev`) and tests.
+  // Bindings and vars are not inherited by environments, so each one lists them all.
+  // CI deploys `preview` on every push to main and `production` on a `v*` tag.
+  // Create each environment's resources once (see README › Deploying) and paste the IDs here.
+  "env": {
+    "preview": {
+      "name": "agent-space-preview",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "agent-space-preview",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "drizzle"
+        }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }],
+        "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
+      ],
+      "vars": {
+        "APP_URL": "https://agent-space-preview.example.workers.dev",
+        "APP_ENVIRONMENT": "preview",
+        "EMAIL_FROM": "noreply@agent-space.example.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
+        "VAPID_PUBLIC_KEY": ""
+      }
+    },
+    "production": {
+      "name": "agent-space",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "agent-space",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "drizzle"
+        }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
+        "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agent-space.example.com"] }
+      ],
+      "vars": {
+        "APP_URL": "https://agent-space.example.workers.dev",
+        "APP_ENVIRONMENT": "production",
+        "EMAIL_FROM": "noreply@agent-space.example.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
+        "VAPID_PUBLIC_KEY": ""
+      }
+    }
+  }
 }
