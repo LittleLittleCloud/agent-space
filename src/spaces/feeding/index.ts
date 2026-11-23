@@ -13,14 +13,18 @@ import {
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
-import { DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
+import { BILIRUBIN_METHODS, DIAPER_AMOUNTS, DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
 const ML_PER_OZ = 29.5735;
 const G_PER_OZ = 28.349523125;
 const G_PER_LB = 453.59237;
 const CM_PER_IN = 2.54;
 
+const UMOL_PER_MGDL = 17.1;
+
 export const WEIGHT_UNITS = ["g", "kg", "lb", "oz"] as const;
+export const BILIRUBIN_UNITS = ["mg/dL", "umol/L"] as const;
+type BilirubinUnit = (typeof BILIRUBIN_UNITS)[number];
 export const LENGTH_UNITS = ["cm", "in"] as const;
 type WeightUnit = (typeof WEIGHT_UNITS)[number];
 type LengthUnit = (typeof LENGTH_UNITS)[number];
@@ -33,6 +37,7 @@ export const feedingSettings = z.object({
   volumeUnit: z.enum(["ml", "oz"]).default("ml"),
   weightUnit: z.enum(WEIGHT_UNITS).default("g"),
   lengthUnit: z.enum(LENGTH_UNITS).default("cm"),
+  bilirubinUnit: z.enum(BILIRUBIN_UNITS).default("mg/dL"),
   locale: z.enum(["zh-CN", "en"]).default("zh-CN"),
 });
 type FeedingSettings = z.infer<typeof feedingSettings>;
@@ -40,11 +45,14 @@ type FeedingSettings = z.infer<typeof feedingSettings>;
 type Event = typeof feedingEvent.$inferSelect;
 type Method = (typeof FEED_METHODS)[number];
 type Diaper = (typeof DIAPER_KINDS)[number];
+type DiaperAmount = (typeof DIAPER_AMOUNTS)[number];
+type BilirubinMethod = (typeof BILIRUBIN_METHODS)[number];
 
 // Sanity bounds in metric; they catch unit mix-ups such as 3.4 with unit "g".
 const WEIGHT_RANGE_G = [200, 30_000] as const;
 const LENGTH_RANGE_CM = [20, 130] as const;
 const HEAD_RANGE_CM = [20, 60] as const;
+const BILIRUBIN_RANGE_MGDL = [0.1, 35] as const;
 
 const text = {
   "zh-CN": {
@@ -62,6 +70,12 @@ const text = {
     length: (v: string) => `身长 ${v}`,
     head: (v: string) => `头围 ${v}`,
     birthInfo: (who: string) => `${who} 更新了出生信息`,
+    wet: "尿",
+    dirty: "便",
+    amount: { small: "少量", normal: "正常", large: "大量" } as Record<DiaperAmount, string>,
+    withAmount: (what: string, amount: string) => `${what}（${amount}）`,
+    jaundiceLog: (who: string, what: string, at: string) => `${who} 记录黄疸值：${what}（${at}）`,
+    bilirubinMethod: { transcutaneous: "经皮", serum: "血清" } as Record<BilirubinMethod, string>,
     imported: (who: string, n: number) => `${who} 导入了 ${n} 条历史记录`,
   },
   en: {
@@ -79,6 +93,12 @@ const text = {
     length: (v: string) => `length ${v}`,
     head: (v: string) => `head ${v}`,
     birthInfo: (who: string) => `${who} updated the birth details`,
+    wet: "wet",
+    dirty: "dirty",
+    amount: { small: "small", normal: "normal", large: "large" } as Record<DiaperAmount, string>,
+    withAmount: (what: string, amount: string) => `${what} (${amount})`,
+    jaundiceLog: (who: string, what: string, at: string) => `${who} logged bilirubin: ${what} at ${at}`,
+    bilirubinMethod: { transcutaneous: "skin meter", serum: "blood test" } as Record<BilirubinMethod, string>,
     imported: (who: string, n: number) => `${who} imported ${n} past ${n === 1 ? "entry" : "entries"}`,
   },
 };
@@ -143,6 +163,38 @@ function lengthCm(ctx: ToolContext, value: number, unit: LengthUnit | undefined,
   return inRange(toCm(value, u), range, what, `${value} ${u}`);
 }
 
+export function formatBilirubin(mgdl: number, unit: BilirubinUnit): string {
+  return unit === "umol/L" ? `${Math.round(mgdl * UMOL_PER_MGDL)} μmol/L` : `${round(mgdl, 1)} mg/dL`;
+}
+
+function bilirubinMgdl(ctx: ToolContext, value: number, unit: BilirubinUnit | undefined): number {
+  const u = unit ?? settingsOf(ctx).bilirubinUnit;
+  return inRange(u === "umol/L" ? value / UMOL_PER_MGDL : value, BILIRUBIN_RANGE_MGDL, "Bilirubin", `${value} ${u}`);
+}
+
+/** Amounts only for the parts a diaper has: wetAmount needs wet/both, dirtyAmount needs dirty/both. */
+function diaperAmounts(diaper: Diaper, wet: DiaperAmount | null | undefined, dirty: DiaperAmount | null | undefined) {
+  if (wet && diaper === "dirty") throw new SpaceError("invalid_input", "wetAmount needs diaper wet or both.");
+  if (dirty && diaper === "wet") throw new SpaceError("invalid_input", "dirtyAmount needs diaper dirty or both.");
+  return { wetAmount: wet ?? null, dirtyAmount: dirty ?? null };
+}
+
+function describeDiaper(ctx: ToolContext, event: Event): string {
+  const tx = t(ctx);
+  if (!event.diaper) return "";
+  if (!event.wetAmount && !event.dirtyAmount) return tx.diaper[event.diaper];
+  const part = (word: string, amount: DiaperAmount | null) => (amount ? tx.withAmount(word, tx.amount[amount]) : word);
+  const parts = [];
+  if (event.diaper !== "dirty") parts.push(part(tx.wet, event.wetAmount));
+  if (event.diaper !== "wet") parts.push(part(tx.dirty, event.dirtyAmount));
+  return parts.join(" + ");
+}
+
+function describeBilirubin(ctx: ToolContext, event: Event): string {
+  const value = event.bilirubinMgdl === null ? "" : formatBilirubin(event.bilirubinMgdl, settingsOf(ctx).bilirubinUnit);
+  return event.bilirubinMethod ? `${value} ${t(ctx).bilirubinMethod[event.bilirubinMethod]}` : value;
+}
+
 function describeGrowth(ctx: ToolContext, event: Event): string {
   const tx = t(ctx);
   const { weightUnit, lengthUnit } = settingsOf(ctx);
@@ -162,7 +214,8 @@ function describeEvent(ctx: ToolContext, event: Event): string {
     if (event.endedAt) parts.push(tx.minutes(Math.round((event.endedAt.getTime() - event.occurredAt.getTime()) / 60000)));
     return tx.feed(ctx.actor.displayName, parts.filter(Boolean).join(" "), at);
   }
-  if (event.kind === "diaper") return tx.diaperLog(ctx.actor.displayName, event.diaper ? tx.diaper[event.diaper] : "", at);
+  if (event.kind === "diaper") return tx.diaperLog(ctx.actor.displayName, describeDiaper(ctx, event), at);
+  if (event.kind === "jaundice") return tx.jaundiceLog(ctx.actor.displayName, describeBilirubin(ctx, event), at);
   if (event.endedAt) {
     return tx.sleepEnd(
       ctx.actor.displayName,
@@ -191,7 +244,7 @@ function toMl(ctx: ToolContext, amount: number | undefined, unit: "ml" | "oz" | 
 /** Event as returned to agents: local times plus who recorded it. */
 function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
   const tz = ctx.space.timezone;
-  const { volumeUnit: unit, weightUnit, lengthUnit } = settingsOf(ctx);
+  const { volumeUnit: unit, weightUnit, lengthUnit, bilirubinUnit } = settingsOf(ctx);
   return {
     id: event.id,
     kind: event.kind,
@@ -200,6 +253,10 @@ function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
     method: event.method,
     amount: event.amountMl === null ? null : formatAmount(event.amountMl, unit),
     diaper: event.diaper,
+    wetAmount: event.wetAmount,
+    dirtyAmount: event.dirtyAmount,
+    bilirubin: event.bilirubinMgdl === null ? null : formatBilirubin(event.bilirubinMgdl, bilirubinUnit),
+    bilirubinMethod: event.bilirubinMethod,
     weight: event.weightG === null ? null : formatWeight(event.weightG, weightUnit),
     length: event.lengthCm === null ? null : formatLength(event.lengthCm, lengthUnit),
     headCircumference: event.headCm === null ? null : formatLength(event.headCm, lengthUnit),
@@ -211,12 +268,12 @@ function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
 }
 
 const EVENT_COLUMNS =
-  "id, space_id, kind, occurred_at, ended_at, method, amount_ml, diaper, weight_g, length_cm, head_cm, note, created_by, created_via, recorded_at, updated_at, deleted_at";
+  "id, space_id, kind, occurred_at, ended_at, method, amount_ml, diaper, wet_amount, dirty_amount, weight_g, length_cm, head_cm, bilirubin_mgdl, bilirubin_method, note, created_by, created_via, recorded_at, updated_at, deleted_at";
 
 function insertEvent(env: Env, e: Event): D1PreparedStatement {
-  return env.DB.prepare(`INSERT INTO feeding_event (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+  return env.DB.prepare(`INSERT INTO feeding_event (${EVENT_COLUMNS}) VALUES (${EVENT_COLUMNS.split(", ").map(() => "?").join(", ")})`).bind(
     e.id, e.spaceId, e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper,
-    e.weightG, e.lengthCm, e.headCm, e.note,
+    e.wetAmount, e.dirtyAmount, e.weightG, e.lengthCm, e.headCm, e.bilirubinMgdl, e.bilirubinMethod, e.note,
     e.createdBy, e.createdVia, e.recordedAt.getTime(), e.updatedAt?.getTime() ?? null, e.deletedAt?.getTime() ?? null,
   );
 }
@@ -224,9 +281,10 @@ function insertEvent(env: Env, e: Event): D1PreparedStatement {
 /** Overwrites the mutable columns of an event, scoped to its space. */
 function writeEvent(env: Env, e: Event): D1PreparedStatement {
   return env.DB.prepare(
-    "UPDATE feeding_event SET occurred_at = ?, ended_at = ?, method = ?, amount_ml = ?, diaper = ?, weight_g = ?, length_cm = ?, head_cm = ?, note = ?, updated_at = ?, deleted_at = ? WHERE id = ? AND space_id = ?",
+    "UPDATE feeding_event SET occurred_at = ?, ended_at = ?, method = ?, amount_ml = ?, diaper = ?, wet_amount = ?, dirty_amount = ?, weight_g = ?, length_cm = ?, head_cm = ?, bilirubin_mgdl = ?, bilirubin_method = ?, note = ?, updated_at = ?, deleted_at = ? WHERE id = ? AND space_id = ?",
   ).bind(
-    e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper, e.weightG, e.lengthCm, e.headCm, e.note,
+    e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper, e.wetAmount, e.dirtyAmount,
+    e.weightG, e.lengthCm, e.headCm, e.bilirubinMgdl, e.bilirubinMethod, e.note,
     e.updatedAt?.getTime() ?? null, e.deletedAt?.getTime() ?? null, e.id, e.spaceId,
   );
 }
@@ -238,7 +296,16 @@ function snapshot(e: Event) {
 
 function fromSnapshot(s: ReturnType<typeof snapshot>): Event {
   // Snapshots taken before growth tracking existed lack the growth columns.
-  return { ...s, weightG: s.weightG ?? null, lengthCm: s.lengthCm ?? null, headCm: s.headCm ?? null, occurredAt: new Date(s.occurredAt), endedAt: s.endedAt === null ? null : new Date(s.endedAt), recordedAt: new Date(s.recordedAt), updatedAt: s.updatedAt === null ? null : new Date(s.updatedAt), deletedAt: s.deletedAt === null ? null : new Date(s.deletedAt) };
+  return {
+    ...s,
+    wetAmount: s.wetAmount ?? null,
+    dirtyAmount: s.dirtyAmount ?? null,
+    weightG: s.weightG ?? null,
+    lengthCm: s.lengthCm ?? null,
+    headCm: s.headCm ?? null,
+    bilirubinMgdl: s.bilirubinMgdl ?? null,
+    bilirubinMethod: s.bilirubinMethod ?? null,
+    occurredAt: new Date(s.occurredAt), endedAt: s.endedAt === null ? null : new Date(s.endedAt), recordedAt: new Date(s.recordedAt), updatedAt: s.updatedAt === null ? null : new Date(s.updatedAt), deletedAt: s.deletedAt === null ? null : new Date(s.deletedAt) };
 }
 
 async function loadEvent(ctx: ToolContext, id: string): Promise<Event> {
@@ -265,9 +332,13 @@ function newEvent(ctx: ToolContext, fields: Pick<Event, "kind" | "occurredAt"> &
     method: null,
     amountMl: null,
     diaper: null,
+    wetAmount: null,
+    dirtyAmount: null,
     weightG: null,
     lengthCm: null,
     headCm: null,
+    bilirubinMgdl: null,
+    bilirubinMethod: null,
     note: null,
     createdBy: ctx.actor.userId,
     createdVia: ctx.actor.via,
@@ -337,19 +408,75 @@ const logFeed: WriteTool<{
   },
 };
 
-const logDiaper: WriteTool<{ diaper: z.ZodEnum<{ [K in Diaper]: K }>; occurredAt: ReturnType<typeof time>; note: typeof note }> = {
+const diaperAmount = (what: string) => z.enum(DIAPER_AMOUNTS).optional().describe(`How much ${what}: small / normal / large`);
+
+const logDiaper: WriteTool<{
+  diaper: z.ZodEnum<{ [K in Diaper]: K }>;
+  wetAmount: ReturnType<typeof diaperAmount>;
+  dirtyAmount: ReturnType<typeof diaperAmount>;
+  occurredAt: ReturnType<typeof time>;
+  note: typeof note;
+}> = {
   kind: "write",
   name: "log_diaper",
   title: "Log a diaper change",
-  description: "Record one diaper change: wet, dirty or both.",
+  description: "Record one diaper change: wet, dirty or both, optionally how much of each (small / normal / large).",
   minRole: "member",
   input: {
     diaper: z.enum(DIAPER_KINDS),
+    wetAmount: diaperAmount("pee (wet or both)"),
+    dirtyAmount: diaperAmount("poop (dirty or both)"),
     occurredAt: time("When the diaper was changed"),
     note,
   },
   async plan(ctx, input) {
-    return createPlan(ctx, newEvent(ctx, { kind: "diaper", occurredAt: parseTime(ctx, input.occurredAt, "occurredAt"), diaper: input.diaper, note: input.note ?? null }));
+    return createPlan(
+      ctx,
+      newEvent(ctx, {
+        kind: "diaper",
+        occurredAt: parseTime(ctx, input.occurredAt, "occurredAt"),
+        diaper: input.diaper,
+        ...diaperAmounts(input.diaper, input.wetAmount, input.dirtyAmount),
+        note: input.note ?? null,
+      }),
+    );
+  },
+};
+
+const bilirubinUnit = z.enum(BILIRUBIN_UNITS).optional().describe("mg/dL or umol/L (μmol/L). Defaults to the space's bilirubin unit.");
+const bilirubinMethod = z.enum(BILIRUBIN_METHODS).describe("transcutaneous = skin meter (TcB, 经皮); serum = blood test (TSB, 血清)");
+
+const logJaundice: WriteTool<{
+  value: z.ZodNumber;
+  unit: typeof bilirubinUnit;
+  method: z.ZodDefault<typeof bilirubinMethod>;
+  occurredAt: ReturnType<typeof time>;
+  note: typeof note;
+}> = {
+  kind: "write",
+  name: "log_jaundice",
+  title: "Log a jaundice (bilirubin) reading",
+  description:
+    "Record a bilirubin measurement from a skin meter (transcutaneous, the default) or a blood test (serum). Read the stored entry back. Do not interpret it as safe or unsafe yourself: thresholds depend on the baby's age in hours and risk factors, so point the family to their doctor.",
+  minRole: "member",
+  input: {
+    value: z.number().positive().describe("Bilirubin value in `unit`"),
+    unit: bilirubinUnit,
+    method: bilirubinMethod.default("transcutaneous"),
+    occurredAt: time("When it was measured"),
+    note,
+  },
+  async plan(ctx, input) {
+    return createPlan(
+      ctx,
+      newEvent(ctx, {
+        kind: "jaundice",
+        occurredAt: parseTime(ctx, input.occurredAt, "occurredAt"),
+        bilirubinMgdl: bilirubinMgdl(ctx, input.value, input.unit),
+        bilirubinMethod: input.method,
+        note: input.note ?? null,
+      }),
+    );
   },
 };
 
@@ -507,13 +634,18 @@ const updateEvent: WriteTool<{
   length: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   headCircumference: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   lengthUnit: typeof lengthUnit;
+  wetAmount: z.ZodOptional<z.ZodNullable<z.ZodEnum<{ [K in DiaperAmount]: K }>>>;
+  dirtyAmount: z.ZodOptional<z.ZodNullable<z.ZodEnum<{ [K in DiaperAmount]: K }>>>;
+  bilirubin: z.ZodOptional<z.ZodNumber>;
+  bilirubinUnit: typeof bilirubinUnit;
+  bilirubinMethod: z.ZodOptional<typeof bilirubinMethod>;
   note: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }> = {
   kind: "write",
   name: "update_event",
   title: "Correct an entry",
   description:
-    "Change fields of an existing entry. Your own entries need member; someone else's need admin. Pass null to clear endedAt, amount, length, headCircumference or note.",
+    "Change fields of an existing entry. Your own entries need member; someone else's need admin. Pass null to clear endedAt, amount, wetAmount, dirtyAmount, length, headCircumference or note.",
   minRole: "member",
   input: {
     eventId: z.string(),
@@ -528,10 +660,25 @@ const updateEvent: WriteTool<{
     length: z.number().positive().nullable().optional().describe("Weight entries only, in `lengthUnit`"),
     headCircumference: z.number().positive().nullable().optional().describe("Weight entries only, in `lengthUnit`"),
     lengthUnit,
+    wetAmount: z.enum(DIAPER_AMOUNTS).nullable().optional().describe("Diaper changes only"),
+    dirtyAmount: z.enum(DIAPER_AMOUNTS).nullable().optional().describe("Diaper changes only"),
+    bilirubin: z.number().positive().optional().describe("Jaundice entries only, in `bilirubinUnit`"),
+    bilirubinUnit,
+    bilirubinMethod: bilirubinMethod.optional(),
     note: z.string().trim().max(500).nullable().optional(),
   },
   async plan(ctx, input) {
     const before = await loadEvent(ctx, input.eventId);
+    const onlyFor = (kind: Event["kind"], fields: unknown[], names: string) => {
+      if (fields.some((v) => v !== undefined) && before.kind !== kind) {
+        throw new SpaceError("invalid_input", `${names} apply to ${kind} entries only.`);
+      }
+    };
+    onlyFor("diaper", [input.wetAmount, input.dirtyAmount], "wetAmount and dirtyAmount");
+    onlyFor("jaundice", [input.bilirubin, input.bilirubinMethod], "bilirubin and bilirubinMethod");
+    if (before.kind === "jaundice" && (input.amount !== undefined || input.endedAt !== undefined)) {
+      throw new SpaceError("invalid_input", "amount and endedAt do not apply to jaundice entries.");
+    }
     const growthFields = [input.weight, input.length, input.headCircumference].some((v) => v !== undefined);
     if (growthFields && before.kind !== "weight") {
       throw new SpaceError("invalid_input", "weight, length and headCircumference apply to weight entries only.");
@@ -552,7 +699,22 @@ const updateEvent: WriteTool<{
     if (input.diaper !== undefined) {
       if (before.kind !== "diaper") throw new SpaceError("invalid_input", "diaper applies to diaper changes only.");
       after.diaper = input.diaper;
+      // Amounts for a part the diaper no longer has are dropped.
+      if (after.diaper === "wet") after.dirtyAmount = null;
+      if (after.diaper === "dirty") after.wetAmount = null;
     }
+    if (before.kind === "diaper" && (input.wetAmount !== undefined || input.dirtyAmount !== undefined)) {
+      Object.assign(
+        after,
+        diaperAmounts(
+          after.diaper!,
+          input.wetAmount === undefined ? after.wetAmount : input.wetAmount,
+          input.dirtyAmount === undefined ? after.dirtyAmount : input.dirtyAmount,
+        ),
+      );
+    }
+    if (input.bilirubin !== undefined) after.bilirubinMgdl = bilirubinMgdl(ctx, input.bilirubin, input.bilirubinUnit);
+    if (input.bilirubinMethod !== undefined) after.bilirubinMethod = input.bilirubinMethod;
     if (input.weight !== undefined) after.weightG = weightG(ctx, input.weight, input.weightUnit);
     if (input.length !== undefined) {
       after.lengthCm = input.length === null ? null : lengthCm(ctx, input.length, input.lengthUnit, LENGTH_RANGE_CM, "Length");
@@ -677,7 +839,22 @@ const importRow = z.discriminatedUnion("kind", [
     occurredAt: importTime("When the feed started"),
     note,
   }),
-  z.strictObject({ kind: z.literal("diaper"), diaper: z.enum(DIAPER_KINDS), occurredAt: importTime("When the diaper was changed"), note }),
+  z.strictObject({
+    kind: z.literal("diaper"),
+    diaper: z.enum(DIAPER_KINDS),
+    wetAmount: diaperAmount("pee"),
+    dirtyAmount: diaperAmount("poop"),
+    occurredAt: importTime("When the diaper was changed"),
+    note,
+  }),
+  z.strictObject({
+    kind: z.literal("jaundice"),
+    value: z.number().positive(),
+    unit: bilirubinUnit,
+    method: bilirubinMethod.default("transcutaneous"),
+    occurredAt: importTime("When it was measured"),
+    note,
+  }),
   z.strictObject({ kind: z.literal("sleep"), occurredAt: importTime("When the baby fell asleep"), endedAt: importTime("When the baby woke up"), note }),
   z.strictObject({
     kind: z.literal("weight"),
@@ -705,7 +882,9 @@ function importedEvent(ctx: ToolContext, row: ImportRow): Event {
         endedAt: row.durationMin ? new Date(occurredAt.getTime() + row.durationMin * 60_000) : null,
       });
     case "diaper":
-      return newEvent(ctx, { ...common, kind: "diaper", diaper: row.diaper });
+      return newEvent(ctx, { ...common, kind: "diaper", diaper: row.diaper, ...diaperAmounts(row.diaper, row.wetAmount, row.dirtyAmount) });
+    case "jaundice":
+      return newEvent(ctx, { ...common, kind: "jaundice", bilirubinMgdl: bilirubinMgdl(ctx, row.value, row.unit), bilirubinMethod: row.method });
     case "sleep": {
       const endedAt = parseTime(ctx, row.endedAt, "endedAt");
       if (endedAt.getTime() <= occurredAt.getTime()) throw new SpaceError("invalid_input", "endedAt must be after occurredAt.");
@@ -725,14 +904,15 @@ function importedEvent(ctx: ToolContext, row: ImportRow): Event {
 /** Two entries are the same record when kind, times and the main measurement match. */
 function fingerprint(e: Event): string {
   const r = (v: number | null) => (v === null ? "" : String(Math.round(v)));
-  return [e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? "", e.method ?? "", r(e.amountMl), e.diaper ?? "", r(e.weightG)].join("|");
+  const bili = e.bilirubinMgdl === null ? "" : String(Math.round(e.bilirubinMgdl * 10));
+  return [e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? "", e.method ?? "", r(e.amountMl), e.diaper ?? "", r(e.weightG), bili].join("|");
 }
 
 /** Inserts any number of events in one statement (D1 counts statements, not rows). */
 function insertEvents(env: Env, events: Event[]): D1PreparedStatement {
   const rows = events.map(snapshot);
   const cols = EVENT_COLUMNS.split(", ");
-  const keys = ["id", "spaceId", "kind", "occurredAt", "endedAt", "method", "amountMl", "diaper", "weightG", "lengthCm", "headCm", "note", "createdBy", "createdVia", "recordedAt", "updatedAt", "deletedAt"];
+  const keys = ["id", "spaceId", "kind", "occurredAt", "endedAt", "method", "amountMl", "diaper", "wetAmount", "dirtyAmount", "weightG", "lengthCm", "headCm", "bilirubinMgdl", "bilirubinMethod", "note", "createdBy", "createdVia", "recordedAt", "updatedAt", "deletedAt"];
   return env.DB.prepare(
     `INSERT INTO feeding_event (${cols.join(", ")}) SELECT ${keys.map((k) => `json_extract(value, '$.${k}')`).join(", ")} FROM json_each(?)`,
   ).bind(JSON.stringify(rows));
@@ -745,7 +925,7 @@ const importShape = {
     .array(importRow)
     .min(1)
     .max(MAX_IMPORT_ROWS)
-    .describe("Past entries, each { kind: feed | diaper | sleep | weight, ...the same fields as log_feed / log_diaper / log_weight }. occurredAt is required; sleeps need endedAt."),
+    .describe("Past entries, each { kind: feed | diaper | sleep | weight | jaundice, ...the same fields as log_feed / log_diaper / log_weight / log_jaundice }. occurredAt is required; sleeps need endedAt."),
   atomic: z.boolean().default(true).describe("true (default): if any row is invalid, nothing is imported. false: import the valid rows and report the invalid ones."),
   dryRun: z.boolean().default(false).describe("Validate and return what would be stored without writing anything."),
 };
@@ -855,7 +1035,7 @@ function undoImport(ctx: ToolContext, target: { seq: number; entityId: string; s
 }
 
 const listEvents: ReadTool<{
-  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight" }>>;
+  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight"; jaundice: "jaundice" }>>;
   from: z.ZodOptional<z.ZodString>;
   to: z.ZodOptional<z.ZodString>;
   limit: z.ZodDefault<z.ZodNumber>;
@@ -900,9 +1080,9 @@ const listEvents: ReadTool<{
 const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodOptional<z.ZodNumber> }> = {
   kind: "read",
   name: "summarize",
-  title: "Summarize feeds, diapers, sleep and growth",
+  title: "Summarize feeds, diapers, sleep, growth and jaundice",
   description:
-    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed and diaper, and growth: the latest weight with its change since birth weight. Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed and diaper, growth (latest weight and change since birth weight) and jaundice (latest bilirubin, change since the previous reading, age in hours). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -956,9 +1136,37 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       lastFeed: since(lastFeed),
       lastDiaper: since(lastDiaper),
       growth: growthSummary(ctx, lastWeight),
+      jaundice: await jaundiceSummary(ctx),
     };
   },
 };
+
+/** Latest bilirubin reading, the change since the previous one, and the baby's age in hours when measured. */
+async function jaundiceSummary(ctx: ToolContext) {
+  const settings = settingsOf(ctx);
+  const tz = ctx.space.timezone;
+  const [latest, previous] = await ctx.db
+    .select()
+    .from(feedingEvent)
+    .where(and(eq(feedingEvent.spaceId, ctx.space.id), eq(feedingEvent.kind, "jaundice"), isNull(feedingEvent.deletedAt)))
+    .orderBy(desc(feedingEvent.occurredAt))
+    .limit(2);
+  if (!latest || latest.bilirubinMgdl === null) return null;
+  const birth = settings.birthDate ? parseSpaceTime(`${settings.birthDate}T${settings.birthTime ?? "00:00"}`, tz) : null;
+  const reading = (e: Event) => ({
+    at: formatSpaceTime(e.occurredAt, tz),
+    value: formatBilirubin(e.bilirubinMgdl!, settings.bilirubinUnit),
+    method: e.bilirubinMethod,
+    ageHours: birth ? Math.floor((e.occurredAt.getTime() - birth.getTime()) / 3_600_000) : null,
+  });
+  let change = null;
+  if (previous && previous.bilirubinMgdl !== null) {
+    const diff = latest.bilirubinMgdl - previous.bilirubinMgdl;
+    const shown = formatBilirubin(Math.abs(diff), settings.bilirubinUnit);
+    change = { since: formatSpaceTime(previous.occurredAt, tz), change: `${diff > 0 ? "+" : diff < 0 ? "-" : "±"}${shown}`, trend: diff > 0 ? "rising" : diff < 0 ? "falling" : "flat" };
+  }
+  return { latest: reading(latest), previous: previous && previous.bilirubinMgdl !== null ? reading(previous) : null, change };
+}
 
 /** Latest growth measurement and its change since birth weight (when birth weight is set). */
 function growthSummary(ctx: ToolContext, last: Event | undefined) {
@@ -998,18 +1206,20 @@ function growthSummary(ctx: ToolContext, last: Event | undefined) {
 export const feedingSpace = defineSpaceType({
   id: "feeding",
   displayName: "Baby feeding log",
-  description: "A shared log of feeds, diaper changes, sleep and growth for one baby.",
+  description: "A shared log of feeds, diaper changes, sleep, growth and jaundice for one baby.",
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
     "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end.",
     "After every write, repeat the stored entry back to the user. If they say it is wrong, call update_event, or undo_last for their latest change.",
     "Moving from another app: convert its export to import_events rows (dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
+    "Diapers: 'wet normal, a little poop' → log_diaper diaper=both wetAmount=normal dirtyAmount=small.",
+    "Jaundice: 'TcB 12.5' or '黄疸 210' → log_jaundice (value + unit mg/dL or umol/L; method transcutaneous for skin meters, serum for blood tests). Never judge a reading as safe or dangerous; summarize gives the trend and age in hours, the doctor interprets it.",
     "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
     "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize],
+  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId)],
 });
