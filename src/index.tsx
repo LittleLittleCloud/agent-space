@@ -5,13 +5,14 @@ import { createAuth, getSessionUser } from "./auth";
 import type { Env, NotifyMessage } from "./env";
 import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
+import { safeNext } from "./lib/next";
 import { createOAuthProvider } from "./oauth";
 import { SpaceError } from "./platform/errors";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { api } from "./routes/api";
 import { authorize } from "./routes/authorize";
-import { ErrorPage, HomePage, InvitePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -22,11 +23,6 @@ app.use("*", async (c, next) => {
   setAppVersion(c.env.APP_VERSION);
   await next();
 });
-
-function safeNext(value: string | undefined) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/spaces";
-  return value;
-}
 
 app.get("/health", (c) => c.json({ status: "ok", service: "agent-space" }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
@@ -59,6 +55,13 @@ app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),
+);
+
+// The link in the sign-in email. Opening it signs nothing in by itself: link
+// scanners and Safari's address-bar preload fetch pages too, and a one-time
+// code they used up would leave the person with a dead link. The button does it.
+app.get("/login/code", (c) =>
+  c.html(<LoginCodePage locale={localeOf(c)} email={c.req.query("email") ?? ""} code={c.req.query("code") ?? ""} next={safeNext(c.req.query("next"))} />),
 );
 
 const mcpUrlOf = (c: { env: Env }) => `${c.env.APP_URL.replace(/\/$/, "")}/mcp`;

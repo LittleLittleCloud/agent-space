@@ -23,15 +23,20 @@ export function t(key, vars = {}) {
 export const th = (key, vars = {}) => t(key, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, esc(v)])));
 export const roleName = (role) => t(`role.${role}`);
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, headers = {} } = {}) {
   const res = await fetch(path, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: body === undefined ? headers : { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? data?.message ?? t("common.requestFailed", { status: res.status }));
+  if (!res.ok) {
+    const error = new Error(data?.error?.message ?? data?.message ?? t("common.requestFailed", { status: res.status }));
+    error.code = data?.error?.code ?? data?.code;
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 

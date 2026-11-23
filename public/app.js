@@ -55,9 +55,81 @@ document.addEventListener("click", async (event) => {
 
 // Login ------------------------------------------------------------------------
 
-onSubmit('[data-form="magic-link"]', async (form, data) => {
-  await api("/api/auth/sign-in/magic-link", { method: "POST", body: { email: data.get("email"), callbackURL: form.dataset.next } });
-  status(form, t("login.checkEmail"));
+// Sign-in codes: the code is typed in the window that asked for it, which may
+// be an agent app's embedded browser that the email link could never reach.
+const CODE_ERRORS = {
+  INVALID_OTP: "login.invalidCode",
+  OTP_EXPIRED: "login.expiredCode",
+  TOO_MANY_ATTEMPTS: "login.tooManyAttempts",
+};
+function signInError(error) {
+  if (error.status === 429) return new Error(t("login.rateLimited"));
+  return CODE_ERRORS[error.code] ? new Error(t(CODE_ERRORS[error.code])) : error;
+}
+
+async function sendCode(email, next) {
+  await api("/api/auth/email-otp/send-verification-otp", {
+    method: "POST",
+    body: { email, type: "sign-in" },
+    // Carried into the email's link, so it continues where this page would have.
+    headers: { "x-sign-in-next": next },
+  }).catch((error) => {
+    throw signInError(error);
+  });
+}
+
+async function signInWithCode(email, code, next, form) {
+  await api("/api/auth/sign-in/email-otp", { method: "POST", body: { email, otp: code } }).catch((error) => {
+    throw signInError(error);
+  });
+  status(form, t("login.signedIn"));
+  location.href = next;
+}
+
+const enterCode = $('[data-form="enter-code"]');
+
+onSubmit('[data-form="send-code"]', async (form, data) => {
+  const email = String(data.get("email")).trim();
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+  try {
+    await sendCode(email, form.dataset.next);
+  } finally {
+    button.disabled = false;
+  }
+  status(form, "");
+  form.hidden = true;
+  enterCode.dataset.email = email;
+  enterCode.hidden = false;
+  status(enterCode, t("login.codeSent", { email }));
+  $("input[name=code]", enterCode).focus();
+});
+
+onSubmit('[data-form="enter-code"]', async (form, data) => {
+  const code = String(data.get("code")).replace(/\D/g, "");
+  await signInWithCode(form.dataset.email, code, form.dataset.next, form);
+});
+
+document.addEventListener("click", async (event) => {
+  const action = event.target.closest?.("[data-action]")?.dataset.action;
+  if (!enterCode || (action !== "resend-code" && action !== "change-email")) return;
+  if (action === "change-email") {
+    enterCode.hidden = true;
+    $('[data-form="send-code"]').hidden = false;
+    $('[data-form="send-code"] input[name=email]').focus();
+    return;
+  }
+  try {
+    await sendCode(enterCode.dataset.email, enterCode.dataset.next);
+    status(enterCode, t("login.codeSent", { email: enterCode.dataset.email }));
+  } catch (error) {
+    status(enterCode, error.message, true);
+  }
+});
+
+// The email's link: a button, never an automatic sign-in (see /login/code).
+onSubmit('[data-form="confirm-code"]', async (form) => {
+  await signInWithCode(form.dataset.email, form.dataset.code, form.dataset.next, form);
 });
 
 onSubmit('[data-form="password"]', async (form, data, submitter) => {

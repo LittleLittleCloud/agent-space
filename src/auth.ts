@@ -1,16 +1,27 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { betterAuth } from "better-auth/minimal";
-import { magicLink } from "better-auth/plugins";
+import { emailOTP } from "better-auth/plugins";
 
 import { createDb } from "./db/client";
 import * as schema from "./db/schema";
-import { magicLinkEmail, sendEmail } from "./email";
+import { sendEmail, signInCodeEmail } from "./email";
 import type { Env } from "./env";
 import { DEFAULT_LOCALE, localeFromHeaders } from "./i18n";
+import { safeNext } from "./lib/next";
+
+/** Request header the login page sends with the page to continue to, so the email link can carry it. */
+export const SIGN_IN_NEXT_HEADER = "x-sign-in-next";
+export const SIGN_IN_CODE_MINUTES = 10;
 
 /**
- * Magic link is the primary sign-in (a family member gets an invite, clicks,
- * is in). Email + password exists only outside production (local dev, tests,
+ * Sign-in is by a one-time code sent by email. The email also links to
+ * /login/code, which fills the code in. A code rather than a magic link
+ * because an agent app often runs the OAuth sign-in in its own embedded
+ * browser, while email links open in the default browser: a session made
+ * there never reaches the embedded one. A code can be typed wherever the
+ * sign-in started.
+ *
+ * Email + password exists only outside production (local dev, tests,
  * preview); in production the endpoints are off, not just hidden on the page.
  */
 export function createAuth(env: Env) {
@@ -25,13 +36,22 @@ export function createAuth(env: Env) {
       requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION === "true",
     },
     plugins: [
-      magicLink({
-        expiresIn: 15 * 60,
-        storeToken: "hashed",
-        rateLimit: { window: 60, max: 5 },
-        // The person asking for the link reads it: use their browser's language.
-        sendMagicLink: ({ email, url }, ctx) =>
-          sendEmail(env, magicLinkEmail(email, url, ctx?.request ? localeFromHeaders(ctx.request.headers) : DEFAULT_LOCALE)),
+      emailOTP({
+        expiresIn: SIGN_IN_CODE_MINUTES * 60,
+        allowedAttempts: 3,
+        storeOTP: "hashed",
+        // A sign-in code may create the account; other OTP types are unused.
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          if (type !== "sign-in") return;
+          const headers = ctx?.request?.headers;
+          const link = new URL("/login/code", env.APP_URL);
+          link.searchParams.set("email", email);
+          link.searchParams.set("code", otp);
+          const next = headers?.get(SIGN_IN_NEXT_HEADER);
+          if (next) link.searchParams.set("next", safeNext(next));
+          // The person asking for the code reads it: use their browser's language.
+          await sendEmail(env, signInCodeEmail(email, otp, link.toString(), headers ? localeFromHeaders(headers) : DEFAULT_LOCALE));
+        },
       }),
     ],
     session: {
