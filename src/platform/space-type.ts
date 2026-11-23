@@ -99,6 +99,13 @@ export type SpaceType = {
    * viewer's set to the browser under `types.<id>`.
    */
   uiMessages?: Localized<Record<string, string>>;
+  /**
+   * Extra pages the type's web module renders next to the platform's
+   * (home, activity, family & settings), e.g. ["trends"]. Each is served at
+   * /spaces/:id/<view>, labelled by uiMessages `view.<view>`, and rendered by
+   * public/types/<id>.js.
+   */
+  webViews?: readonly string[];
   /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
   agentGuide: string;
   settingsSchema: z.ZodObject<z.ZodRawShape>;

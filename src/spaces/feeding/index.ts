@@ -1123,7 +1123,13 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
         .get();
     const [lastFeed, lastDiaper, open, lastWeight] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight")]);
     const since = (e: Event | undefined) =>
-      e ? { at: formatSpaceTime(e.occurredAt, tz), ago: humanizeDuration(ctx.now.getTime() - e.occurredAt.getTime()) } : null;
+      e
+        ? {
+            at: formatSpaceTime(e.occurredAt, tz),
+            ago: humanizeDuration(ctx.now.getTime() - e.occurredAt.getTime()),
+            minutesAgo: Math.max(0, Math.floor((ctx.now.getTime() - e.occurredAt.getTime()) / 60_000)),
+          }
+        : null;
 
     return {
       window: { from: formatSpaceTime(from, tz), to: formatSpaceTime(to, tz), timezone: tz },
@@ -1133,7 +1139,11 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
         wet: diapers.filter((d) => d.diaper === "wet" || d.diaper === "both").length,
         dirty: diapers.filter((d) => d.diaper === "dirty" || d.diaper === "both").length,
       },
-      sleep: { total: humanizeDuration(Math.max(0, sleepMs)), sleepingNow: open ? { since: formatSpaceTime(open.occurredAt, tz) } : null },
+      sleep: {
+        total: humanizeDuration(Math.max(0, sleepMs)),
+        minutes: Math.round(Math.max(0, sleepMs) / 60_000),
+        sleepingNow: open ? { since: formatSpaceTime(open.occurredAt, tz) } : null,
+      },
       lastFeed: since(lastFeed),
       lastDiaper: since(lastDiaper),
       growth: growthSummary(ctx, lastWeight),
@@ -1212,6 +1222,7 @@ export const feedingSpace = defineSpaceType({
     "zh-CN": "一个宝宝的共享记录：喂奶、换尿布、睡眠、生长和黄疸。",
   },
   uiMessages: feedingUiMessages,
+  webViews: ["trends"],
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",

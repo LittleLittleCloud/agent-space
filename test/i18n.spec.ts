@@ -68,7 +68,7 @@ describe("app layer", () => {
     const data = JSON.parse(json!) as { locale: string; strings: Record<string, string> };
     expect(data.locale).toBe("zh-CN");
     expect(data.strings["login.checkEmail"]).toBe("请查收邮件中的登录链接。");
-    expect(data.strings["types.feeding.quickLog"]).toBe("快速记录");
+    expect(data.strings["types.feeding.logTitle"]).toBe("记一笔");
     expect(data.strings["types.feeding.displayName"]).toBe("宝宝喂养记录");
   });
 

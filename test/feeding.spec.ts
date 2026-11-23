@@ -55,7 +55,7 @@ describe("feeding space type", () => {
     expect(woke.status).toBe(200);
     expect(woke.body.result.event.endedAt).toBe(localMinutesAgo(5).replace("T", " "));
     const s = (await tool(mom, spaceId, "summarize", { lastHours: 3 })).body.result;
-    expect(s.sleep).toEqual({ total: "1 h 30 min", sleepingNow: null });
+    expect(s.sleep).toEqual({ total: "1 h 30 min", minutes: 90, sleepingNow: null });
   });
 
   it("shows amounts in the space's unit and writes summaries in its locale", async () => {
