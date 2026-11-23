@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { addMember, apiCall, createFeedingSpace, request, signUp } from "./helpers";
@@ -19,6 +20,23 @@ describe("spaces and membership", () => {
     expect((await apiCall(owner, "POST", "/spaces", { ...base, type: "nope" })).status).toBe(400);
     expect((await apiCall(owner, "POST", "/spaces", { ...base, type: "feeding", timezone: "Mars/Base" })).status).toBe(400);
     expect((await apiCall(owner, "POST", "/spaces", { ...base, type: "feeding", settings: { volumeUnit: "cups" } })).status).toBe(400);
+  });
+
+  it("stores and serves canonical time zone names, which every browser accepts", async () => {
+    const owner = await signUp("Mom");
+    const base = { type: "feeding", name: "x", displayName: "x" };
+    const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { ...base, timezone: "PST" });
+    expect(created.status).toBe(201);
+    const timezoneOf = async (id: string) =>
+      (await apiCall<{ spaces: { id: string; timezone: string }[] }>(owner, "GET", "/spaces")).body.spaces.find((s) => s.id === id)?.timezone;
+    expect(await timezoneOf(created.body.id)).toBe("America/Los_Angeles");
+
+    expect((await apiCall(owner, "PATCH", `/spaces/${created.body.id}`, { timezone: "utc" })).status).toBe(200);
+    expect(await timezoneOf(created.body.id)).toBe("UTC");
+
+    // Spaces saved before canonicalization are served canonically too.
+    await env.DB.prepare("UPDATE space SET timezone = 'PST' WHERE id = ?").bind(created.body.id).run();
+    expect(await timezoneOf(created.body.id)).toBe("America/Los_Angeles");
   });
 
   it("hides spaces from non-members", async () => {
