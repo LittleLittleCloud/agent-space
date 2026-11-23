@@ -55,10 +55,13 @@
   // Remote environments. The top level above is local dev (`wrangler dev`) and tests.
   // Bindings and vars are not inherited by environments, so each one lists them all.
   // CI deploys `preview` on every push to main and `production` on a `v*` tag.
+  // Each pull request uploads a preview version aliased `pr-<number>` to the preview Worker
+  // (https://pr-<number>-agent-space-preview.g2260578356.workers.dev), sharing preview's data.
   // Resource IDs below are real (LittleLittleCloud account); local dev above keeps placeholders.
   "env": {
     "preview": {
       "name": "agent-space-preview",
+      "preview_urls": true,
       "d1_databases": [
         {
           "binding": "DB",
