@@ -351,3 +351,6 @@ dialog.sheet::backdrop { background: var(--overlay); }
 .release h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .release ul { margin: 10px 0 0; padding-left: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
 .release li + li { margin-top: 4px; }
+
+/* Sign-in code */
+.field input.code-input { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 26px; letter-spacing: 0.4em; text-align: center; height: auto; padding: 12px; }

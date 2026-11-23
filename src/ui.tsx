@@ -268,10 +268,23 @@ export const LoginPage: FC<{ locale: Locale; next: string; showPassword: boolean
     <Layout locale={locale} title={m.title} page="login" narrow>
       <section class="card stack">
         <h1>{m.title}</h1>
-        <form data-form="magic-link" data-next={next} class="stack">
+        <p class="muted small">{m.intro}</p>
+        <form data-form="send-code" data-next={next} class="stack">
           <label class="field">{m.email}<input type="email" name="email" required autocomplete="email" /></label>
-          <button type="submit" class="btn block">{m.sendLink}</button>
+          <button type="submit" class="btn block">{m.sendCode}</button>
           <p class="status" role="status"></p>
+        </form>
+        <form data-form="enter-code" data-next={next} class="stack" hidden>
+          <p class="status" role="status"></p>
+          <label class="field">
+            {m.code}
+            <input class="code-input" name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength={6} />
+          </label>
+          <button type="submit" class="btn block">{m.signInWithCode}</button>
+          <div class="form-actions">
+            <button type="button" class="link-btn" data-action="resend-code">{m.resend}</button>
+            <button type="button" class="link-btn" data-action="change-email">{m.changeEmail}</button>
+          </div>
         </form>
         {showPassword ? (
           <details>
@@ -288,6 +301,32 @@ export const LoginPage: FC<{ locale: Locale; next: string; showPassword: boolean
             </form>
           </details>
         ) : null}
+      </section>
+    </Layout>
+  );
+};
+
+/** Where the email's link lands. It never signs in on load; see the route in index.tsx. */
+export const LoginCodePage: FC<{ locale: Locale; email: string; code: string; next: string }> = ({ locale, email, code, next }) => {
+  const m = messagesFor(locale).login;
+  const complete = /^\S+@\S+$/.test(email) && /^\d{6}$/.test(code);
+  return (
+    <Layout locale={locale} title={m.codeTitle} page="login" narrow>
+      <section class="card stack">
+        <h1>{m.codeTitle}</h1>
+        {complete ? (
+          <form data-form="confirm-code" data-next={next} data-email={email} data-code={code} class="stack">
+            <p>{m.codeAs(email)}</p>
+            <button type="submit" class="btn block">{m.codeContinue}</button>
+            <p class="status" role="status"></p>
+            <p class="muted small">{m.codeOtherApp}</p>
+          </form>
+        ) : (
+          <>
+            <p class="error-text">{m.codeBroken}</p>
+            <a class="btn block" href={`/login?next=${encodeURIComponent(next)}`}>{m.backToLogin}</a>
+          </>
+        )}
       </section>
     </Layout>
   );

@@ -90,7 +90,9 @@ npm run db:migrate:local
 npm run dev                           # http://localhost:8787
 ```
 
-Outside production the login page also offers email + password, and magic-link emails are printed to the console.
+Sign-in is by a 6-digit code sent by email, typed on the login page. The email also links to `/login/code`, which signs in with one click in whatever browser opens it. A code, not a magic link, because agent apps often run the OAuth sign-in in an embedded browser that an email link can't reach. The link page never signs in on load, so link scanners and Safari's address-bar preload can't use the code up.
+
+Outside production the login page also offers email + password, and sign-in emails (code and link) are printed to the console.
 
 Connect an agent to `http://localhost:8787/mcp` (or a space's URL shown on its page). The consent page lets you grant all spaces or one.
 

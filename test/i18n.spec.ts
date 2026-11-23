@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
-import { invitationEmail, magicLinkEmail } from "../src/email";
+import { invitationEmail, signInCodeEmail } from "../src/email";
 import { fromAcceptLanguage, localeFromHeaders, matchLocale } from "../src/i18n";
 import { appMessages, clientMessages } from "../src/i18n/messages";
 import { feedingUiMessages } from "../src/spaces/feeding/ui-messages";
@@ -54,12 +54,12 @@ describe("app layer", () => {
   it("renders pages in the browser's language and lets the cookie override it", async () => {
     const zh = await page("/login", { "accept-language": "zh-CN,zh;q=0.9" });
     expect(zh.html).toContain('<html lang="zh-CN">');
-    expect(zh.html).toContain("给我发登录链接");
+    expect(zh.html).toContain("发送登录验证码");
     expect(zh.html).toContain('<a href="/locale/en"');
 
     const en = await page("/login", { "accept-language": "zh-CN", cookie: "locale=en" });
     expect(en.html).toContain('<html lang="en">');
-    expect(en.html).toContain("Email me a sign-in link");
+    expect(en.html).toContain("Email me a sign-in code");
   });
 
   it("inlines the viewer's browser strings, including each space type's", async () => {
@@ -67,7 +67,7 @@ describe("app layer", () => {
     const json = html.match(/<script type="application\/json" id="i18n">(.*?)<\/script>/s)?.[1];
     const data = JSON.parse(json!) as { locale: string; strings: Record<string, string> };
     expect(data.locale).toBe("zh-CN");
-    expect(data.strings["login.checkEmail"]).toBe("请查收邮件中的登录链接。");
+    expect(data.strings["login.expiredCode"]).toBe("验证码已过期，请重新发送。");
     expect(data.strings["types.feeding.logTitle"]).toBe("记一笔");
     expect(data.strings["types.feeding.displayName"]).toBe("宝宝喂养记录");
   });
@@ -94,8 +94,8 @@ describe("app layer", () => {
     const types = await apiWith<{ types: { displayName: string }[] }>(mom, "GET", "/space-types", undefined, { "accept-language": "zh" });
     expect(types.body.types[0]!.displayName).toBe("宝宝喂养记录");
 
-    expect(magicLinkEmail("a@example.com", "https://x/l", "zh-CN").subject).toBe("登录 Agent Space");
-    expect(magicLinkEmail("a@example.com", "https://x/l", "en").text).toContain("valid for 15 minutes");
+    expect(signInCodeEmail("a@example.com", "123456", "https://x/l", "zh-CN").subject).toBe("Agent Space 登录验证码：123456");
+    expect(signInCodeEmail("a@example.com", "123456", "https://x/l", "en").text).toContain("expires in 10 minutes");
     const invite = invitationEmail("a@example.com", "妈妈", "小满", "https://x/i", "zh-CN");
     expect(invite.subject).toBe("妈妈 邀请你加入“小满”");
   });

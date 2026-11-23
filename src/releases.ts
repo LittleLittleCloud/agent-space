@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.2.2",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "Sign in with a 6-digit code from your email instead of a link. Type it where you started signing in, which fixes connecting an agent app that opens sign-in in its own window.",
+        "The email still has a one-click link, which now asks before signing in, so Safari and email scanners opening it early no longer break it.",
+        "Clear messages for a wrong, expired or overused code, and redesigned sign-in and invitation emails.",
+        "A redesigned app: a sidebar on large screens and bottom tabs on phones; a feeding home with time since the last feed, quick-log tiles and undo; trends charts for weight and jaundice; and a Family & settings page.",
+      ],
+      "zh-CN": [
+        "登录改为输入邮件里的 6 位验证码，不再只能点链接。在哪里发起登录就在哪里输入，解决了 agent 应用在自带窗口里打开登录页、登录后接不回去的问题。",
+        "邮件里仍有一键登录链接，现在打开后要先点“继续登录”，Safari 预加载或邮件安全扫描不会再让链接提前失效。",
+        "验证码错误、过期或输错太多次都有明确提示；登录和邀请邮件重新设计。",
+        "全新界面：大屏有侧边栏，手机上有底部标签栏；喂养首页显示距上次喂奶多久，可快速记录并撤销；趋势页有体重和黄疸图表；新增“家人与设置”页面。",
+      ],
+    },
+  },
+  {
     version: "v0.2.1",
     date: "2026-11-23",
     notes: {
