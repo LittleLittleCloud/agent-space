@@ -1,0 +1,647 @@
+// Feeding space type: the space's home (status, quick log, today, recent entries), the trends view,
+// and the log sheets. Loaded by public/space.js; strings come from src/spaces/feeding/ui-messages.ts.
+import {
+  $, $$, DAY, LOCALE, MINUTE, ago, choiceGroup, clock, confirmDialog, dateOf, dayLabel, duration, esc, icon, localMs, openSheet, shortDate, spaceNow, t, th,
+  toLocalInput, toast, toastError, tool,
+} from "../lib.js";
+
+const f = (key, vars) => t(`types.feeding.${key}`, vars);
+const fh = (key, vars) => th(`types.feeding.${key}`, vars);
+const RANK = { viewer: 0, member: 1, admin: 2, owner: 3 };
+const local = (ms) => toLocalInput(ms).replace("T", " ");
+const num = (value) => (value === null || value === undefined ? null : Number.parseFloat(String(value)));
+const splitUnit = (value) => {
+  const text = String(value ?? "");
+  const i = text.indexOf(" ");
+  return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + 1)];
+};
+
+function ensureStyles() {
+  if ($("link[data-feeding-css]")) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "/types/feeding.css";
+  link.dataset.feedingCss = "";
+  document.head.append(link);
+}
+
+function babyLine(space) {
+  const s = space.settings ?? {};
+  const parts = [];
+  if (s.babyName) parts.push(s.babyName);
+  if (s.birthDate) {
+    const days = Math.round((localMs(`${dateOf(spaceNow(space.timezone))} 00:00`) - localMs(`${s.birthDate} 00:00`)) / DAY);
+    if (days >= 0) parts.push(f("ageDays", { n: days }));
+  }
+  return parts.join(" · ");
+}
+
+export function setup(ctx) {
+  ensureStyles();
+  ctx.setSubtitle(babyLine(ctx.space));
+}
+
+// Entry presentation ---------------------------------------------------------------
+
+const isBreast = (e) => e.kind === "feed" && (e.method === "breast_left" || e.method === "breast_right");
+const side = (method) => f(method === "breast_left" ? "sideL" : "sideR");
+
+function dot(e, cls = "") {
+  if (isBreast(e)) return `<span class="dot k-feed ${cls}" aria-hidden="true">${esc(side(e.method))}</span>`;
+  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"] };
+  const [k, name] = map[e.kind] ?? ["", "plus"];
+  return `<span class="dot ${k} ${cls}" aria-hidden="true">${icon(name, 18)}</span>`;
+}
+
+function diaperText(e) {
+  const amount = (a) => (a ? f("amountIn", { amount: f(`amount.${a}`) }) : "");
+  if (e.diaper === "wet") return f("diaper.wet") + amount(e.wetAmount);
+  if (e.diaper === "dirty") return f("diaper.dirty") + amount(e.dirtyAmount);
+  return `${f("diaper.wet")}${amount(e.wetAmount)} + ${f("diaper.dirty")}${amount(e.dirtyAmount)}`;
+}
+
+function title(e) {
+  const minutesBetween = (a, b) => (localMs(b) - localMs(a)) / MINUTE;
+  switch (e.kind) {
+    case "feed":
+      if (isBreast(e)) return f("nurseTitle", { side: side(e.method) }) + (e.endedAt ? ` · ${duration(minutesBetween(e.occurredAt, e.endedAt))}` : "");
+      if (e.method === "solid") return f("solidTitle");
+      return f(e.method === "bottle_formula" ? "formulaTitle" : "breastMilkTitle", { amount: e.amount ?? "" }).trim();
+    case "diaper":
+      return f("diaperTitle", { what: diaperText(e) });
+    case "sleep":
+      return e.endedAt ? f("sleptTitle", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("sleepingTitle");
+    case "weight":
+      return f("weightTitle", { value: e.weight });
+    case "jaundice":
+      return f("jaundiceTitle", { value: e.bilirubin, method: f(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`) });
+    default:
+      return e.kind;
+  }
+}
+const meta = (e) => f("recordedBy", { who: e.recordedBy ?? "—", via: e.recordedVia });
+
+// Time choice used by every sheet ---------------------------------------------------
+
+function whenField(tz) {
+  const now = spaceNow(tz).replace(" ", "T");
+  return `<div class="stack-sm"><span class="field-label">${fh("when")}</span>
+    <div class="choices" style="--n:4" data-group="when">
+      <button type="button" class="choice-btn" data-value="0" aria-pressed="true">${fh("now")}</button>
+      <button type="button" class="choice-btn" data-value="15" aria-pressed="false">${fh("minAgo", { n: 15 })}</button>
+      <button type="button" class="choice-btn" data-value="30" aria-pressed="false">${fh("minAgo", { n: 30 })}</button>
+      <button type="button" class="choice-btn" data-value="custom" aria-pressed="false">${fh("pickTime")}</button>
+    </div>
+    <input type="datetime-local" class="input" name="customAt" value="${now}" max="${now}" aria-label="${fh("pickTime")}" hidden />
+  </div>`;
+}
+function wireWhen(form, tz) {
+  const input = form.elements.customAt;
+  const get = choiceGroup($('[data-group="when"]', form), { onChange: (v) => (input.hidden = v !== "custom") });
+  return () => {
+    const v = get();
+    if (v === "custom") return input.value || undefined;
+    if (!v || v === "0") return undefined;
+    return toLocalInput(localMs(spaceNow(tz)) - Number(v) * MINUTE);
+  };
+}
+
+// Home ---------------------------------------------------------------------------------
+
+function renderHome(ctx) {
+  const { spaceId, space, you, root } = ctx;
+  const tz = space.timezone;
+  const settings = space.settings ?? {};
+  const unit = settings.volumeUnit ?? "ml";
+  const canWrite = RANK[you.role] >= RANK.member;
+  let state = null;
+
+  const hour = Number(spaceNow(tz).slice(11, 13));
+  const greeting = f(hour < 5 ? "greet.night" : hour < 11 ? "greet.morning" : hour < 18 ? "greet.afternoon" : "greet.evening", { name: you.displayName });
+  const tile = (action, dotHtml, label, extra = "") =>
+    `<button type="button" class="tile" data-quick="${action}" ${extra}>${dotHtml}<span data-label>${label}</span></button>`;
+
+  root.innerHTML = `<div class="stack feed-home">
+    <div class="page-head desktop-only">
+      <div><h1>${esc(greeting)}</h1><p class="sub">${esc([babyLine(space), new Date().toLocaleDateString(LOCALE, { timeZone: tz, month: "long", day: "numeric", weekday: "short" })].filter(Boolean).join(" · "))}</p></div>
+    </div>
+    <div class="feed-top">
+      <section class="card status-card" id="f-status" aria-live="polite"><div class="skeleton" style="height:150px"></div></section>
+      <div class="feed-side">
+        <section class="sleep-card" id="f-sleep"></section>
+        <section class="card mini-card" id="f-diaper"></section>
+      </div>
+    </div>
+    ${
+      canWrite
+        ? `<section class="stack-sm">
+            <h2 class="section-title">${fh("logTitle")}</h2>
+            <div class="quick-grid">
+              ${tile("nurse-left", `<span class="dot k-feed" aria-hidden="true">${fh("sideL")}</span>`, fh("nurseLeft"))}
+              ${tile("nurse-right", `<span class="dot k-feed" aria-hidden="true">${fh("sideR")}</span>`, fh("nurseRight"))}
+              ${tile("bottle", `<span class="dot k-feed" aria-hidden="true">${icon("bottle", 18)}</span>`, fh("bottle"))}
+              ${tile("diaper", `<span class="dot k-diaper" aria-hidden="true">${icon("diaper", 18)}</span>`, fh("diaper"))}
+              ${tile("sleep", `<span class="dot k-sleep" aria-hidden="true">${icon("moon", 18)}</span>`, fh("fellAsleep"))}
+              ${tile("more", `<span class="dot" aria-hidden="true">${icon("plus", 18)}</span>`, fh("more"))}
+            </div>
+          </section>`
+        : ""
+    }
+    <div class="cols">
+      <section class="card main" id="f-today"></section>
+      <section class="card flush side" id="f-recent"></section>
+    </div>
+  </div>`;
+
+  // Writes -----------------------------------------------------------------------------
+  const undo = async () => {
+    try {
+      await tool(spaceId, "undo_last");
+      toast(t("common.undone"), { timeout: 2500 });
+      refresh();
+    } catch (error) {
+      toastError(error);
+    }
+  };
+  const write = async (name, input, message) => {
+    await tool(spaceId, name, input);
+    toast(message, { action: t("common.undo"), onAction: undo });
+    refresh();
+  };
+  const quick = (name, input, message) => write(name, input, message).catch(toastError);
+  const toggleSleep = () =>
+    state?.s.sleep.sleepingNow ? quick("log_sleep", { action: "end" }, f("loggedWoke")) : quick("log_sleep", { action: "start" }, f("loggedAsleep"));
+
+  const bottleSheet = () => {
+    const lastBottle = state?.events.find((e) => e.kind === "feed" && e.method?.startsWith("bottle") && e.amount);
+    const presets = unit === "oz" ? [2, 3, 4, 5] : [60, 90, 120, 150];
+    const step = unit === "oz" ? 0.5 : 10;
+    const initial = num(lastBottle?.amount) ?? presets[1];
+    const method = lastBottle?.method ?? "bottle_formula";
+    openSheet({
+      title: f("bottle"),
+      submitLabel: f("save"),
+      body: `<div class="seg block" role="radiogroup" aria-label="${fh("milkKind")}" data-group="method">
+          <button type="button" role="radio" data-value="bottle_formula" aria-checked="${method === "bottle_formula"}">${fh("formula")}</button>
+          <button type="button" role="radio" data-value="bottle_breastmilk" aria-checked="${method === "bottle_breastmilk"}">${fh("breastMilk")}</button>
+        </div>
+        <div class="stack-sm">
+          <div class="stepper">
+            <button type="button" class="round" data-step="-1" aria-label="${fh("less", { n: step, unit })}">−</button>
+            <label class="value"><input name="amount" type="number" inputmode="decimal" min="0" step="any" value="${initial}" aria-label="${fh("amount")}" /><span class="unit">${esc(unit)}</span></label>
+            <button type="button" class="round" data-step="1" aria-label="${fh("more_", { n: step, unit })}">+</button>
+          </div>
+          <div class="choices" style="--n:4" data-group="preset">${presets
+            .map((p) => `<button type="button" class="choice-btn" data-value="${p}" aria-pressed="${p === initial}">${p} ${esc(unit)}</button>`)
+            .join("")}</div>
+          ${lastBottle ? `<p class="small muted" style="text-align:center">${fh("lastBottle", { amount: lastBottle.amount, time: clock(lastBottle.occurredAt) })}</p>` : ""}
+        </div>
+        ${whenField(tz)}`,
+      onMount: (dialog, form) => {
+        const amount = form.elements.amount;
+        const getMethod = choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" });
+        const presetButtons = $$('[data-group="preset"] [data-value]', form);
+        const syncPresets = () => presetButtons.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.value) === Number(amount.value))));
+        presetButtons.forEach((b) => b.addEventListener("click", () => ((amount.value = b.dataset.value), syncPresets())));
+        $$("[data-step]", form).forEach((b) =>
+          b.addEventListener("click", () => {
+            amount.value = String(Math.max(0, Math.round((Number(amount.value || 0) + Number(b.dataset.step) * step) * 10) / 10));
+            syncPresets();
+          }),
+        );
+        amount.addEventListener("input", syncPresets);
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const value = Number(amount.value);
+          if (!(value > 0)) throw new Error(f("amountRequired"));
+          const m = getMethod();
+          await write("log_feed", { method: m, amount: value, occurredAt: getWhen() }, f("loggedBottle", { what: f(m === "bottle_formula" ? "formula" : "breastMilk"), amount: `${value} ${unit}` }));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+  };
+
+  const diaperSheet = () =>
+    openSheet({
+      title: f("diaper"),
+      submitLabel: f("save"),
+      body: `<div class="stack-sm"><span class="field-label">${fh("diaperKind")}</span>
+          <div class="choices" style="--n:3" data-group="kind">
+            <button type="button" class="choice-btn" data-value="wet" aria-pressed="true">${fh("diaper.wet")}</button>
+            <button type="button" class="choice-btn" data-value="dirty" aria-pressed="false">${fh("diaper.dirty")}</button>
+            <button type="button" class="choice-btn" data-value="both" aria-pressed="false">${fh("diaper.both")}</button>
+          </div></div>
+        <div class="stack-sm"><span class="field-label">${fh("diaperAmount")}</span>
+          <div class="choices" style="--n:3" data-group="amount">
+            <button type="button" class="choice-btn" data-value="small" aria-pressed="false">${fh("amount.small")}</button>
+            <button type="button" class="choice-btn" data-value="normal" aria-pressed="false">${fh("amount.normal")}</button>
+            <button type="button" class="choice-btn" data-value="large" aria-pressed="false">${fh("amount.large")}</button>
+          </div></div>
+        ${whenField(tz)}`,
+      onMount: (dialog, form) => {
+        const getKind = choiceGroup($('[data-group="kind"]', form));
+        const getAmount = choiceGroup($('[data-group="amount"]', form));
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const diaper = getKind();
+          const amount = getAmount() ?? undefined;
+          const input = { diaper, occurredAt: getWhen() };
+          if (amount && diaper !== "dirty") input.wetAmount = amount;
+          if (amount && diaper !== "wet") input.dirtyAmount = amount;
+          await write("log_diaper", input, f("loggedDiaper", { what: f(`diaper.${diaper}`) }));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+
+  const measureSheet = (kind) => {
+    const isWeight = kind === "weight";
+    const unitLabel = isWeight ? settings.weightUnit ?? "g" : settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL";
+    openSheet({
+      title: f(isWeight ? "weight" : "jaundice"),
+      submitLabel: f("save"),
+      body: `${
+        isWeight
+          ? ""
+          : `<div class="seg block" role="radiogroup" aria-label="${fh("bilirubinMethod")}" data-group="method">
+              <button type="button" role="radio" data-value="transcutaneous" aria-checked="true">${fh("bilirubin.transcutaneous")}</button>
+              <button type="button" role="radio" data-value="serum" aria-checked="false">${fh("bilirubin.serum")}</button></div>`
+      }
+        <label class="field">${fh(isWeight ? "weightValue" : "bilirubinValue", { unit: unitLabel })}
+          <input name="value" type="number" inputmode="decimal" min="0" step="any" required /></label>
+        ${whenField(tz)}`,
+      onMount: (dialog, form) => {
+        const getMethod = isWeight ? null : choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" });
+        const getWhen = wireWhen(form, tz);
+        setTimeout(() => form.elements.value.focus(), 50);
+        form.submitHandler = async () => {
+          const value = Number(form.elements.value.value);
+          if (!(value > 0)) throw new Error(f("valueRequired"));
+          if (isWeight) await write("log_weight", { weight: value, occurredAt: getWhen() }, f("loggedWeight", { value: `${value} ${unitLabel}` }));
+          else await write("log_jaundice", { value, method: getMethod(), occurredAt: getWhen() }, f("loggedJaundice", { value: `${value} ${unitLabel}` }));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+  };
+
+  const moreSheet = () => {
+    const option = (action, dotHtml, label) => `<button type="button" class="list-row" data-more="${action}" style="border-radius:12px">${dotHtml}<span class="text"><span class="title">${label}</span></span>${icon("chevronRight", 18)}</button>`;
+    openSheet({
+      title: f("more"),
+      body: `<div class="list">
+        ${option("weight", `<span class="dot k-weight">${icon("scale", 18)}</span>`, fh("weight"))}
+        ${option("jaundice", `<span class="dot k-jaundice">${icon("sun", 18)}</span>`, fh("jaundice"))}
+        ${option("solid", `<span class="dot k-feed">${icon("spoon", 18)}</span>`, fh("solidTitle"))}
+        ${option("undo", `<span class="dot">${icon("undo", 18)}</span>`, fh("undoLast"))}
+      </div>`,
+      onMount: (dialog) =>
+        $$("[data-more]", dialog).forEach((b) =>
+          b.addEventListener("click", () => {
+            dialog.close();
+            const action = b.dataset.more;
+            if (action === "weight" || action === "jaundice") measureSheet(action);
+            else if (action === "solid") quick("log_feed", { method: "solid" }, f("loggedSolid"));
+            else undo();
+          }),
+        ),
+    });
+  };
+
+  if (canWrite) {
+    root.addEventListener("click", (event) => {
+      const action = event.target.closest("[data-quick]")?.dataset.quick;
+      if (action === "nurse-left") quick("log_feed", { method: "breast_left" }, f("loggedNurse", { side: f("sideL") }));
+      else if (action === "nurse-right") quick("log_feed", { method: "breast_right" }, f("loggedNurse", { side: f("sideR") }));
+      else if (action === "bottle") bottleSheet();
+      else if (action === "diaper") diaperSheet();
+      else if (action === "sleep") toggleSleep();
+      else if (action === "more") moreSheet();
+    });
+  }
+  root.addEventListener("click", async (event) => {
+    const id = event.target.closest("[data-delete]")?.dataset.delete;
+    if (!id) return;
+    event.target.closest("details")?.removeAttribute("open");
+    if (!(await confirmDialog({ title: f("deleteConfirm"), confirmLabel: t("common.delete"), danger: true }))) return;
+    quick("delete_event", { eventId: id }, f("deleted"));
+  });
+
+  // Rendering ------------------------------------------------------------------------------
+  function renderStatus() {
+    const { s, events, nowMs } = state;
+    const el = $("#f-status");
+    if (!s.lastFeed) {
+      el.innerHTML = `<span class="muted">${fh("sinceFeed")}</span><p class="status-empty">${fh("noFeedYet")}</p><p class="small muted">${fh("noFeedHint")}</p>`;
+      return;
+    }
+    const elapsed = s.lastFeed.minutesAgo;
+    const feeds = events.filter((e) => e.kind === "feed");
+    const lastEvent = feeds[0] && feeds[0].occurredAt === s.lastFeed.at ? feeds[0] : null;
+    // Typical gap over the last 24 h; gaps under 30 min are one session (e.g. both sides).
+    const times = feeds.filter((e) => e.ms >= nowMs - DAY).map((e) => e.ms).sort((a, b) => a - b);
+    const gaps = times.slice(1).map((ms, i) => (ms - times[i]) / MINUTE).filter((g) => g >= 30);
+    const avg = gaps.length >= 2 ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null;
+    const h = Math.floor(elapsed / 60);
+    const m = elapsed % 60;
+    const lastBreast = events.find(isBreast);
+    const expected = avg ? clock(local(localMs(s.lastFeed.at) + avg * MINUTE)) : null;
+    el.innerHTML = `
+      <div class="spread"><span class="muted">${fh("sinceFeed")}</span>${avg ? `<span class="small muted">${fh("avgGap", { d: duration(avg) })}</span>` : ""}</div>
+      <div class="big-time num">${h ? `<span class="big">${h}</span><span class="unit">${fh("unitH")}</span>` : ""}<span class="big">${m}</span><span class="unit">${fh("unitM")}</span></div>
+      ${avg ? `<div class="progress ${elapsed > avg ? "over" : ""}" aria-hidden="true"><span style="width:${Math.min(100, (elapsed / avg) * 100).toFixed(1)}%"></span></div>` : ""}
+      <p class="status-line">${esc(clock(s.lastFeed.at))} ${esc(lastEvent ? title(lastEvent) : "")}${lastEvent ? ` · ${esc(meta(lastEvent))}` : ""}${expected ? `<br>${fh(elapsed > avg ? "pastExpected" : "expected", { time: expected })}` : ""}</p>
+      ${lastBreast ? `<div class="row"><span class="chip feed">${fh("nextSide", { side: side(lastBreast.method === "breast_left" ? "breast_right" : "breast_left") })}</span></div>` : ""}`;
+  }
+
+  function renderSleep() {
+    const { s, events, nowMs } = state;
+    const el = $("#f-sleep");
+    const open = s.sleep.sleepingNow;
+    const tileLabel = $('[data-quick="sleep"] [data-label]', root);
+    if (tileLabel) tileLabel.textContent = f(open ? "wokeUp" : "fellAsleep");
+    const tileDot = $('[data-quick="sleep"] .dot', root);
+    if (tileDot) tileDot.innerHTML = icon(open ? "sun" : "moon", 18);
+    if (open) {
+      const openEvent = events.find((e) => e.kind === "sleep" && !e.endedAt);
+      el.className = "sleep-card on";
+      el.innerHTML = `<span class="dot" aria-hidden="true">${icon("moon", 22)}</span>
+        <span class="text"><span class="title">${fh("sleepingFor", { d: duration((nowMs - localMs(open.since)) / MINUTE) })}</span>
+        <span class="meta">${fh("asleepAt", { time: clock(open.since) })}${openEvent?.recordedBy ? ` · ${esc(openEvent.recordedBy)}` : ""}</span></span>
+        ${canWrite ? `<button type="button" class="btn sleep-btn" data-quick="sleep">${fh("wokeUp")}</button>` : ""}`;
+    } else {
+      const last = events.find((e) => e.kind === "sleep" && e.endedAt);
+      el.className = "sleep-card";
+      el.innerHTML = `<span class="dot k-sleep" aria-hidden="true">${icon("sun", 22)}</span>
+        <span class="text"><span class="title">${fh("awake")}</span>
+        <span class="meta">${last ? fh("wokeAt", { time: clock(last.endedAt), ago: ago((nowMs - localMs(last.endedAt)) / MINUTE) }) : fh("noSleepYet")}</span></span>
+        ${canWrite ? `<button type="button" class="btn sm secondary" data-quick="sleep">${fh("fellAsleep")}</button>` : ""}`;
+    }
+  }
+
+  function renderDiaper() {
+    const { s, events } = state;
+    const last = events.find((e) => e.kind === "diaper");
+    $("#f-diaper").innerHTML = `<span class="text"><span class="small muted">${fh("lastDiaper")}</span>
+      <span class="title">${s.lastDiaper ? `${esc(clock(s.lastDiaper.at))}${last ? ` · ${esc(diaperText(last))}` : ""}` : fh("none")}</span></span>
+      <span class="small muted">${s.lastDiaper ? esc(ago(s.lastDiaper.minutesAgo)) : ""}</span>`;
+  }
+
+  function renderToday() {
+    const { s, events, nowMs, today } = state;
+    const start = localMs(`${today} 00:00`);
+    const pct = (ms) => Math.max(0, Math.min(100, ((ms - start) / DAY) * 100)).toFixed(2);
+    const todays = events.filter((e) => e.ms >= start);
+    const feeds = todays.filter((e) => e.kind === "feed");
+    const diapers = todays.filter((e) => e.kind === "diaper");
+    const sleeps = events.filter((e) => e.kind === "sleep" && (e.endMs ?? nowMs) > start);
+    const nowPct = pct(nowMs);
+    const lane = (label, marks) =>
+      `<div class="lane"><span class="lane-label">${label}</span><div class="track"><span class="future" style="left:${nowPct}%"></span>${marks}</div></div>`;
+    const feedMarks = feeds.map((e) => `<span class="mark" style="left:${pct(e.ms)}%" title="${esc(`${clock(e.occurredAt)} ${title(e)}`)}"></span>`).join("");
+    const sleepBars = sleeps
+      .map((e) => {
+        const a = Math.max(e.ms, start);
+        const b = Math.min(e.endMs ?? nowMs, nowMs);
+        return `<span class="bar" style="left:${pct(a)}%;width:${Math.max(0, pct(b) - pct(a)).toFixed(2)}%" title="${esc(title(e))}"></span>`;
+      })
+      .join("");
+    const diaperMarks = diapers
+      .map((e) => `<span class="mark diaper ${e.diaper !== "wet" ? "dirty" : ""}" style="left:${pct(e.ms)}%" title="${esc(`${clock(e.occurredAt)} ${title(e)}`)}"></span>`)
+      .join("");
+    const sleepCount = sleeps.length;
+    $("#f-today").innerHTML = `<div class="card-head"><h2>${fh("today")}</h2><span class="small muted">${fh("asOf", { time: clock(local(nowMs)) })}</span></div>
+      <div class="timeline" role="img" aria-label="${fh("timelineAria", { feeds: feeds.length, sleeps: sleepCount, diapers: diapers.length })}">
+        ${lane(fh("laneFeed"), feedMarks)}
+        ${lane(fh("laneSleep"), sleepBars)}
+        ${lane(fh("laneDiaper"), diaperMarks)}
+        <div class="lane"><span class="lane-label"></span><div class="axis">
+          ${[0, 6, 12, 18]
+            .filter((h) => Math.abs((h / 24) * 100 - nowPct) > 8)
+            .map((h) => `<span style="left:${(h / 24) * 100}%"${h === 0 ? ' class="first"' : ""}>${h}:00</span>`)
+            .join("")}
+          <span class="now" style="left:${nowPct}%">${fh("now")}</span>
+        </div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="v num">${s.feeds.count}</span><span class="l">${fh("statFeeds")}</span></div>
+        <div class="stat"><span class="v num">${esc(s.feeds.total)}</span><span class="l">${fh("statVolume")}</span></div>
+        <div class="stat"><span class="v num">${s.diapers.count}</span><span class="l">${fh("statDiapers", { wet: s.diapers.wet, dirty: s.diapers.dirty })}</span></div>
+        <div class="stat"><span class="v num">${esc(duration(s.sleep.minutes ?? 0))}</span><span class="l">${fh("statSleep", { n: sleepCount })}</span></div>
+      </div>`;
+  }
+
+  function renderRecent() {
+    const { events, today } = state;
+    const shown = events.slice(0, 15);
+    let lastDay = null;
+    const rows = [];
+    for (const e of shown) {
+      const day = dateOf(e.occurredAt);
+      if (day !== lastDay) {
+        rows.push(`<div class="list-group">${esc(dayLabel(day, today))}</div>`);
+        lastDay = day;
+      }
+      rows.push(`<div class="list-row">${dot(e)}
+        <span class="text"><span class="title">${esc(title(e))}</span><span class="meta">${esc(meta(e))}</span></span>
+        <span class="time">${esc(clock(e.occurredAt))}</span>
+        ${
+          canWrite
+            ? `<details class="menu row-menu"><summary class="icon-btn plain" aria-label="${fh("entryMenu")}">${icon("more", 18)}</summary>
+                <div class="menu-pop right" style="min-width:160px"><button type="button" class="danger" data-delete="${esc(e.id)}">${icon("trash", 18)}${th("common.delete")}</button></div></details>`
+            : ""
+        }</div>`);
+    }
+    $("#f-recent").innerHTML = `<div class="card-head"><h2>${fh("recent")}</h2></div>
+      <div class="list">${rows.length ? rows.join("") : `<div class="list-empty">${fh("empty")}</div>`}</div>`;
+  }
+
+  async function refresh() {
+    const now = spaceNow(tz);
+    const today = dateOf(now);
+    const from = local(localMs(`${today} 00:00`) - DAY).replace(" ", "T");
+    const [s, list] = await Promise.all([tool(spaceId, "summarize"), tool(spaceId, "list_events", { from, limit: 100 })]);
+    const events = list.events.map((e) => ({ ...e, ms: localMs(e.occurredAt), endMs: e.endedAt ? localMs(e.endedAt) : null }));
+    state = { s, events, nowMs: localMs(now), today };
+    renderStatus();
+    renderSleep();
+    renderDiaper();
+    renderToday();
+    renderRecent();
+  }
+
+  return { refresh };
+}
+
+// Trends -------------------------------------------------------------------------------
+
+const G_PER = { g: 1, kg: 1000, lb: 453.59237, oz: 28.349523125 };
+
+/** Line chart over time; points are { ms, value, label }. */
+function lineChart({ points, baseline, cls, aria, format = (v) => String(v) }) {
+  if (!points.length) return `<p class="list-empty" style="padding:24px 0">${fh("noData")}</p>`;
+  if (points.length === 1 && !baseline) return `<p class="small muted" style="padding:12px 0">${fh("onePoint", { date: shortDate(points[0].label) })}</p>`;
+  const W = 480;
+  const top = 26;
+  const bottom = 168;
+  const values = points.map((p) => p.value).concat(baseline ? [baseline.value] : []);
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  const pad = (hi - lo || Math.abs(hi) || 1) * 0.15;
+  lo -= pad;
+  hi += pad;
+  const t0 = points[0].ms;
+  const t1 = points[points.length - 1].ms;
+  const x = (ms) => (t1 === t0 ? W / 2 : 24 + ((ms - t0) / (t1 - t0)) * (W - 48));
+  const y = (v) => top + ((hi - v) / (hi - lo)) * (bottom - top);
+  const labelEvery = Math.max(1, Math.ceil(points.length / 6));
+  const last = points[points.length - 1];
+  return `<svg class="chart ${cls}" viewBox="0 0 ${W} 200" width="100%" role="img" aria-label="${esc(aria)}">
+    <line class="grid" x1="0" y1="${bottom}" x2="${W}" y2="${bottom}"/>
+    ${baseline ? `<line class="base" x1="0" y1="${y(baseline.value)}" x2="${W}" y2="${y(baseline.value)}"/><text x="${W}" y="${y(baseline.value) - 6}" text-anchor="end">${esc(baseline.label)}</text>` : ""}
+    <polyline class="line" points="${points.map((p) => `${x(p.ms).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ")}"/>
+    ${points.map((p, i) => `<circle class="pt${i === points.length - 1 ? " last" : ""}" cx="${x(p.ms).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="${i === points.length - 1 ? 5 : 4}"><title>${esc(`${p.label}: ${format(p.value)}`)}</title></circle>`).join("")}
+    <text class="strong" x="${x(last.ms).toFixed(1)}" y="${(y(last.value) - 12).toFixed(1)}" text-anchor="${points.length > 1 ? "end" : "middle"}">${esc(format(last.value))}</text>
+    ${points
+      .map((p, i) => (i % labelEvery === 0 || i === points.length - 1 ? `<text x="${x(p.ms).toFixed(1)}" y="192" text-anchor="middle">${esc(shortDate(p.label))}</text>` : ""))
+      .join("")}
+  </svg>`;
+}
+
+function barChart({ bars, aria }) {
+  const W = 480;
+  const bottom = 160;
+  const max = Math.max(1, ...bars.map((b) => b.value));
+  const slot = W / bars.length;
+  const bw = Math.min(28, slot * 0.6);
+  return `<svg class="chart bars" viewBox="0 0 ${W} 190" width="100%" role="img" aria-label="${esc(aria)}">
+    <line class="grid" x1="0" y1="${bottom}" x2="${W}" y2="${bottom}"/>
+    ${bars
+      .map((b, i) => {
+        const h = (b.value / max) * (bottom - 24);
+        const cx = slot * i + slot / 2;
+        return `<rect class="${b.current ? "current" : ""}" x="${(cx - bw / 2).toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5"><title>${esc(`${b.label}: ${b.value}`)}</title></rect>
+          <text x="${cx.toFixed(1)}" y="${(bottom - h - 6).toFixed(1)}" text-anchor="middle" class="strong">${b.value}</text>
+          ${bars.length <= 14 ? `<text x="${cx.toFixed(1)}" y="180" text-anchor="middle">${esc(b.current ? f("todayShort") : shortDate(b.label))}</text>` : ""}`;
+      })
+      .join("")}
+  </svg>`;
+}
+
+function renderTrends(ctx) {
+  const { spaceId, space, root } = ctx;
+  const tz = space.timezone;
+  const settings = space.settings ?? {};
+  let range = 7;
+  root.innerHTML = `<div class="stack">
+    <div class="page-head">
+      <div><h1>${fh("view.trends")}</h1><p class="sub" id="t-range"></p></div>
+      <div class="seg" role="radiogroup" aria-label="${fh("range")}" id="t-seg">
+        <button type="button" role="radio" data-value="7" aria-checked="true">${fh("days", { n: 7 })}</button>
+        <button type="button" role="radio" data-value="14" aria-checked="false">${fh("days", { n: 14 })}</button>
+      </div>
+    </div>
+    <div class="cols">
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-weight"><div class="skeleton" style="height:220px"></div></section>
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-jaundice"><div class="skeleton" style="height:220px"></div></section>
+    </div>
+    <section class="card stack-sm" id="t-feeds"><div class="skeleton" style="height:200px"></div></section>
+    <section class="card flush" id="t-table"></section>
+  </div>`;
+  choiceGroup($("#t-seg"), {
+    attr: "aria-checked",
+    onChange: (v) => {
+      range = Number(v);
+      refresh();
+    },
+  });
+
+  const header = (label, value, badge) => {
+    const [n, u] = splitUnit(value);
+    return `<div class="spread" style="align-items:flex-start"><div style="display:flex;flex-direction:column"><span class="small muted">${label}</span>
+      <span class="trend-value num">${esc(n)} <small>${esc(u)}</small></span></div>${badge ?? ""}</div>`;
+  };
+
+  async function refresh() {
+    const today = dateOf(spaceNow(tz));
+    const days = Array.from({ length: range }, (_, i) => local(localMs(`${today} 00:00`) - (range - 1 - i) * DAY).slice(0, 10));
+    $("#t-range").textContent = `${shortDate(days[0])} – ${shortDate(today)}`;
+    const [s, weights, bilirubin, ...daily] = await Promise.all([
+      tool(spaceId, "summarize"),
+      tool(spaceId, "list_events", { kind: "weight", limit: 100 }),
+      tool(spaceId, "list_events", { kind: "jaundice", limit: 100 }),
+      ...days.map((date) => tool(spaceId, "summarize", { date })),
+    ]);
+
+    // Weight
+    const wPoints = weights.events
+      .map((e) => ({ ms: localMs(e.occurredAt), value: num(e.weight), label: dateOf(e.occurredAt) }))
+      .filter((p) => Number.isFinite(p.value))
+      .reverse();
+    const wUnit = settings.weightUnit ?? "g";
+    const birth = settings.birthWeightG ? Math.round((settings.birthWeightG / G_PER[wUnit]) * 100) / 100 : null;
+    if (birth && settings.birthDate) wPoints.unshift({ ms: localMs(`${settings.birthDate} 00:00`), value: birth, label: settings.birthDate });
+    const g = s.growth;
+    const wBadge = g?.sinceBirth ? `<span class="chip ok">${fh("sinceBirthBadge", { change: g.sinceBirth.change, percent: g.sinceBirth.percent })}</span>` : "";
+    $("#t-weight").innerHTML = `${header(fh("weight"), g?.latest?.weight ?? "—", wBadge)}
+      ${lineChart({ points: wPoints, baseline: birth ? { value: birth, label: f("birthLine", { value: `${birth} ${wUnit}` }) } : null, cls: "weight", aria: f("weightAria", { n: wPoints.length }), format: (v) => `${v} ${wUnit}` })}
+      ${!wPoints.length ? "" : `<p class="small muted">${fh("weightNote")}</p>`}`;
+
+    // Jaundice
+    const jPoints = bilirubin.events
+      .map((e) => ({ ms: localMs(e.occurredAt), value: num(e.bilirubin), label: dateOf(e.occurredAt) }))
+      .filter((p) => Number.isFinite(p.value))
+      .reverse();
+    const j = s.jaundice;
+    const jBadge = j?.change ? `<span class="chip info">${fh("trendBadge", { change: j.change.change, trend: f(`trend.${j.change.trend}`) })}</span>` : "";
+    const jUnit = settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL";
+    $("#t-jaundice").innerHTML = `${header(fh("jaundice"), j?.latest?.value ?? "—", jBadge)}
+      ${lineChart({ points: jPoints, cls: "jaundice", aria: f("jaundiceAria", { n: jPoints.length }), format: (v) => `${v} ${jUnit}` })}`;
+
+    // Feeds per day
+    const counts = daily.map((d, i) => ({ label: days[i], value: d.feeds.count, current: days[i] === today }));
+    const full = counts.filter((c) => !c.current);
+    const avg = full.length ? Math.round((full.reduce((a, c) => a + c.value, 0) / full.length) * 10) / 10 : null;
+    $("#t-feeds").innerHTML = `${header(fh("feedsPerDay"), avg === null ? "—" : f("perDay", { n: avg }))}
+      ${barChart({ bars: counts, aria: f("feedsAria", { list: counts.map((c) => c.value).join(", ") }) })}`;
+
+    // Daily table
+    const weightOn = (day) => weights.events.find((e) => dateOf(e.occurredAt) === day)?.weight ?? "—";
+    const rows = days
+      .map((day, i) => ({ day, d: daily[i] }))
+      .reverse()
+      .map(
+        ({ day, d }) => `<tr class="${day === today ? "current" : ""}">
+          <td>${esc(dayLabel(day, today))}</td>
+          <td class="r">${d.feeds.count}</td>
+          <td class="r">${(d.feeds.byMethod.breast_left ?? 0) + (d.feeds.byMethod.breast_right ?? 0)}</td>
+          <td class="r">${esc(d.feeds.total)}</td>
+          <td class="r">${d.diapers.wet} / ${d.diapers.dirty}</td>
+          <td class="r">${esc(duration(d.sleep.minutes ?? 0))}</td>
+          <td class="r">${esc(weightOn(day))}</td></tr>`,
+      )
+      .join("");
+    $("#t-table").innerHTML = `<div class="card-head"><h2>${fh("dailyTable")}</h2></div>
+      <div class="table-wrap"><table class="table" style="min-width:600px">
+        <thead><tr><th>${fh("colDate")}</th><th class="r">${fh("colFeeds")}</th><th class="r">${fh("colNursing")}</th><th class="r">${fh("colVolume")}</th>
+          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th><th class="r">${fh("colWeight")}</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+  }
+
+  return { refresh };
+}
+
+export const views = { home: renderHome, trends: renderTrends };
+
+/** Two live facts for the space's card on the spaces list. */
+export async function cardFacts(spaceId, timeZone) {
+  const s = await tool(spaceId, "summarize");
+  const facts = [{ label: f("lastFeedLabel"), value: s.lastFeed ? ago(s.lastFeed.minutesAgo) : f("none") }];
+  if (s.sleep.sleepingNow) {
+    facts.push({ label: f("nowLabel"), value: f("sleepingFor", { d: duration((localMs(spaceNow(timeZone)) - localMs(s.sleep.sleepingNow.since)) / MINUTE) }), tone: "sleep" });
+  } else {
+    facts.push({ label: f("lastDiaperLabel"), value: s.lastDiaper ? ago(s.lastDiaper.minutesAgo) : f("none") });
+  }
+  return facts;
+}

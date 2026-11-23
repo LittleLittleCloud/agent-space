@@ -22,44 +22,216 @@ function clientStrings(locale: Locale): Record<string, string> {
 /** JSON inside <script type="application/json"> must not be able to close the tag. */
 const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
-type LayoutProps = { locale: Locale; title: string; user?: SessionUser | null; page?: string; children?: Child };
+/** Stroke icons (24×24, currentColor). public/icons.js has the browser's copy. */
+const ICON_PATHS: Record<string, string> = {
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  trends: '<path d="M3 17l5-5 4 3 8-8M15 7h5v5"/>',
+  activity: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  family: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  spaces: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
+  signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+};
+const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
+  raw(
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ""}</svg>`,
+  );
 
-const Layout: FC<LayoutProps> = ({ locale, title, user, page, children }) => {
+const initial = (text: string) => [...(text.trim() || "?")][0]!.toUpperCase();
+
+/** Where the signed-in shell is: inside one space (its pages) or on account-level pages. */
+export type ShellNav = {
+  spaces: SpaceSummary[];
+  /** The space being viewed, when the page belongs to one. */
+  space?: { id: string; name: string; type: string } | null;
+  /** Current page: a space view ("home", "activity", "settings", a type view) or "spaces" / "account". */
+  current: string;
+};
+
+type NavItem = { id: string; href: string; label: string; icon: string };
+
+function navItems(locale: Locale, nav: ShellNav): NavItem[] {
+  const m = messagesFor(locale).nav;
+  if (!nav.space) {
+    return [
+      { id: "spaces", href: "/spaces", label: m.mySpaces, icon: "spaces" },
+      { id: "account", href: "/settings", label: m.account, icon: "settings" },
+    ];
+  }
+  const base = `/spaces/${nav.space.id}`;
+  const type = spaceTypes.get(nav.space.type);
+  const typeViews = (type?.webViews ?? []).map((view) => ({
+    id: view,
+    href: `${base}/${view}`,
+    label: type?.uiMessages?.[locale]?.[`view.${view}`] ?? view,
+    icon: view === "trends" ? "trends" : "activity",
+  }));
+  return [
+    { id: "home", href: base, label: m.home, icon: "home" },
+    ...typeViews,
+    { id: "activity", href: `${base}/activity`, label: m.activity, icon: "activity" },
+    { id: "settings", href: `${base}/settings`, label: m.family, icon: "family" },
+  ];
+}
+
+const LangLinks: FC<{ locale: Locale }> = ({ locale }) => (
+  <span class="lang-switch">
+    {LOCALES.map((l) =>
+      l === locale ? <strong>{LANGUAGE_NAMES[l]}</strong> : <a href={`/locale/${l}`} hreflang={l} lang={l}>{LANGUAGE_NAMES[l]}</a>,
+    )}
+  </span>
+);
+
+const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up" }> = ({ locale, user, align }) => {
+  const m = messagesFor(locale).nav;
+  return (
+    <details class="menu">
+      <summary aria-label={m.accountMenu} class="avatar sm">{initial(user.name || user.email)}</summary>
+      <div class={`menu-pop ${align === "right" ? "right" : ""}`} style={align === "up" ? "top:auto;bottom:calc(100% + 6px)" : ""}>
+        <div class="menu-label">{user.email}</div>
+        <a href="/spaces"><Icon name="spaces" size={18} />{m.mySpaces}</a>
+        <a href="/settings"><Icon name="settings" size={18} />{m.account}</a>
+        <hr />
+        <div class="menu-label">{m.language}</div>
+        {LOCALES.map((l) => (
+          <a href={`/locale/${l}`} hreflang={l} lang={l} aria-current={l === locale ? "page" : undefined}>
+            <Icon name="globe" size={18} />{LANGUAGE_NAMES[l]}
+          </a>
+        ))}
+        <hr />
+        <button type="button" data-action="sign-out"><Icon name="signOut" size={18} />{m.signOut}</button>
+      </div>
+    </details>
+  );
+};
+
+const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav }) => {
+  const m = messagesFor(locale).nav;
+  return (
+    <div class="menu-pop">
+      {nav.spaces.map((s) => (
+        <a href={`/spaces/${s.id}`} aria-current={s.id === nav.space?.id ? "page" : undefined}>
+          <span class="dot k-feed" style="width:28px;height:28px"><Icon name="feeding" size={16} /></span>
+          {s.name}
+        </a>
+      ))}
+      <hr />
+      <a href="/spaces"><Icon name="spaces" size={18} />{m.allSpaces}</a>
+      <a href="/spaces/new"><Icon name="plus" size={18} />{m.newSpace}</a>
+    </div>
+  );
+};
+
+type LayoutProps = { locale: Locale; title: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+
+const Head: FC<{ locale: Locale; title: string }> = ({ title }) => (
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{`${title} · Agent Space`}</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+);
+
+const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
+  <>
+    <div class="toast-host" id="toasts" aria-live="polite"></div>
+    <script type="application/json" id="i18n">{raw(safeJson({ locale, strings: clientStrings(locale) }))}</script>
+    <script type="module" src="/app.js"></script>
+  </>
+);
+
+const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data, children }) => {
   const m = messagesFor(locale);
+  const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
+  if (!user) {
+    return (
+      <html lang={locale}>
+        <Head locale={locale} title={title} />
+        <body data-page={page ?? ""} {...dataAttrs}>
+          <header class="plain-top">
+            <a class="brand" href="/"><span class="brand-mark">A</span>Agent Space</a>
+            <span class="row" style="gap:16px">
+              <LangLinks locale={locale} />
+              {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
+            </span>
+          </header>
+          <main class={`content ${narrow ? "narrow" : ""}`}>{children}</main>
+          <Scripts locale={locale} />
+        </body>
+      </html>
+    );
+  }
+  const shell: ShellNav = nav ?? { spaces: [], current: "" };
+  const items = navItems(locale, shell);
+  const inSpace = Boolean(shell.space);
   return (
     <html lang={locale}>
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{`${title} · Agent Space`}</title>
-        <link rel="manifest" href="/manifest.webmanifest" />
-        <meta name="theme-color" content="#2f6f5e" />
-        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-        <link rel="stylesheet" href="/styles.css" />
-      </head>
-      <body data-page={page ?? ""}>
-        <header class="topbar">
-          <a class="brand" href={user ? "/spaces" : "/"}>Agent Space</a>
-          <nav>
-            {user ? (
-              <>
-                <a href="/spaces">{m.nav.spaces}</a>
-                <a href="/settings">{m.nav.settings}</a>
-                <button type="button" class="link" data-action="sign-out">{m.nav.signOut}</button>
-              </>
-            ) : (
-              <a href="/login">{m.nav.signIn}</a>
-            )}
-            <span class="lang" aria-label={m.nav.language}>
-              {LOCALES.map((l) =>
-                l === locale ? <strong>{LANGUAGE_NAMES[l]}</strong> : <a href={`/locale/${l}`} hreflang={l} lang={l}>{LANGUAGE_NAMES[l]}</a>,
+      <Head locale={locale} title={title} />
+      <body data-page={page ?? ""} class={inSpace ? "has-tabbar" : ""} {...dataAttrs}>
+        <div class="shell">
+          <aside class="sidebar">
+            <a class="brand" href="/spaces"><span class="brand-mark">A</span>Agent Space</a>
+            {inSpace ? (
+              <details class="menu">
+                <summary class="switcher-card">
+                  <span class="dot lg k-feed" style="width:36px;height:36px;border-radius:11px"><Icon name="feeding" /></span>
+                  <span class="grow"><strong style="font-size:14px">{shell.space!.name}</strong><span class="small muted">{m.nav.switchSpace}</span></span>
+                  <Icon name="updown" size={16} />
+                </summary>
+                <SpaceSwitcherMenu locale={locale} nav={shell} />
+              </details>
+            ) : null}
+            <nav class="side-nav" aria-label={m.nav.mainNav}>
+              {items.map((item) => (
+                <a href={item.href} aria-current={item.id === shell.current ? "page" : undefined}><Icon name={item.icon} />{item.label}</a>
+              ))}
+            </nav>
+            <div class="side-spacer"></div>
+            <div class="side-account">
+              <AccountMenu locale={locale} user={user} align="up" />
+              <span class="grow" style="display:flex;flex-direction:column">
+                <strong style="font-size:14px">{user.name || user.email}</strong>
+                <LangLinks locale={locale} />
+              </span>
+            </div>
+          </aside>
+          <div class="main-col">
+            <header class="topbar">
+              {inSpace ? (
+                <details class="menu">
+                  <summary class="switcher">
+                    <span class="switcher-name">{shell.space!.name}<Icon name="chevronDown" size={18} /></span>
+                    <span class="switcher-sub" id="space-sub">{m.nav.switchSpace}</span>
+                  </summary>
+                  <SpaceSwitcherMenu locale={locale} nav={shell} />
+                </details>
+              ) : (
+                <a class="brand" href="/spaces"><span class="brand-mark">A</span>Agent Space</a>
               )}
-            </span>
-          </nav>
-        </header>
-        <main>{children}</main>
-        <script type="application/json" id="i18n">{raw(safeJson({ locale, strings: clientStrings(locale) }))}</script>
-        <script type="module" src="/app.js"></script>
+              <AccountMenu locale={locale} user={user} align="right" />
+            </header>
+            <main class={`content ${narrow ? "narrow" : ""}`}>{children}</main>
+          </div>
+          {inSpace ? (
+            <nav class="tabbar" aria-label={m.nav.mainNav} style={`--tabs:${items.length}`}>
+              {items.map((item) => (
+                <a href={item.href} aria-current={item.id === shell.current ? "page" : undefined}><Icon name={item.icon} size={24} />{item.label}</a>
+              ))}
+            </nav>
+          ) : null}
+        </div>
+        <Scripts locale={locale} />
       </body>
     </html>
   );
@@ -72,7 +244,7 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
       <section class="hero">
         <h1>{m.heading}</h1>
         <p>{m.body}</p>
-        <a class="button" href="/login">{m.cta}</a>
+        <div><a class="btn lg" href="/login">{m.cta}</a></div>
       </section>
     </Layout>
   );
@@ -81,24 +253,24 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
 export const LoginPage: FC<{ locale: Locale; next: string; showPassword: boolean }> = ({ locale, next, showPassword }) => {
   const m = messagesFor(locale).login;
   return (
-    <Layout locale={locale} title={m.title} page="login">
-      <section class="card narrow">
+    <Layout locale={locale} title={m.title} page="login" narrow>
+      <section class="card stack">
         <h1>{m.title}</h1>
-        <form data-form="magic-link" data-next={next}>
-          <label>{m.email} <input type="email" name="email" required autocomplete="email" /></label>
-          <button type="submit">{m.sendLink}</button>
+        <form data-form="magic-link" data-next={next} class="stack">
+          <label class="field">{m.email}<input type="email" name="email" required autocomplete="email" /></label>
+          <button type="submit" class="btn block">{m.sendLink}</button>
           <p class="status" role="status"></p>
         </form>
         {showPassword ? (
           <details>
-            <summary>{m.devSummary}</summary>
-            <form data-form="password" data-next={next}>
-              <label>{m.name} <input name="name" autocomplete="name" /></label>
-              <label>{m.email} <input type="email" name="email" required /></label>
-              <label>{m.password} <input type="password" name="password" required minlength={8} /></label>
-              <div class="row">
-                <button type="submit" name="mode" value="sign-in">{m.signIn}</button>
-                <button type="submit" name="mode" value="sign-up" class="secondary">{m.signUp}</button>
+            <summary class="small muted" style="cursor:pointer">{m.devSummary}</summary>
+            <form data-form="password" data-next={next} class="stack" style="margin-top:12px">
+              <label class="field">{m.name}<input name="name" autocomplete="name" /></label>
+              <label class="field">{m.email}<input type="email" name="email" required /></label>
+              <label class="field">{m.password}<input type="password" name="password" required minlength={8} /></label>
+              <div class="form-actions">
+                <button type="submit" name="mode" value="sign-in" class="btn">{m.signIn}</button>
+                <button type="submit" name="mode" value="sign-up" class="btn secondary">{m.signUp}</button>
               </div>
               <p class="status" role="status"></p>
             </form>
@@ -109,78 +281,133 @@ export const LoginPage: FC<{ locale: Locale; next: string; showPassword: boolean
   );
 };
 
-export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[] }> = ({ locale, user, spaces }) => {
+export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; mcpUrl: string }> = ({ locale, user, spaces, mcpUrl }) => {
   const m = messagesFor(locale).spaces;
-  const roles = { owner: "role.owner", admin: "role.admin", member: "role.member", viewer: "role.viewer" } as const;
-  const client = clientMessages[locale];
+  const client = clientMessages[locale] as Record<string, string>;
+  return (
+    <Layout locale={locale} title={m.title} user={user} page="spaces" nav={{ spaces, current: "spaces" }}>
+      <div class="stack">
+        <div class="page-head">
+          <h1>{m.heading}</h1>
+          <a class="btn sm" href="/spaces/new"><Icon name="plus" size={18} />{m.create}</a>
+        </div>
+        {spaces.length ? (
+          <div class="space-cards">
+            {spaces.map((s) => (
+              <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
+                <div class="row" style="gap:12px;flex-wrap:nowrap">
+                  <span class="dot lg k-feed"><Icon name="feeding" size={22} /></span>
+                  <span class="grow" style="display:flex;flex-direction:column">
+                    <span class="name">{s.name}</span>
+                    <span class="small muted">
+                      {spaceTypes.get(s.type)?.displayName[locale] ?? s.type} · {client[`role.${s.role}`]}
+                      {s.isDefault ? ` · ${m.isDefault}` : ""}
+                    </span>
+                  </span>
+                  <span class="muted"><Icon name="chevronRight" /></span>
+                </div>
+                <div class="facts" data-facts></div>
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p class="card muted">{m.empty}</p>
+        )}
+        {spaces.length ? <a class="new-space" href="/spaces/new"><Icon name="plus" />{m.create}</a> : null}
+        <section class="promo">
+          <strong>{m.agentTitle}</strong>
+          <p>{m.agentBody}</p>
+          <div class="copybox"><code>{mcpUrl}</code><button type="button" class="btn sm" data-copy={mcpUrl}>{m.copy}</button></div>
+        </section>
+      </div>
+    </Layout>
+  );
+};
+
+export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[] }> = ({ locale, user, spaces }) => {
+  const m = messagesFor(locale).spaces;
   const types = [...spaceTypes.values()];
   return (
-    <Layout locale={locale} title={m.title} user={user} page="spaces">
-      <section>
-        <h1>{m.heading}</h1>
-        {spaces.length ? (
-          <ul class="space-list">
-            {spaces.map((s) => (
-              <li>
-                <a href={`/spaces/${s.id}`}><strong>{s.name}</strong></a>
-                <span class="muted">
-                  {spaceTypes.get(s.type)?.displayName[locale] ?? s.type} · {client[roles[s.role]]}
-                  {s.isDefault ? ` · ${m.isDefault}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p class="muted">{m.empty}</p>
-        )}
-      </section>
-      <section class="card">
-        <h2>{m.create}</h2>
-        <form data-form="create-space">
-          <label>{m.type}
-            <select name="type">{types.map((t) => <option value={t.id}>{t.displayName[locale]}</option>)}</select>
-          </label>
-          <label>{m.name} <input name="name" required maxlength={80} placeholder={m.namePlaceholder} /></label>
-          <label>{m.displayName} <input name="displayName" maxlength={40} placeholder={m.displayNamePlaceholder} /></label>
-          <label>{m.timezone} <input name="timezone" required data-default-timezone /></label>
-          <label>{m.language}
-            <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
-          </label>
-          <label>{m.babyName} <input name="babyName" maxlength={40} /></label>
-          <label>{m.volumeUnit}
-            <select name="volumeUnit"><option value="ml">ml</option><option value="oz">oz</option></select>
-          </label>
-          <button type="submit">{m.submit}</button>
+    <Layout locale={locale} title={m.newTitle} user={user} page="new-space" nav={{ spaces, current: "spaces" }}>
+      <div class="stack" style="max-width:640px">
+        <div class="page-head">
+          <div><h1>{m.newTitle}</h1><p class="sub">{m.newIntro}</p></div>
+        </div>
+        <form data-form="create-space" class="card stack">
+          <fieldset>
+            <legend>{m.type}</legend>
+            <div class="stack-sm">
+              {types.map((t, i) => (
+                <label class="radio-card">
+                  <input type="radio" name="type" value={t.id} checked={i === 0} />
+                  <span class="dot k-feed"><Icon name="feeding" size={18} /></span>
+                  <span style="display:flex;flex-direction:column"><strong>{t.displayName[locale]}</strong><span class="small muted">{t.description[locale]}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div class="form-grid two">
+            <label class="field">{m.name}<input name="name" required maxlength={80} placeholder={m.namePlaceholder} /></label>
+            <label class="field">{m.displayName}<input name="displayName" maxlength={40} placeholder={m.displayNamePlaceholder} /></label>
+            <label class="field" data-type-field="feeding">{m.babyName}<input name="babyName" maxlength={40} /></label>
+            <label class="field" data-type-field="feeding">{m.volumeUnit}
+              <select name="volumeUnit"><option value="ml">ml</option><option value="oz">oz</option></select>
+            </label>
+            <label class="field">{m.timezone}<input name="timezone" required data-default-timezone /></label>
+            <label class="field">{m.language}
+              <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn">{m.submit}</button>
+            <a class="btn ghost" href="/spaces">{m.cancel}</a>
+          </div>
           <p class="status" role="status"></p>
         </form>
-      </section>
+      </div>
     </Layout>
   );
 };
 
-/** Rendered on the client from /api/spaces/:id so the page always shows live data. */
-export const SpacePage: FC<{ locale: Locale; user: SessionUser; spaceId: string }> = ({ locale, user, spaceId }) => {
+/** Rendered on the client from /api/spaces/:id (public/space.js) so the page always shows live data. */
+export const SpacePage: FC<{ locale: Locale; user: SessionUser; spaceId: string; view: string; spaces: SpaceSummary[] }> = ({ locale, user, spaceId, view, spaces }) => {
   const m = messagesFor(locale).space;
+  const space = spaces.find((s) => s.id === spaceId) ?? null;
   return (
-    <Layout locale={locale} title={m.title} user={user} page="space">
-      <div id="space" data-space-id={spaceId}><p class="muted">{m.loading}</p></div>
+    <Layout
+      locale={locale}
+      title={space?.name ?? m.title}
+      user={user}
+      page="space"
+      nav={{ spaces, space, current: view }}
+      data={{ "space-id": spaceId, view, type: space?.type ?? "" }}
+    >
+      <div id="space" aria-busy="true">
+        <span class="sr-only">{m.loading}</span>
+        <div class="stack">
+          <div class="skeleton" style="height:200px"></div>
+          <div class="skeleton" style="height:120px"></div>
+          <div class="skeleton" style="height:260px"></div>
+        </div>
+      </div>
     </Layout>
   );
 };
 
-export const InvitePage: FC<{ locale: Locale; user: SessionUser | null; token: string; spaceName: string | null; role: string | null; error: string | null }> = ({
+export const InvitePage: FC<{ locale: Locale; user: SessionUser | null; token: string; spaceName: string | null; role: string | null; error: string | null; spaces?: SpaceSummary[] }> = ({
   locale,
   user,
   token,
   spaceName,
   role,
   error,
+  spaces,
 }) => {
   const m = messagesFor(locale).invite;
   const roleName = role ? (clientMessages[locale] as Record<string, string>)[`role.${role}`] ?? role : null;
   return (
-    <Layout locale={locale} title={m.title} user={user} page="invite">
-      <section class="card narrow">
+    <Layout locale={locale} title={m.title} user={user} page="invite" nav={{ spaces: spaces ?? [], current: "" }} narrow>
+      <section class="card stack">
         {error ? (
           <><h1>{m.unavailable}</h1><p>{error}</p></>
         ) : (
@@ -188,13 +415,13 @@ export const InvitePage: FC<{ locale: Locale; user: SessionUser | null; token: s
             <h1>{m.join(spaceName ?? "")}</h1>
             <p>{m.invitedAs} <strong>{roleName}</strong>.</p>
             {user ? (
-              <form data-form="accept-invite" data-token={token}>
-                <label>{m.displayName} <input name="displayName" maxlength={40} placeholder={user.name} /></label>
-                <button type="submit">{m.accept}</button>
+              <form data-form="accept-invite" data-token={token} class="stack">
+                <label class="field">{m.displayName}<input name="displayName" maxlength={40} placeholder={user.name} /></label>
+                <button type="submit" class="btn block">{m.accept}</button>
                 <p class="status" role="status"></p>
               </form>
             ) : (
-              <a class="button" href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}>{m.signInToAccept}</a>
+              <a class="btn block" href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}>{m.signInToAccept}</a>
             )}
           </>
         )}
@@ -203,26 +430,32 @@ export const InvitePage: FC<{ locale: Locale; user: SessionUser | null; token: s
   );
 };
 
-export const SettingsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string }> = ({ locale, user, mcpUrl }) => {
+export const SettingsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string; spaces: SpaceSummary[] }> = ({ locale, user, mcpUrl, spaces }) => {
   const m = messagesFor(locale).settings;
+  const s = messagesFor(locale).spaces;
   return (
-    <Layout locale={locale} title={m.title} user={user} page="settings">
-      <section class="card">
-        <h2>{m.connect}</h2>
-        <p>{m.connectBody}</p>
-        <code class="copy">{mcpUrl}</code>
-      </section>
-      <section class="card">
-        <h2>{m.connections}</h2>
-        <ul id="connections" class="plain"><li class="muted">{messagesFor(locale).space.loading}</li></ul>
-      </section>
-      <section class="card">
-        <h2>{m.push}</h2>
-        <p class="muted">{m.pushIphone}</p>
-        <button type="button" data-action="enable-push">{m.enablePush}</button>
-        <button type="button" class="secondary" data-action="disable-push">{m.disablePush}</button>
-        <p class="status" id="push-status" role="status"></p>
-      </section>
+    <Layout locale={locale} title={m.title} user={user} page="settings" nav={{ spaces, current: "account" }}>
+      <div class="stack" style="max-width:720px">
+        <div class="page-head"><div><h1>{messagesFor(locale).nav.account}</h1><p class="sub">{user.email}</p></div></div>
+        <h2 class="group-title">{m.connect}</h2>
+        <section class="card stack-sm">
+          <p class="small" style="color:var(--ink-2)">{m.connectBody}</p>
+          <div class="copybox"><code>{mcpUrl}</code><button type="button" class="btn sm" data-copy={mcpUrl}>{s.copy}</button></div>
+        </section>
+        <h2 class="group-title">{m.connections}</h2>
+        <section class="card flush">
+          <div id="connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>
+        </section>
+        <h2 class="group-title">{m.push}</h2>
+        <section class="card stack-sm">
+          <p class="small muted">{m.pushIphone}</p>
+          <div class="form-actions">
+            <button type="button" class="btn" data-action="enable-push">{m.enablePush}</button>
+            <button type="button" class="btn secondary" data-action="disable-push">{m.disablePush}</button>
+          </div>
+          <p class="status" id="push-status" role="status"></p>
+        </section>
+      </div>
     </Layout>
   );
 };
@@ -240,31 +473,33 @@ export const ConsentPage: FC<{
 }> = (p) => {
   const m = messagesFor(p.locale).consent;
   return (
-    <Layout locale={p.locale} title={m.title} user={p.user}>
-      <section class="card narrow">
-        <p class="muted">{m.signedInAs(p.user.email)}</p>
+    <Layout locale={p.locale} title={m.title} user={p.user} nav={{ spaces: p.spaces, current: "" }} narrow>
+      <section class="card stack">
+        <p class="small muted">{m.signedInAs(p.user.email)}</p>
         <h1>{m.heading(p.clientName)}</h1>
-        {p.clientDomain ? <p>{m.publishedBy} <code>{p.clientDomain}</code></p> : <p class="warn">{m.unverified}</p>}
+        {p.clientDomain ? <p>{m.publishedBy} <code>{p.clientDomain}</code></p> : <p class="error-text">{m.unverified}</p>}
         <p>{m.returnedTo} <code>{p.redirectHost}</code>{p.redirectIsLoopback ? m.loopback : ""}.</p>
-        <p>{m.actsAsYou}</p>
-        <form method="post">
+        <p class="small" style="color:var(--ink-2)">{m.actsAsYou}</p>
+        <form method="post" class="stack">
           <input type="hidden" name="handle" value={p.handle} />
           <fieldset>
             <legend>{m.access}</legend>
-            <label class="choice">
-              <input type="radio" name="access" value="root" checked={!p.preselect} />
-              {m.allSpaces}
-            </label>
-            {p.spaces.map((s) => (
-              <label class="choice">
-                <input type="radio" name="access" value={s.id} checked={p.preselect === s.id} />
-                {m.onlySpace(s.name)}
+            <div class="stack-sm">
+              <label class="radio-card">
+                <input type="radio" name="access" value="root" checked={!p.preselect} />
+                {m.allSpaces}
               </label>
-            ))}
+              {p.spaces.map((s) => (
+                <label class="radio-card">
+                  <input type="radio" name="access" value={s.id} checked={p.preselect === s.id} />
+                  {m.onlySpace(s.name)}
+                </label>
+              ))}
+            </div>
           </fieldset>
-          <div class="row">
-            <button type="submit" name="decision" value="deny" class="secondary">{m.deny}</button>
-            <button type="submit" name="decision" value="approve">{m.allow}</button>
+          <div class="form-actions" style="justify-content:flex-end">
+            <button type="submit" name="decision" value="deny" class="btn secondary">{m.deny}</button>
+            <button type="submit" name="decision" value="approve" class="btn">{m.allow}</button>
           </div>
         </form>
       </section>
@@ -273,7 +508,7 @@ export const ConsentPage: FC<{
 };
 
 export const ErrorPage: FC<{ locale: Locale; user?: SessionUser | null; title: string; message: string }> = ({ locale, user, title, message }) => (
-  <Layout locale={locale} title={title} user={user ?? null}>
-    <section class="card narrow"><h1>{title}</h1><p>{message}</p></section>
+  <Layout locale={locale} title={title} user={user ?? null} narrow>
+    <section class="card stack"><h1>{title}</h1><p>{message}</p></section>
   </Layout>
 );

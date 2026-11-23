@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 
 import { createAuth, getSessionUser } from "./auth";
@@ -11,7 +11,8 @@ import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { api } from "./routes/api";
 import { authorize } from "./routes/authorize";
-import { ErrorPage, HomePage, InvitePage, LoginPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { ErrorPage, HomePage, InvitePage, LoginPage, NewSpacePage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { spaceTypes } from "./spaces/registry";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -53,24 +54,48 @@ app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),
 );
 
+const mcpUrlOf = (c: { env: Env }) => `${c.env.APP_URL.replace(/\/$/, "")}/mcp`;
+
 app.get("/spaces", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/spaces");
-  return c.html(<SpacesPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
+  return c.html(<SpacesPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} mcpUrl={mcpUrlOf(c)} />);
 });
 
-app.get("/spaces/:spaceId", async (c) => {
+app.get("/spaces/new", async (c) => {
+  const user = await getSessionUser(c.env, c.req.raw.headers);
+  if (!user) return c.redirect("/login?next=/spaces/new");
+  return c.html(<NewSpacePage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
+});
+
+/** Platform views every space has; a type adds its own through `webViews`. */
+const PLATFORM_VIEWS = ["activity", "settings"];
+
+async function spacePage(c: Context<{ Bindings: Env }>, view: string) {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
-  return c.html(<SpacePage locale={localeOf(c)} user={user} spaceId={c.req.param("spaceId")} />);
-});
+  const spaceId = c.req.param("spaceId")!;
+  const spaces = await listSpacesForUser(c.env, user.id);
+  if (view !== "home") {
+    const type = spaceTypes.get(spaces.find((s) => s.id === spaceId)?.type ?? "");
+    if (!PLATFORM_VIEWS.includes(view) && !type?.webViews?.includes(view)) {
+      const m = messagesFor(localeOf(c)).errors;
+      return c.html(<ErrorPage locale={localeOf(c)} user={user} title={m.notFoundTitle} message={m.notFound} />, 404);
+    }
+  }
+  return c.html(<SpacePage locale={localeOf(c)} user={user} spaceId={spaceId} view={view} spaces={spaces} />);
+}
+
+app.get("/spaces/:spaceId", (c) => spacePage(c, "home"));
+app.get("/spaces/:spaceId/:view", (c) => spacePage(c, c.req.param("view")));
 
 app.get("/invite/:token", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   const token = c.req.param("token");
   try {
     const preview = await previewInvitation(c.env, token);
-    return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={preview.spaceName} role={preview.invitation.role} error={null} />);
+    const spaces = user ? await listSpacesForUser(c.env, user.id) : [];
+    return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={preview.spaceName} role={preview.invitation.role} error={null} spaces={spaces} />);
   } catch (error) {
     if (!(error instanceof SpaceError)) throw error;
     return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={null} role={null} error={error.message} />, 404);
@@ -80,7 +105,7 @@ app.get("/invite/:token", async (c) => {
 app.get("/settings", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/settings");
-  return c.html(<SettingsPage locale={localeOf(c)} user={user} mcpUrl={`${c.env.APP_URL.replace(/\/$/, "")}/mcp`} />);
+  return c.html(<SettingsPage locale={localeOf(c)} user={user} mcpUrl={mcpUrlOf(c)} spaces={await listSpacesForUser(c.env, user.id)} />);
 });
 
 app.notFound(async (c) => {
