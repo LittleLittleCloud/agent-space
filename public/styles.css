@@ -95,7 +95,9 @@ svg { flex-shrink: 0; }
 .shell { display: flex; min-height: 100vh; }
 .main-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .content { width: 100%; max-width: 1120px; margin: 0 auto; padding: 8px 16px 32px; }
-.has-tabbar .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.main-col > .content, body.plain > .content { flex: 1 0 auto; }
+body.plain { min-height: 100vh; display: flex; flex-direction: column; }
+.has-tabbar .main-col { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .content.narrow { max-width: 480px; padding-top: 32px; }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 8px; }
@@ -116,7 +118,7 @@ svg { flex-shrink: 0; }
 
 @media (min-width: 960px) {
   .topbar, .tabbar { display: none; }
-  .has-tabbar .content { padding-bottom: 48px; }
+  .has-tabbar .main-col { padding-bottom: 0; }
   .content { padding: 28px 36px 48px; }
   .sidebar {
     display: flex; flex-direction: column; gap: 18px;
@@ -342,3 +344,10 @@ dialog.sheet::backdrop { background: var(--overlay); }
 .hero { padding: 48px 0 24px; display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .hero h1 { font-size: 34px; }
 .hero p { font-size: 17px; color: var(--ink-2); }
+
+/* Footer: version and release notes ---------------------------------------------- */
+.site-footer { display: flex; justify-content: center; gap: 16px; padding: 16px 16px 24px; color: var(--muted); font-size: 12px; }
+.site-footer .version { font-variant-numeric: tabular-nums; }
+.release h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.release ul { margin: 10px 0 0; padding-left: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+.release li + li { margin-top: 4px; }

@@ -96,6 +96,8 @@ const en = {
     failed: "Authorization failed",
   },
   errors: { notFoundTitle: "Not found", notFound: "This page does not exist." },
+  footer: { releaseNotes: "Release notes" },
+  releases: { title: "Release notes", current: "current", running: (v: string) => `Running ${v}` },
   email: {
     magicLinkSubject: "Sign in to Agent Space",
     magicLinkBody: "Open this link to sign in (valid for 15 minutes):",
@@ -205,6 +207,8 @@ const zh: AppMessages = {
     failed: "授权失败",
   },
   errors: { notFoundTitle: "页面不存在", notFound: "找不到这个页面。" },
+  footer: { releaseNotes: "更新说明" },
+  releases: { title: "更新说明", current: "当前版本", running: (v) => `当前运行 ${v}` },
   email: {
     magicLinkSubject: "登录 Agent Space",
     magicLinkBody: "打开这个链接即可登录（15 分钟内有效）：",
