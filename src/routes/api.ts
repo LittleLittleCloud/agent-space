@@ -1,0 +1,237 @@
+import { and, eq } from "drizzle-orm";
+import { Hono, type Context } from "hono";
+import * as z from "zod/v4";
+
+import { getSessionUser, type SessionUser } from "../auth";
+import { createDb } from "../db/client";
+import { pushSubscription } from "../db/schema";
+import { invitationEmail, sendEmail } from "../email";
+import type { Env } from "../env";
+import { listConnections, revokeConnection } from "../platform/connections";
+import { SpaceError } from "../platform/errors";
+import { executeTool } from "../platform/executor";
+import { hasRole, ROLES } from "../platform/roles";
+import {
+  acceptInvitation,
+  changeMemberRole,
+  createInvitation,
+  createSpace,
+  deleteSpace,
+  getActivity,
+  getNotificationPref,
+  listInvitations,
+  listMembers,
+  listSpacesForUser,
+  loadMemberSpace,
+  removeMember,
+  renameMember,
+  requireSpaceType,
+  revokeInvitation,
+  setDefaultSpace,
+  setNotificationPref,
+  transferOwnership,
+  updateSpace,
+} from "../platform/spaces";
+import { spaceTypes } from "../spaces/registry";
+
+type Vars = { user: SessionUser };
+type ApiContext = Context<{ Bindings: Env; Variables: Vars }>;
+
+export const api = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+api.onError((error, c) => {
+  if (error instanceof SpaceError) return c.json(error.toJSON(), error.httpStatus);
+  console.error(error);
+  return c.json({ error: { code: "internal_error", message: "Internal server error" } }, 500);
+});
+
+// Session required; state-changing requests must be same-origin JSON (no form-based CSRF).
+api.use("*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const origin = c.req.header("origin");
+    const json = c.req.header("content-type")?.startsWith("application/json");
+    if (!json || (origin && origin !== new URL(c.env.APP_URL).origin)) {
+      return c.json({ error: { code: "forbidden", message: "Same-origin JSON requests only" } }, 403);
+    }
+  }
+  const user = await getSessionUser(c.env, c.req.raw.headers);
+  if (!user) return c.json({ error: { code: "unauthenticated", message: "Sign in required" } }, 401);
+  c.set("user", user);
+  await next();
+});
+
+const body = async (c: ApiContext) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+const member = (c: ApiContext) => loadMemberSpace(c.env, c.req.param("spaceId")!, c.get("user").id, "Web");
+
+api.get("/me", (c) => c.json({ user: c.get("user") }));
+
+api.get("/space-types", (c) =>
+  c.json({ types: [...spaceTypes.values()].map((t) => ({ id: t.id, displayName: t.displayName, description: t.description })) }),
+);
+
+api.get("/spaces", async (c) => c.json({ spaces: await listSpacesForUser(c.env, c.get("user").id) }));
+
+api.post("/spaces", async (c) => {
+  const user = c.get("user");
+  const input = await body(c);
+  const id = await createSpace(c.env, user.id, {
+    ...(input as { type: string; name: string; timezone: string }),
+    displayName: typeof input.displayName === "string" && input.displayName.trim() ? input.displayName : user.name || user.email,
+  });
+  return c.json({ id }, 201);
+});
+
+api.get("/spaces/:spaceId", async (c) => {
+  const { space, actor } = await member(c);
+  const type = requireSpaceType(space.type);
+  const isAdmin = hasRole(actor.role, "admin");
+  const base = c.env.APP_URL.replace(/\/$/, "");
+  return c.json({
+    space,
+    type: { id: type.id, displayName: type.displayName, tools: type.tools.map((t) => ({ name: t.name, kind: t.kind, minRole: t.minRole })) },
+    you: actor,
+    members: await listMembers(c.env, space.id),
+    invitations: isAdmin ? await listInvitations(c.env, space.id) : [],
+    notifications: await getNotificationPref(c.env, actor.userId, space.id),
+    mcp: { space: `${base}/mcp/spaces/${space.id}`, root: `${base}/mcp` },
+  });
+});
+
+api.patch("/spaces/:spaceId", async (c) => {
+  const { space, actor } = await member(c);
+  await updateSpace(c.env, actor, space, await body(c));
+  return c.json({ ok: true });
+});
+
+api.delete("/spaces/:spaceId", async (c) => {
+  const { space, actor } = await member(c);
+  await deleteSpace(c.env, actor, space);
+  return c.json({ ok: true });
+});
+
+api.put("/spaces/:spaceId/default", async (c) => {
+  const chosen = await setDefaultSpace(c.env, c.get("user").id, c.req.param("spaceId"));
+  return c.json({ defaultSpace: { id: chosen.id, type: chosen.type } });
+});
+
+api.put("/spaces/:spaceId/notifications", async (c) => {
+  const { space, actor } = await member(c);
+  await setNotificationPref(c.env, actor.userId, space.id, await body(c));
+  return c.json({ ok: true });
+});
+
+api.get("/spaces/:spaceId/activity", async (c) => {
+  const { space } = await member(c);
+  const since = c.req.query("sinceSeq");
+  return c.json(await getActivity(c.env, space.id, since === undefined ? {} : { sinceSeq: Number(since) }));
+});
+
+/** The web app is just another client: it calls the same type tools, attributed to "Web". */
+api.post("/spaces/:spaceId/tools/:tool", async (c) => {
+  const { space, actor } = await member(c);
+  const tool = requireSpaceType(space.type).tools.find((t) => t.name === c.req.param("tool"));
+  if (!tool) throw new SpaceError("not_found", "Unknown tool");
+  const input = await body(c);
+  const outcome = await executeTool(
+    c.env,
+    space,
+    actor,
+    tool,
+    input.input ?? {},
+    typeof input.clientRequestId === "string" ? input.clientRequestId : undefined,
+  );
+  return c.json(outcome);
+});
+
+// Members and invitations -----------------------------------------------------
+
+api.post("/spaces/:spaceId/invitations", async (c) => {
+  const { space, actor } = await member(c);
+  const input = await body(c);
+  const created = await createInvitation(c.env, actor, space.id, input);
+  if (typeof input.email === "string") {
+    await sendEmail(c.env, invitationEmail(input.email, actor.displayName, space.name, created.url));
+  }
+  return c.json(created, 201);
+});
+
+api.delete("/spaces/:spaceId/invitations/:invitationId", async (c) => {
+  const { space, actor } = await member(c);
+  await revokeInvitation(c.env, actor, space.id, c.req.param("invitationId"));
+  return c.json({ ok: true });
+});
+
+const memberPatch = z.object({ role: z.enum(ROLES).optional(), displayName: z.string().optional() });
+
+api.patch("/spaces/:spaceId/members/:userId", async (c) => {
+  const { space, actor } = await member(c);
+  const parsed = memberPatch.safeParse(await body(c));
+  if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
+  const target = c.req.param("userId");
+  if (parsed.data.role) await changeMemberRole(c.env, actor, space.id, target, parsed.data.role);
+  if (parsed.data.displayName !== undefined) await renameMember(c.env, actor, space.id, target, parsed.data.displayName);
+  return c.json({ ok: true });
+});
+
+api.delete("/spaces/:spaceId/members/:userId", async (c) => {
+  const { space, actor } = await member(c);
+  await removeMember(c.env, actor, space.id, c.req.param("userId"));
+  return c.json({ ok: true });
+});
+
+api.post("/spaces/:spaceId/transfer", async (c) => {
+  const { space, actor } = await member(c);
+  const input = await body(c);
+  await transferOwnership(c.env, actor, space.id, String(input.userId ?? ""));
+  return c.json({ ok: true });
+});
+
+api.post("/invitations/:token/accept", async (c) => {
+  const input = await body(c);
+  const spaceId = await acceptInvitation(
+    c.env,
+    c.get("user"),
+    c.req.param("token"),
+    typeof input.displayName === "string" ? input.displayName : undefined,
+  );
+  return c.json({ spaceId });
+});
+
+// Agent connections ------------------------------------------------------------
+
+api.get("/connections", async (c) => c.json({ connections: await listConnections(c.env, c.get("user").id) }));
+
+api.delete("/connections/:connectionId", async (c) => {
+  await revokeConnection(c.env, c.get("user").id, c.req.param("connectionId"));
+  return c.json({ ok: true });
+});
+
+// Web Push ---------------------------------------------------------------------
+
+api.get("/push/key", (c) => c.json({ publicKey: c.env.VAPID_PUBLIC_KEY || null }));
+
+const subscriptionInput = z.object({
+  endpoint: z.url().refine((u) => u.startsWith("https://"), "Push endpoints must be HTTPS"),
+  keys: z.object({ p256dh: z.string().min(80).max(100), auth: z.string().min(16).max(32) }),
+});
+
+api.post("/push/subscriptions", async (c) => {
+  const parsed = subscriptionInput.safeParse(await body(c));
+  if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
+  const now = new Date();
+  const { endpoint, keys } = parsed.data;
+  await createDb(c.env)
+    .insert(pushSubscription)
+    .values({ id: crypto.randomUUID(), userId: c.get("user").id, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent: c.req.header("user-agent") ?? null, createdAt: now, lastSeenAt: now })
+    // A browser endpoint belongs to whoever subscribed it last on that device.
+    .onConflictDoUpdate({ target: pushSubscription.endpoint, set: { userId: c.get("user").id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: now } });
+  return c.json({ ok: true }, 201);
+});
+
+api.delete("/push/subscriptions", async (c) => {
+  const input = await body(c);
+  await createDb(c.env)
+    .delete(pushSubscription)
+    .where(and(eq(pushSubscription.endpoint, String(input.endpoint ?? "")), eq(pushSubscription.userId, c.get("user").id)));
+  return c.json({ ok: true });
+});

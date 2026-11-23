@@ -1,0 +1,230 @@
+import { sql } from "drizzle-orm";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+// ---------------------------------------------------------------------------
+// Better Auth core tables
+// ---------------------------------------------------------------------------
+
+export const user = sqliteTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
+  image: text("image"),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+export const session = sqliteTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("session_user_id_idx").on(t.userId)],
+);
+
+export const account = sqliteTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: integer("access_token_expires_at", { mode: "timestamp" }),
+    refreshTokenExpiresAt: integer("refresh_token_expires_at", { mode: "timestamp" }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("account_user_id_idx").on(t.userId),
+    uniqueIndex("account_provider_account_idx").on(t.providerId, t.accountId),
+  ],
+);
+
+export const verification = sqliteTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }),
+    updatedAt: integer("updated_at", { mode: "timestamp" }),
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+// ---------------------------------------------------------------------------
+// Platform tables (shared by every space type)
+// ---------------------------------------------------------------------------
+
+export const ROLES = ["viewer", "member", "admin", "owner"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const space = sqliteTable(
+  "space",
+  {
+    id: text("id").primaryKey(),
+    /** Space type id (e.g. "feeding"). Immutable after creation. */
+    type: text("type").notNull(),
+    name: text("name").notNull(),
+    /** IANA time zone used to interpret "today", "just now", quiet hours. */
+    timezone: text("timezone").notNull(),
+    /** Type-specific settings, validated by the type's settings schema. */
+    settings: text("settings").notNull().default("{}"),
+    /** Monotonic write counter; every write increments it and stamps an activity row. */
+    seq: integer("seq").notNull().default(0),
+    createdBy: text("created_by").notNull().references(() => user.id),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("space_type_idx").on(t.type)],
+);
+
+export const membership = sqliteTable(
+  "membership",
+  {
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ROLES }).notNull(),
+    /** How this member is called inside the space ("Mom", "Grandma"). */
+    displayName: text("display_name").notNull(),
+    joinedAt: integer("joined_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.spaceId, t.userId] }),
+    index("membership_user_idx").on(t.userId),
+    // Exactly one owner per space (at most one enforced here; at least one by the service).
+    uniqueIndex("membership_single_owner_idx").on(t.spaceId).where(sql`role = 'owner'`),
+  ],
+);
+
+export const invitation = sqliteTable(
+  "invitation",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    /** Optional: when set, only this email may accept. */
+    email: text("email"),
+    role: text("role", { enum: ["viewer", "member", "admin"] }).notNull(),
+    displayName: text("display_name"),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: text("invited_by").notNull().references(() => user.id),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+    acceptedBy: text("accepted_by").references(() => user.id),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("invitation_space_idx").on(t.spaceId)],
+);
+
+/** One OAuth grant: a user authorized an agent client to act for them. */
+export const agentConnection = sqliteTable(
+  "agent_connection",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
+    /** null = root grant (every space the user belongs to, now and later). */
+    spaceId: text("space_id").references(() => space.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("agent_connection_user_idx").on(t.userId)],
+);
+
+/** Every write in a space. Doubles as the sync cursor (seq) and the notification outbox (notified_at). */
+export const activity = sqliteTable(
+  "activity",
+  {
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    actorUserId: text("actor_user_id").notNull().references(() => user.id),
+    connectionId: text("connection_id"),
+    /** Agent client name or "Web". */
+    via: text("via").notNull(),
+    tool: text("tool").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    action: text("action").notNull(),
+    /** Human-readable one-liner, also used as the notification body. */
+    summary: text("summary").notNull(),
+    /** JSON: { before?, after?, undoesSeq? } */
+    data: text("data").notNull().default("{}"),
+    notify: integer("notify", { mode: "boolean" }).notNull().default(false),
+    notifiedAt: integer("notified_at", { mode: "timestamp_ms" }),
+    at: integer("at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.spaceId, t.seq] }),
+    index("activity_actor_idx").on(t.spaceId, t.actorUserId, t.seq),
+    index("activity_outbox_idx").on(t.notify, t.notifiedAt),
+  ],
+);
+
+export const idempotencyKey = sqliteTable(
+  "idempotency_key",
+  {
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    clientRequestId: text("client_request_id").notNull(),
+    actorUserId: text("actor_user_id").notNull(),
+    tool: text("tool").notNull(),
+    response: text("response").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.clientRequestId] })],
+);
+
+export const userSpaceDefault = sqliteTable(
+  "user_space_default",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    spaceType: text("space_type").notNull(),
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.spaceType] })],
+);
+
+export const pushSubscription = sqliteTable(
+  "push_subscription",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("push_subscription_user_idx").on(t.userId)],
+);
+
+export const notificationPref = sqliteTable(
+  "notification_pref",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** Quiet hours in minutes after midnight, space time zone. Both null = none. */
+    quietStart: integer("quiet_start"),
+    quietEnd: integer("quiet_end"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.spaceId] })],
+);
+
+export * from "../spaces/feeding/schema";

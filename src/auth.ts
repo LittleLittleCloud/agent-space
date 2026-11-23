@@ -1,0 +1,48 @@
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { betterAuth } from "better-auth/minimal";
+import { magicLink } from "better-auth/plugins";
+
+import { createDb } from "./db/client";
+import * as schema from "./db/schema";
+import { magicLinkEmail, sendEmail } from "./email";
+import type { Env } from "./env";
+
+/**
+ * Magic link is the primary sign-in (a family member gets an invite, clicks,
+ * is in). Email + password stays enabled for local development and tests.
+ */
+export function createAuth(env: Env) {
+  return betterAuth({
+    appName: "Agent Space",
+    baseURL: env.APP_URL,
+    trustedOrigins: [env.APP_URL],
+    secret: env.BETTER_AUTH_SECRET,
+    database: drizzleAdapter(createDb(env), { provider: "sqlite", schema }),
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION === "true",
+    },
+    plugins: [
+      magicLink({
+        expiresIn: 15 * 60,
+        storeToken: "hashed",
+        rateLimit: { window: 60, max: 5 },
+        sendMagicLink: ({ email, url }) => sendEmail(env, magicLinkEmail(email, url)),
+      }),
+    ],
+    session: {
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
+    },
+    advanced: {
+      database: { generateId: () => crypto.randomUUID() },
+    },
+  });
+}
+
+export type SessionUser = { id: string; email: string; name: string };
+
+export async function getSessionUser(env: Env, headers: Headers): Promise<SessionUser | null> {
+  const session = await createAuth(env).api.getSession({ headers });
+  return session ? { id: session.user.id, email: session.user.email, name: session.user.name } : null;
+}

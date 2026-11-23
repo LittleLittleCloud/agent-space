@@ -1,0 +1,105 @@
+import type * as z from "zod/v4";
+
+import type { Database } from "../db/client";
+import type { Env } from "../env";
+import type { Role } from "./roles";
+
+/** The space a tool runs against, with parsed settings. */
+export type SpaceRecord = {
+  id: string;
+  type: string;
+  name: string;
+  timezone: string;
+  settings: Record<string, unknown>;
+  seq: number;
+};
+
+/** Who is calling: always a member of the space; `via` is the agent client name or "Web". */
+export type Actor = {
+  userId: string;
+  role: Role;
+  displayName: string;
+  via: string;
+  connectionId: string | null;
+};
+
+export type ToolContext = {
+  env: Env;
+  db: Database;
+  space: SpaceRecord;
+  actor: Actor;
+  now: Date;
+};
+
+export type ActivityRecord = {
+  entityType: string;
+  entityId: string;
+  action: string;
+  /** One line a person can read, e.g. "Dad logged a 120 ml formula bottle at 03:00". */
+  summary: string;
+  data?: { before?: unknown; after?: unknown; undoesSeq?: number };
+  /** Send a push notification to the other members. */
+  notify?: boolean;
+};
+
+/**
+ * What a write tool hands back to the platform. The platform executes
+ * `statements` atomically together with the seq increment, the activity row
+ * and the idempotency record. A write tool never writes on its own.
+ */
+export type WritePlan<R = unknown> = {
+  statements: D1PreparedStatement[];
+  result: R;
+  activity: ActivityRecord;
+};
+
+type ToolBase<S extends z.ZodRawShape> = {
+  /** Unprefixed tool name, e.g. "log_feed". Root MCP exposes it as "<type>_<name>". */
+  name: string;
+  title: string;
+  description: string;
+  input: S;
+  minRole: Role;
+};
+
+export type ReadTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
+  kind: "read";
+  run(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<unknown>;
+};
+
+export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
+  kind: "write";
+  destructive?: boolean;
+  /**
+   * Optional per-tool authorization beyond minRole, e.g. "editing someone
+   * else's record requires admin". Throw SpaceError("forbidden") to refuse.
+   */
+  plan(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<WritePlan>;
+};
+
+export type SpaceTool = ReadTool<any> | WriteTool<any>;
+
+export type SpaceType = {
+  id: string;
+  displayName: string;
+  description: string;
+  /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
+  agentGuide: string;
+  settingsSchema: z.ZodObject<z.ZodRawShape>;
+  tools: SpaceTool[];
+  /** Statements that delete all of this type's rows for a space. */
+  deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
+};
+
+export function defineSpaceType(type: SpaceType): SpaceType {
+  const names = new Set<string>();
+  for (const tool of type.tools) {
+    if (!/^[a-z][a-z0-9_]*$/.test(tool.name)) throw new Error(`Invalid tool name ${type.id}.${tool.name}`);
+    if (names.has(tool.name)) throw new Error(`Duplicate tool ${type.id}.${tool.name}`);
+    if ("clientRequestId" in tool.input || "spaceId" in tool.input) {
+      throw new Error(`${type.id}.${tool.name}: clientRequestId and spaceId are platform parameters`);
+    }
+    names.add(tool.name);
+  }
+  return type;
+}

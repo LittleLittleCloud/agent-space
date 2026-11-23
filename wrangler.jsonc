@@ -1,0 +1,52 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-space",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/health"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agent-space",
+      // Replace with the ID from `wrangler d1 create agent-space`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      // Replace with the ID from `wrangler kv namespace create OAUTH_KV`.
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
+    "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
+  },
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": ["noreply@agent-space.example.com"]
+    }
+  ],
+  "vars": {
+    "APP_URL": "http://localhost:8787",
+    "APP_ENVIRONMENT": "development",
+    "EMAIL_FROM": "noreply@agent-space.example.com",
+    "AUTH_REQUIRE_EMAIL_VERIFICATION": "false",
+    "VAPID_SUBJECT": "mailto:admin@agent-space.example.com",
+    // Generate a key pair with `node scripts/generate-vapid.mjs`; the private key is a secret.
+    "VAPID_PUBLIC_KEY": ""
+  },
+  "triggers": {
+    // Outbox sweep: re-enqueue activity whose notification was never dispatched.
+    "crons": ["*/5 * * * *"]
+  },
+  "observability": { "enabled": true }
+}
