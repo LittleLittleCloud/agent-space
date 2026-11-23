@@ -33,12 +33,15 @@ const localeOf = (c: { req: { raw: Request } }) => localeFromHeaders(c.req.raw.h
 app.get("/locale/:locale", (c) => {
   const locale = c.req.param("locale");
   if (!isLocale(locale)) return c.redirect("/");
-  let back = "/";
-  try {
-    const referer = new URL(c.req.header("referer") ?? "");
-    if (referer.origin === new URL(c.req.url).origin) back = safeNext(referer.pathname + referer.search);
-  } catch {
-    // No or foreign referer: go home.
+  // app.js adds ?next=<current page> (the site sends no Referer); the referer is a fallback.
+  let back = c.req.query("next") ? safeNext(c.req.query("next")) : "/";
+  if (!c.req.query("next")) {
+    try {
+      const referer = new URL(c.req.header("referer") ?? "");
+      if (referer.origin === new URL(c.req.url).origin) back = safeNext(referer.pathname + referer.search);
+    } catch {
+      // No or foreign referer: go home.
+    }
   }
   c.header("set-cookie", `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${c.req.url.startsWith("https:") ? "; Secure" : ""}`);
   return c.redirect(back);

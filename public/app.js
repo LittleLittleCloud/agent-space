@@ -58,6 +58,11 @@ function onSubmit(selector, handler) {
   );
 }
 
+// Language switch: come back to this page after the cookie is set.
+document.querySelectorAll(".lang a[href^='/locale/']").forEach((link) => {
+  link.href = `${link.getAttribute("href")}?next=${encodeURIComponent(location.pathname + location.search)}`;
+});
+
 document.addEventListener("click", async (event) => {
   const action = event.target.closest?.("[data-action]")?.dataset.action;
   if (action === "sign-out") {

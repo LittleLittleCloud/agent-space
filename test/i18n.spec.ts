@@ -78,6 +78,11 @@ describe("app layer", () => {
     expect(res.headers.get("location")).toBe("/settings?x=1");
     expect(res.headers.get("set-cookie")).toMatch(/^locale=zh-CN; Path=\/; Max-Age=31536000; SameSite=Lax/);
 
+    const withNext = await request("/locale/en?next=%2Fspaces%2Fabc", { redirect: "manual" });
+    expect(withNext.headers.get("location")).toBe("/spaces/abc");
+    const offsite = await request("/locale/en?next=%2F%2Fevil.example", { redirect: "manual" });
+    expect(offsite.headers.get("location")).toBe("/spaces");
+
     const foreign = await request("/locale/en", { headers: { referer: "https://evil.example/phish" }, redirect: "manual" });
     expect(foreign.headers.get("location")).toBe("/");
     const unknown = await request("/locale/fr", { redirect: "manual" });
