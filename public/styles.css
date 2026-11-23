@@ -134,7 +134,7 @@ body.plain { min-height: 100vh; display: flex; flex-direction: column; }
   .side-account { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
 }
 /* Pages for signed-out visitors: just a light top bar. */
-.plain-top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; max-width: 1120px; margin: 0 auto; }
+.plain-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 1120px; margin: 0 auto; padding: 14px 16px; }
 
 /* Menus (details/summary popovers) ----------------------------------------- */
 .menu { position: relative; }
