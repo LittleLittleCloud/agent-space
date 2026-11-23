@@ -127,7 +127,7 @@ export async function handleMcpRequest(
         const type = requireSpaceType(space.type);
         const members = await listMembers(env, space.id);
         return {
-          space: { id: space.id, name: space.name, type: space.type, timezone: space.timezone, settings: space.settings, seq: space.seq },
+          space: { id: space.id, name: space.name, type: space.type, timezone: space.timezone, locale: space.locale, settings: space.settings, seq: space.seq },
           localNow: formatSpaceTime(new Date(), space.timezone),
           you: { displayName: actor.displayName, role: actor.role },
           members: members.map((m) => ({ displayName: m.displayName, role: m.role })),
@@ -183,7 +183,7 @@ export async function handleMcpRequest(
         toolName(type, tool),
         {
           title: tool.title,
-          description: `${fixed ? "" : `[${type.displayName}] `}${tool.description} Requires role ${tool.minRole}.`,
+          description: `${fixed ? "" : `[${type.displayName.en}] `}${tool.description} Requires role ${tool.minRole}.`,
           inputSchema: shape,
           annotations: {
             readOnlyHint: tool.kind === "read",

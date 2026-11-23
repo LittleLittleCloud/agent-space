@@ -63,3 +63,7 @@ button.small { padding: 4px 10px; font-size: 0.88em; }
 code.copy { display: block; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
 details { margin-top: 16px; }
+
+/* Language switch in the top bar. */
+.topbar .lang { display: inline-flex; gap: 0.5rem; margin-left: 0.75rem; font-size: 0.9em; }
+.topbar .lang strong { font-weight: 600; }

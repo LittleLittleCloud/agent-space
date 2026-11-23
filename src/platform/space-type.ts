@@ -2,6 +2,7 @@ import type * as z from "zod/v4";
 
 import type { Database } from "../db/client";
 import type { Env } from "../env";
+import type { Locale, Localized } from "../i18n";
 import type { Role } from "./roles";
 
 /** The space a tool runs against, with parsed settings. */
@@ -10,6 +11,8 @@ export type SpaceRecord = {
   type: string;
   name: string;
   timezone: string;
+  /** Language for text the space shares (activity summaries, notifications). */
+  locale: Locale;
   settings: Record<string, unknown>;
   seq: number;
 };
@@ -88,8 +91,14 @@ export type SpaceTool = ReadTool<any> | WriteTool<any>;
 
 export type SpaceType = {
   id: string;
-  displayName: string;
-  description: string;
+  /** Shown to people in the web app, in the viewer's locale. Agents see the English one. */
+  displayName: Localized<string>;
+  description: Localized<string>;
+  /**
+   * Strings the type's web panel uses, per locale. The platform hands the
+   * viewer's set to the browser under `types.<id>`.
+   */
+  uiMessages?: Localized<Record<string, string>>;
   /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
   agentGuide: string;
   settingsSchema: z.ZodObject<z.ZodRawShape>;

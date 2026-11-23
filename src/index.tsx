@@ -3,13 +3,14 @@ import { secureHeaders } from "hono/secure-headers";
 
 import { createAuth, getSessionUser } from "./auth";
 import type { Env, NotifyMessage } from "./env";
+import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
+import { messagesFor } from "./i18n/messages";
 import { createOAuthProvider } from "./oauth";
 import { SpaceError } from "./platform/errors";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { api } from "./routes/api";
 import { authorize } from "./routes/authorize";
-import { spaceTypes } from "./spaces/registry";
 import { ErrorPage, HomePage, InvitePage, LoginPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -26,21 +27,39 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.ra
 app.route("/api", api);
 app.route("/", authorize);
 
-app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage />)));
+const localeOf = (c: { req: { raw: Request } }) => localeFromHeaders(c.req.raw.headers);
 
-app.get("/login", (c) => c.html(<LoginPage next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />));
+/** Language switch: remember the choice for a year and go back to the page it was made on. */
+app.get("/locale/:locale", (c) => {
+  const locale = c.req.param("locale");
+  if (!isLocale(locale)) return c.redirect("/");
+  let back = "/";
+  try {
+    const referer = new URL(c.req.header("referer") ?? "");
+    if (referer.origin === new URL(c.req.url).origin) back = safeNext(referer.pathname + referer.search);
+  } catch {
+    // No or foreign referer: go home.
+  }
+  c.header("set-cookie", `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${c.req.url.startsWith("https:") ? "; Secure" : ""}`);
+  return c.redirect(back);
+});
+
+app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={localeOf(c)} />)));
+
+app.get("/login", (c) =>
+  c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),
+);
 
 app.get("/spaces", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/spaces");
-  const types = [...spaceTypes.values()].map((t) => ({ id: t.id, displayName: t.displayName }));
-  return c.html(<SpacesPage user={user} spaces={await listSpacesForUser(c.env, user.id)} types={types} />);
+  return c.html(<SpacesPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
 });
 
 app.get("/spaces/:spaceId", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
-  return c.html(<SpacePage user={user} spaceId={c.req.param("spaceId")} />);
+  return c.html(<SpacePage locale={localeOf(c)} user={user} spaceId={c.req.param("spaceId")} />);
 });
 
 app.get("/invite/:token", async (c) => {
@@ -48,17 +67,17 @@ app.get("/invite/:token", async (c) => {
   const token = c.req.param("token");
   try {
     const preview = await previewInvitation(c.env, token);
-    return c.html(<InvitePage user={user} token={token} spaceName={preview.spaceName} role={preview.invitation.role} error={null} />);
+    return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={preview.spaceName} role={preview.invitation.role} error={null} />);
   } catch (error) {
     if (!(error instanceof SpaceError)) throw error;
-    return c.html(<InvitePage user={user} token={token} spaceName={null} role={null} error={error.message} />, 404);
+    return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={null} role={null} error={error.message} />, 404);
   }
 });
 
 app.get("/settings", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/settings");
-  return c.html(<SettingsPage user={user} mcpUrl={`${c.env.APP_URL.replace(/\/$/, "")}/mcp`} />);
+  return c.html(<SettingsPage locale={localeOf(c)} user={user} mcpUrl={`${c.env.APP_URL.replace(/\/$/, "")}/mcp`} />);
 });
 
 app.notFound(async (c) => {
@@ -67,7 +86,8 @@ app.notFound(async (c) => {
   }
   const asset = await c.env.ASSETS.fetch(c.req.raw);
   if (asset.status !== 404) return asset;
-  return c.html(<ErrorPage title="Not found" message="This page does not exist." />, 404);
+  const m = messagesFor(localeOf(c)).errors;
+  return c.html(<ErrorPage locale={localeOf(c)} title={m.notFoundTitle} message={m.notFound} />, 404);
 });
 
 app.onError((error, c) => {

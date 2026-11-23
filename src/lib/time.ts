@@ -65,10 +65,15 @@ export function inQuietHours(minute: number, start: number | null, end: number |
   return start < end ? minute >= start && minute < end : minute >= start || minute < end;
 }
 
-export function humanizeDuration(ms: number): string {
+/** "1 h 30 min" (tool results default to this neutral form) or "1小时30分钟" for zh-CN text. */
+export function humanizeDuration(ms: number, locale: "en" | "zh-CN" = "en"): string {
   const minutes = Math.max(0, Math.round(ms / 60000));
-  if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
+  if (locale === "zh-CN") {
+    if (minutes < 60) return `${minutes}分钟`;
+    return rest ? `${hours}小时${rest}分钟` : `${hours}小时`;
+  }
+  if (minutes < 60) return `${minutes} min`;
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
 }

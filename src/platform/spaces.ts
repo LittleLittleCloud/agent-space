@@ -12,6 +12,7 @@ import {
   userSpaceDefault,
 } from "../db/schema";
 import type { Env } from "../env";
+import { isLocale, LOCALES, type Locale } from "../i18n";
 import { randomToken, sha256 } from "../lib/crypto";
 import { spaceTypes } from "../spaces/registry";
 import { SpaceError } from "./errors";
@@ -41,6 +42,7 @@ function toRecord(row: typeof space.$inferSelect): SpaceRecord {
     type: row.type,
     name: row.name,
     timezone: row.timezone,
+    locale: row.locale,
     settings: JSON.parse(row.settings) as Record<string, unknown>,
     seq: row.seq,
   };
@@ -96,13 +98,18 @@ export const createSpaceInput = z.object({
   name: z.string().trim().min(1).max(80),
   timezone: z.string().refine(isValidTimeZone, "Unknown time zone"),
   displayName: z.string().trim().min(1).max(40),
+  locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).default({}),
 });
 
-export async function createSpace(env: Env, userId: string, input: z.input<typeof createSpaceInput>) {
+/** `fallbackLocale` is the creator's viewer locale, used when the input names none. */
+export async function createSpace(env: Env, userId: string, input: z.input<typeof createSpaceInput>, fallbackLocale: Locale = "zh-CN") {
   const parsed = createSpaceInput.safeParse(input);
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
   const { type: typeId, name, timezone, displayName } = parsed.data;
+  // Older clients sent the language as a feeding setting.
+  const legacy = parsed.data.settings.locale;
+  const locale = parsed.data.locale ?? (isLocale(legacy) ? legacy : fallbackLocale);
   const type = requireSpaceType(typeId);
   const settings = type.settingsSchema.safeParse(parsed.data.settings);
   if (!settings.success) throw new SpaceError("invalid_input", z.prettifyError(settings.error));
@@ -111,7 +118,7 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
   const now = new Date();
   const db = createDb(env);
   await db.batch([
-    db.insert(space).values({ id, type: typeId, name, timezone, settings: JSON.stringify(settings.data), createdBy: userId, createdAt: now }),
+    db.insert(space).values({ id, type: typeId, name, timezone, locale, settings: JSON.stringify(settings.data), createdBy: userId, createdAt: now }),
     db.insert(membership).values({ spaceId: id, userId, role: "owner", displayName, joinedAt: now }),
   ]);
   return id;
@@ -120,6 +127,7 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
 export const updateSpaceInput = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   timezone: z.string().refine(isValidTimeZone, "Unknown time zone").optional(),
+  locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -130,6 +138,7 @@ export async function updateSpace(env: Env, actor: Actor, target: SpaceRecord, i
   const patch: Partial<typeof space.$inferInsert> = {};
   if (parsed.data.name) patch.name = parsed.data.name;
   if (parsed.data.timezone) patch.timezone = parsed.data.timezone;
+  if (parsed.data.locale) patch.locale = parsed.data.locale;
   if (parsed.data.settings) {
     const settings = requireSpaceType(target.type).settingsSchema.safeParse({ ...target.settings, ...parsed.data.settings });
     if (!settings.success) throw new SpaceError("invalid_input", z.prettifyError(settings.error));

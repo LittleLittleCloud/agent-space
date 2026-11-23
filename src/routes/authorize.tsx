@@ -3,6 +3,8 @@ import { Hono } from "hono";
 
 import { getSessionUser } from "../auth";
 import type { Env } from "../env";
+import { localeFromHeaders } from "../i18n";
+import { messagesFor } from "../i18n/messages";
 import { MCP_SCOPE } from "../oauth";
 import { createConnection, type McpAuthProps } from "../platform/connections";
 import { listSpacesForUser } from "../platform/spaces";
@@ -35,6 +37,7 @@ authorize.get("/authorize", async (c) => {
     const consent = await c.env.OAUTH_PROVIDER.beginConsent(oauthRequest);
     const page = await c.html(
       <ConsentPage
+        locale={localeFromHeaders(c.req.raw.headers)}
         user={user}
         clientName={details.clientName}
         clientDomain={details.clientDomain}
@@ -49,7 +52,7 @@ authorize.get("/authorize", async (c) => {
     return page;
   } catch (error) {
     const result = failure(error);
-    return result instanceof Response ? result : c.html(<ErrorPage user={user} title="Authorization failed" message={result.message} />, 400);
+    return result instanceof Response ? result : c.html(<ErrorPage locale={localeFromHeaders(c.req.raw.headers)} user={user} title={messagesFor(localeFromHeaders(c.req.raw.headers)).consent.failed} message={result.message} />, 400);
   }
 });
 
@@ -94,6 +97,6 @@ authorize.post("/authorize", async (c) => {
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (error) {
     const result = failure(error);
-    return result instanceof Response ? result : c.html(<ErrorPage user={user} title="Authorization failed" message={result.message} />, 400);
+    return result instanceof Response ? result : c.html(<ErrorPage locale={localeFromHeaders(c.req.raw.headers)} user={user} title={messagesFor(localeFromHeaders(c.req.raw.headers)).consent.failed} message={result.message} />, 400);
   }
 });

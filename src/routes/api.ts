@@ -6,6 +6,7 @@ import { getSessionUser, type SessionUser } from "../auth";
 import { createDb } from "../db/client";
 import { pushSubscription } from "../db/schema";
 import { invitationEmail, sendEmail } from "../email";
+import { localeFromHeaders } from "../i18n";
 import type { Env } from "../env";
 import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
@@ -66,7 +67,12 @@ const member = (c: ApiContext) => loadMemberSpace(c.env, c.req.param("spaceId")!
 api.get("/me", (c) => c.json({ user: c.get("user") }));
 
 api.get("/space-types", (c) =>
-  c.json({ types: [...spaceTypes.values()].map((t) => ({ id: t.id, displayName: t.displayName, description: t.description })) }),
+  c.json({
+    types: [...spaceTypes.values()].map((t) => {
+      const locale = localeFromHeaders(c.req.raw.headers);
+      return { id: t.id, displayName: t.displayName[locale], description: t.description[locale] };
+    }),
+  }),
 );
 
 api.get("/spaces", async (c) => c.json({ spaces: await listSpacesForUser(c.env, c.get("user").id) }));
@@ -74,10 +80,15 @@ api.get("/spaces", async (c) => c.json({ spaces: await listSpacesForUser(c.env, 
 api.post("/spaces", async (c) => {
   const user = c.get("user");
   const input = await body(c);
-  const id = await createSpace(c.env, user.id, {
-    ...(input as { type: string; name: string; timezone: string }),
-    displayName: typeof input.displayName === "string" && input.displayName.trim() ? input.displayName : user.name || user.email,
-  });
+  const id = await createSpace(
+    c.env,
+    user.id,
+    {
+      ...(input as { type: string; name: string; timezone: string }),
+      displayName: typeof input.displayName === "string" && input.displayName.trim() ? input.displayName : user.name || user.email,
+    },
+    localeFromHeaders(c.req.raw.headers),
+  );
   return c.json({ id }, 201);
 });
 
@@ -88,7 +99,7 @@ api.get("/spaces/:spaceId", async (c) => {
   const base = c.env.APP_URL.replace(/\/$/, "");
   return c.json({
     space,
-    type: { id: type.id, displayName: type.displayName, tools: type.tools.map((t) => ({ name: t.name, kind: t.kind, minRole: t.minRole })) },
+    type: { id: type.id, displayName: type.displayName[localeFromHeaders(c.req.raw.headers)], tools: type.tools.map((t) => ({ name: t.name, kind: t.kind, minRole: t.minRole })) },
     you: actor,
     members: await listMembers(c.env, space.id),
     invitations: isAdmin ? await listInvitations(c.env, space.id) : [],
@@ -150,7 +161,7 @@ api.post("/spaces/:spaceId/invitations", async (c) => {
   const input = await body(c);
   const created = await createInvitation(c.env, actor, space.id, input);
   if (typeof input.email === "string") {
-    await sendEmail(c.env, invitationEmail(input.email, actor.displayName, space.name, created.url));
+    await sendEmail(c.env, invitationEmail(input.email, actor.displayName, space.name, created.url, space.locale));
   }
   return c.json(created, 201);
 });
