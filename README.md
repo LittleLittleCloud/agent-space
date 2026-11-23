@@ -76,10 +76,13 @@ There are two remote environments, defined under `env` in `wrangler.jsonc`:
 
 | Environment | Worker | Deployed by CI when |
 | --- | --- | --- |
-| `preview` | `agent-space-preview` | a commit lands on `main` |
+| PR preview | `agent-space-preview`, alias `pr-<n>` | a pull request is opened or updated |
+| `preview` | `agent-space-preview` | a PR is merged into `main` |
 | `production` | `agent-space` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
-Each deploy job applies pending D1 migrations to that environment's database, then runs `wrangler deploy`. Pull requests run CI only (typecheck + tests).
+URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, preview at `https://agent-space-preview.g2260578356.workers.dev`, production at `https://feed.littlelittlecloud.com`.
+
+All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then uploads a preview version with `wrangler versions upload --preview-alias pr-<n>` and comments its URL on the PR. That version runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue; a PR's pending migrations are applied to the preview database. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
