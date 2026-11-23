@@ -33,6 +33,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       ALIAS: pr-${{ github.event.pull_request.number }}
       PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}-agent-space-preview.g2260578356.workers.dev
+      # The PR's own head commit (GITHUB_SHA is GitHub's temporary merge commit).
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,8 +49,9 @@ jobs:
           npx wrangler versions upload --env preview
           --preview-alias "$ALIAS"
           --var "APP_URL:$PREVIEW_URL"
+          --var "APP_VERSION:$ALIAS@${HEAD_SHA::7}"
           --tag "$ALIAS"
-          --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
+          --message "PR #${{ github.event.pull_request.number }} @ ${HEAD_SHA::7}"
       - name: Smoke test
         run: |
           for i in 1 2 3 4 5 6; do

@@ -11,11 +11,16 @@ import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { api } from "./routes/api";
 import { authorize } from "./routes/authorize";
-import { ErrorPage, HomePage, InvitePage, LoginPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { ErrorPage, HomePage, InvitePage, LoginPage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { setAppVersion } from "./version";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", secureHeaders());
+app.use("*", async (c, next) => {
+  setAppVersion(c.env.APP_VERSION);
+  await next();
+});
 
 function safeNext(value: string | undefined) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return "/spaces";
@@ -48,6 +53,8 @@ app.get("/locale/:locale", (c) => {
 });
 
 app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={localeOf(c)} />)));
+
+app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),
