@@ -14,7 +14,7 @@ agents (Claude, ChatGPT, …)          browser
                platform layer  ── OAuth & connections · membership & roles ·
                                ── executor (minRole, idempotency, seq, activity) · Web Push
                        │ ctx (space, actor, db)
-               space type layer ── feeding: schema + 8 tools
+               space type layer ── feeding: schema + 10 tools
                        │
                    D1 (platform tables + type tables, all scoped by space_id)
 ```
@@ -41,11 +41,13 @@ agents (Claude, ChatGPT, …)          browser
 | `log_feed` | member | breast left/right, bottle (breast milk/formula), solids; amount in ml or oz |
 | `log_diaper` | member | wet / dirty / both |
 | `log_sleep` | member | start / end |
+| `log_weight` | member | weight (g / kg / lb / oz), optional length and head circumference |
+| `set_birth_info` | admin | birth date, time and weight (stored in space settings) |
 | `update_event` | member (own) / admin (anyone's) | correct an entry |
 | `delete_event` | member (own) / admin | soft delete |
 | `undo_last` | member | revert the caller's latest change; repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
-| `summarize` | viewer | day or last N hours: totals, time since last feed/diaper, sleeping now |
+| `summarize` | viewer | day or last N hours: totals, time since last feed/diaper, sleeping now, latest weight and change since birth weight |
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 

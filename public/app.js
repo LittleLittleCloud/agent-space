@@ -297,6 +297,7 @@ async function loadActivity(spaceId) {
 function renderFeeding(spaceId, you, space) {
   const canWrite = atLeast(you.role, "member");
   const unit = space.settings.volumeUnit ?? "ml";
+  const weightUnit = space.settings.weightUnit ?? "g";
   $("#type-panel").innerHTML = `
     <section class="card" id="summary"><p class="muted">Loading…</p></section>
     ${
@@ -307,6 +308,10 @@ function renderFeeding(spaceId, you, space) {
               <select name="method"><option value="bottle_formula">Formula</option><option value="bottle_breastmilk">Breast milk</option></select>
               <input name="amount" type="number" min="1" max="1000" placeholder="Amount (${esc(unit)})" required />
               <button type="submit">Log bottle</button>
+            </form>
+            <form id="weight" class="row wrap">
+              <input name="weight" type="number" min="0" step="any" placeholder="Weight (${esc(weightUnit)})" required />
+              <button type="submit" class="secondary">Log weight</button>
             </form>
             <div class="row wrap">
               <button type="button" data-log='{"tool":"log_feed","input":{"method":"breast_left"}}'>Nursed (left)</button>
@@ -349,6 +354,11 @@ function renderFeeding(spaceId, you, space) {
     after(tool(spaceId, "log_feed", { method: data.get("method"), amount: Number(data.get("amount")) }));
     e.target.reset();
   });
+  $("#weight")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    after(tool(spaceId, "log_weight", { weight: Number(new FormData(e.target).get("weight")) }));
+    e.target.reset();
+  });
   $("#events").addEventListener("click", (e) => {
     const id = e.target.closest("[data-delete]")?.dataset.delete;
     if (id && confirm("Delete this entry?")) after(tool(spaceId, "delete_event", { eventId: id }));
@@ -364,13 +374,16 @@ async function loadFeeding(spaceId) {
       <div><b>${s.diapers.count}</b><span>diapers · ${s.diapers.wet} wet / ${s.diapers.dirty} dirty</span></div>
       <div><b>${esc(s.sleep.total)}</b><span>sleep${s.sleep.sleepingNow ? ` · asleep since ${esc(s.sleep.sleepingNow.since.slice(11))}` : ""}</span></div>
     </div>
-    <p class="muted">Last feed: ${s.lastFeed ? `${esc(s.lastFeed.at)} (${esc(s.lastFeed.ago)} ago)` : "—"} · Last diaper: ${s.lastDiaper ? `${esc(s.lastDiaper.ago)} ago` : "—"}</p>`;
+    <p class="muted">Last feed: ${s.lastFeed ? `${esc(s.lastFeed.at)} (${esc(s.lastFeed.ago)} ago)` : "—"} · Last diaper: ${s.lastDiaper ? `${esc(s.lastDiaper.ago)} ago` : "—"}</p>
+    ${growthLine(s.growth)}`;
   const label = (e) =>
     e.kind === "feed"
       ? `Feed · ${esc(e.method?.replace(/_/g, " "))}${e.amount ? ` · ${esc(e.amount)}` : ""}${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : ""}`
       : e.kind === "diaper"
         ? `Diaper · ${esc(e.diaper)}`
-        : `Sleep${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : " · ongoing"}`;
+        : e.kind === "weight"
+          ? `Weight · ${esc(e.weight)}${e.length ? ` · length ${esc(e.length)}` : ""}${e.headCircumference ? ` · head ${esc(e.headCircumference)}` : ""}`
+          : `Sleep${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : " · ongoing"}`;
   $("#events").innerHTML = list.events.length
     ? list.events
         .map(
@@ -379,6 +392,12 @@ async function loadFeeding(spaceId) {
         )
         .join("")
     : `<li class="muted">No entries yet. Log one above, or ask your agent.</li>`;
+}
+
+function growthLine(g) {
+  if (!g?.latest) return g?.birthWeight ? `<p class="muted">Birth weight: ${esc(g.birthWeight)}</p>` : "";
+  const since = g.sinceBirth ? ` · ${esc(g.sinceBirth.change)} (${g.sinceBirth.percent}%) since birth` : "";
+  return `<p class="muted">Weight: ${esc(g.latest.weight)} on ${esc(g.latest.at.slice(0, 10))}${since}</p>`;
 }
 
 if (document.body.dataset.page === "space") renderSpace();
