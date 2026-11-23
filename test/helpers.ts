@@ -44,6 +44,7 @@ export async function createFeedingSpace(owner: TestUser, name = "小满的喂�
     name,
     displayName,
     timezone: "Asia/Shanghai",
+    locale: "zh-CN",
     settings: { babyName: "小满", volumeUnit: "ml" },
   });
   expect(created.status).toBe(201);

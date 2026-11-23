@@ -2,6 +2,28 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// i18n: the server inlines the viewer's strings as JSON (see src/ui.tsx).
+const I18N = (() => {
+  try {
+    return JSON.parse($("#i18n")?.textContent ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+const LOCALE = I18N.locale ?? document.documentElement.lang ?? "en";
+const STRINGS = I18N.strings ?? {};
+/** t("space.via", { via }) → the template for the viewer's locale with {via} filled in (values are not escaped). */
+function t(key, vars = {}) {
+  const template = STRINGS[key] ?? key;
+  return template.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
+}
+/** Same, with every value HTML-escaped: for building innerHTML. */
+const th = (key, vars = {}) => t(key, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, esc(v)])));
+const typeT = (type, key, vars) => t(`types.${type}.${key}`, vars);
+const typeTh = (type, key, vars) => th(`types.${type}.${key}`, vars);
+const roleName = (role) => t(`role.${role}`);
+const dateTime = (value) => new Date(value).toLocaleString(LOCALE);
+
 async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(path, {
     method,
@@ -10,7 +32,7 @@ async function api(path, { method = "GET", body } = {}) {
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? data?.message ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(data?.error?.message ?? data?.message ?? t("common.requestFailed", { status: res.status }));
   return data;
 }
 
@@ -36,6 +58,11 @@ function onSubmit(selector, handler) {
   );
 }
 
+// Language switch: come back to this page after the cookie is set.
+document.querySelectorAll(".lang a[href^='/locale/']").forEach((link) => {
+  link.href = `${link.getAttribute("href")}?next=${encodeURIComponent(location.pathname + location.search)}`;
+});
+
 document.addEventListener("click", async (event) => {
   const action = event.target.closest?.("[data-action]")?.dataset.action;
   if (action === "sign-out") {
@@ -48,7 +75,7 @@ document.addEventListener("click", async (event) => {
 
 onSubmit('[data-form="magic-link"]', async (form, data) => {
   await api("/api/auth/sign-in/magic-link", { method: "POST", body: { email: data.get("email"), callbackURL: form.dataset.next } });
-  status(form, "Check your email for the sign-in link.");
+  status(form, t("login.checkEmail"));
 });
 
 onSubmit('[data-form="password"]', async (form, data, submitter) => {
@@ -70,10 +97,16 @@ document.querySelectorAll("[data-default-timezone]").forEach((input) => {
 onSubmit('[data-form="create-space"]', async (form, data) => {
   const settings = { volumeUnit: data.get("volumeUnit") };
   if (data.get("babyName")) settings.babyName = data.get("babyName");
-  if (navigator.language && !navigator.language.startsWith("zh")) settings.locale = "en";
   const { id } = await api("/api/spaces", {
     method: "POST",
-    body: { type: data.get("type"), name: data.get("name"), displayName: data.get("displayName"), timezone: data.get("timezone"), settings },
+    body: {
+      type: data.get("type"),
+      name: data.get("name"),
+      displayName: data.get("displayName"),
+      timezone: data.get("timezone"),
+      locale: data.get("locale") || undefined,
+      settings,
+    },
   });
   location.href = `/spaces/${id}`;
 });
@@ -94,12 +127,14 @@ async function loadConnections() {
   const { connections } = await api("/api/connections");
   list.innerHTML = connections.length
     ? connections
-        .map(
-          (c) => `<li><strong>${esc(c.clientName)}</strong> <span class="muted">${c.spaceName ? `only “${esc(c.spaceName)}”` : "all spaces"} · last used ${c.lastUsedAt ? new Date(c.lastUsedAt).toLocaleString() : "never"}</span>
-          <button type="button" class="secondary small" data-revoke="${esc(c.id)}">Revoke</button></li>`,
-        )
+        .map((c) => {
+          const scope = c.spaceName ? th("connections.onlySpace", { space: c.spaceName }) : th("connections.allSpaces");
+          const used = th("connections.lastUsed", { when: c.lastUsedAt ? dateTime(c.lastUsedAt) : t("connections.never") });
+          return `<li><strong>${esc(c.clientName)}</strong> <span class="muted">${scope} · ${used}</span>
+          <button type="button" class="secondary small" data-revoke="${esc(c.id)}">${th("connections.revoke")}</button></li>`;
+        })
         .join("")
-    : `<li class="muted">No agents connected yet.</li>`;
+    : `<li class="muted">${th("connections.empty")}</li>`;
   list.querySelectorAll("[data-revoke]").forEach((button) =>
     button.addEventListener("click", async () => {
       await api(`/api/connections/${button.dataset.revoke}`, { method: "DELETE", body: {} });
@@ -116,19 +151,17 @@ function urlBase64ToUint8Array(base64) {
 async function enablePush() {
   const out = $("#push-status");
   try {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      throw new Error("This browser cannot receive push notifications here. On iPhone, open Agent Space from the home screen.");
-    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error(t("push.unsupported"));
     const { publicKey } = await api("/api/push/key");
-    if (!publicKey) throw new Error("Push is not configured on this server yet.");
-    if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications were not allowed.");
+    if (!publicKey) throw new Error(t("push.notConfigured"));
+    if ((await Notification.requestPermission()) !== "granted") throw new Error(t("push.denied"));
     const registration = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
     const subscription =
       (await registration.pushManager.getSubscription()) ??
       (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) }));
     await api("/api/push/subscriptions", { method: "POST", body: subscription.toJSON() });
-    out.textContent = "Notifications are on for this device.";
+    out.textContent = t("push.on");
   } catch (error) {
     out.textContent = error.message;
   }
@@ -142,7 +175,7 @@ async function disablePush() {
     await api("/api/push/subscriptions", { method: "DELETE", body: { endpoint: subscription.endpoint } });
     await subscription.unsubscribe();
   }
-  out.textContent = "Notifications are off for this device.";
+  out.textContent = t("push.off");
 }
 
 if (document.body.dataset.page === "settings") {
@@ -157,6 +190,7 @@ const ROLE_RANK = { viewer: 0, member: 1, admin: 2, owner: 3 };
 const atLeast = (role, min) => ROLE_RANK[role] >= ROLE_RANK[min];
 const minutes = (hhmm) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : null);
 const hhmm = (m) => (m === null || m === undefined ? "" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+const LANGUAGE_NAMES = { "zh-CN": "中文", en: "English" };
 
 async function tool(spaceId, name, input = {}) {
   return api(`/api/spaces/${spaceId}/tools/${name}`, { method: "POST", body: { input, clientRequestId: crypto.randomUUID() } });
@@ -169,72 +203,78 @@ async function renderSpace() {
   try {
     detail = await api(`/api/spaces/${spaceId}`);
   } catch (error) {
-    root.innerHTML = `<section class="card narrow"><h1>Space unavailable</h1><p>${esc(error.message)}</p></section>`;
+    root.innerHTML = `<section class="card narrow"><h1>${th("space.unavailable")}</h1><p>${esc(error.message)}</p></section>`;
     return;
   }
   const { space, you, members, invitations, notifications, mcp } = detail;
   const isAdmin = atLeast(you.role, "admin");
   root.innerHTML = `
     <header class="space-head">
-      <div><h1>${esc(space.name)}</h1><p class="muted">${esc(detail.type.displayName)} · you are ${esc(you.displayName)} (${esc(you.role)})</p></div>
-      <button type="button" class="secondary small" id="make-default">Make my default</button>
+      <div><h1>${esc(space.name)}</h1><p class="muted">${esc(detail.type.displayName)} · ${th("space.youAre", { name: you.displayName, role: roleName(you.role) })}</p></div>
+      <button type="button" class="secondary small" id="make-default">${th("space.makeDefault")}</button>
     </header>
     <div id="type-panel"></div>
-    <section class="card"><h2>Activity</h2><ul id="activity" class="plain"></ul></section>
+    <section class="card"><h2>${th("space.activity")}</h2><ul id="activity" class="plain"></ul></section>
     <section class="card">
-      <h2>Connect your agent</h2>
-      <p>This URL gives an agent access to this space only:</p><code class="copy">${esc(mcp.space)}</code>
-      <p class="muted">Or use <code>${esc(mcp.root)}</code> for all your spaces.</p>
+      <h2>${th("space.connect")}</h2>
+      <p>${th("space.connectSpace")}</p><code class="copy">${esc(mcp.space)}</code>
+      <p class="muted">${t("space.connectRoot", { url: `<code>${esc(mcp.root)}</code>` })}</p>
     </section>
     <section class="card">
-      <h2>Members</h2>
+      <h2>${th("space.members")}</h2>
       <ul class="plain">${members
         .map(
           (m) => `<li data-user="${esc(m.userId)}"><strong>${esc(m.displayName)}</strong> <span class="muted">${esc(m.email)}</span>
           ${
             isAdmin && m.userId !== you.userId && m.role !== "owner" && (you.role === "owner" || !atLeast(m.role, "admin"))
-              ? `<select data-role>${["viewer", "member", ...(you.role === "owner" ? ["admin"] : [])].map((r) => `<option ${r === m.role ? "selected" : ""}>${r}</option>`).join("")}</select>
-                 <button type="button" class="secondary small" data-remove>Remove</button>`
-              : `<span class="pill">${esc(m.role)}</span>`
+              ? `<select data-role>${["viewer", "member", ...(you.role === "owner" ? ["admin"] : [])].map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>
+                 <button type="button" class="secondary small" data-remove>${th("space.remove")}</button>`
+              : `<span class="pill">${esc(roleName(m.role))}</span>`
           }</li>`,
         )
         .join("")}</ul>
       ${
         isAdmin
           ? `<form id="invite" class="row wrap">
-              <select name="role"><option value="member">member</option><option value="viewer">viewer</option>${you.role === "owner" || you.role === "admin" ? `<option value="admin">admin</option>` : ""}</select>
-              <input name="displayName" placeholder="Name in this space (e.g. 奶奶)" maxlength="40" />
-              <input name="email" type="email" placeholder="Email (optional)" />
-              <button type="submit">Create invite link</button>
+              <select name="role">${["member", "viewer", "admin"].map((r) => `<option value="${r}">${esc(roleName(r))}</option>`).join("")}</select>
+              <input name="displayName" placeholder="${th("space.inviteName")}" maxlength="40" />
+              <input name="email" type="email" placeholder="${th("space.inviteEmail")}" />
+              <button type="submit">${th("space.inviteCreate")}</button>
               <p class="status" role="status"></p>
             </form>
-            ${invitations.length ? `<p class="muted">Pending: ${invitations.map((i) => `${esc(i.displayName ?? i.email ?? "invite")} (${esc(i.role)})`).join(", ")}</p>` : ""}`
+            ${invitations.length ? `<p class="muted">${th("space.pending", { list: invitations.map((i) => `${i.displayName ?? i.email ?? "—"} (${roleName(i.role)})`).join(", ") })}</p>` : ""}
+            <form id="space-locale" class="row wrap">
+              <label>${th("space.language")}
+                <select name="locale">${Object.entries(LANGUAGE_NAMES).map(([value, name]) => `<option value="${value}" ${value === space.locale ? "selected" : ""}>${name}</option>`).join("")}</select>
+              </label>
+              <p class="status" role="status"></p>
+            </form>`
           : ""
       }
-      ${you.role !== "owner" ? `<button type="button" class="secondary small" id="leave">Leave space</button>` : ""}
+      ${you.role !== "owner" ? `<button type="button" class="secondary small" id="leave">${th("space.leave")}</button>` : ""}
     </section>
     <section class="card">
-      <h2>My notifications for this space</h2>
+      <h2>${th("space.myNotifications")}</h2>
       <form id="notify" class="row wrap">
-        <label class="choice"><input type="checkbox" name="enabled" ${notifications.enabled ? "checked" : ""}/> Notify me when others log</label>
-        <label>Quiet from <input type="time" name="quietStart" value="${hhmm(notifications.quietStart)}"/></label>
-        <label>to <input type="time" name="quietEnd" value="${hhmm(notifications.quietEnd)}"/></label>
-        <button type="submit" class="secondary">Save</button>
+        <label class="choice"><input type="checkbox" name="enabled" ${notifications.enabled ? "checked" : ""}/> ${th("space.notifyWhen")}</label>
+        <label>${th("space.quietFrom")} <input type="time" name="quietStart" value="${hhmm(notifications.quietStart)}"/></label>
+        <label>${th("space.quietTo")} <input type="time" name="quietEnd" value="${hhmm(notifications.quietEnd)}"/></label>
+        <button type="submit" class="secondary">${th("space.save")}</button>
         <p class="status" role="status"></p>
       </form>
-      <p class="muted">Turn on notifications for this device in <a href="/settings">Settings</a>.</p>
+      <p class="muted">${t("space.deviceHint")}</p>
     </section>`;
 
   $("#make-default").addEventListener("click", async () => {
     await api(`/api/spaces/${spaceId}/default`, { method: "PUT", body: {} });
-    $("#make-default").textContent = "Default ✓";
+    $("#make-default").textContent = t("space.isDefault");
   });
   root.querySelectorAll("[data-user]").forEach((row) => {
     $("[data-role]", row)?.addEventListener("change", async (e) => {
       await api(`/api/spaces/${spaceId}/members/${row.dataset.user}`, { method: "PATCH", body: { role: e.target.value } }).catch((err) => alert(err.message));
     });
     $("[data-remove]", row)?.addEventListener("click", async () => {
-      if (!confirm("Remove this member? Their agents lose access immediately.")) return;
+      if (!confirm(t("space.removeConfirm"))) return;
       await api(`/api/spaces/${spaceId}/members/${row.dataset.user}`, { method: "DELETE", body: {} });
       renderSpace();
     });
@@ -248,13 +288,22 @@ async function renderSpace() {
         method: "POST",
         body: { role: data.get("role"), displayName: data.get("displayName") || undefined, email: data.get("email") || undefined },
       });
-      status(form, `Share this link (valid 7 days): ${invite.url}`);
+      status(form, t("space.inviteLink", { url: invite.url }));
+    } catch (error) {
+      status(form, error.message, true);
+    }
+  });
+  $("#space-locale")?.addEventListener("change", async (e) => {
+    const form = e.currentTarget;
+    try {
+      await api(`/api/spaces/${spaceId}`, { method: "PATCH", body: { locale: new FormData(form).get("locale") } });
+      status(form, t("common.saved"));
     } catch (error) {
       status(form, error.message, true);
     }
   });
   $("#leave")?.addEventListener("click", async () => {
-    if (!confirm("Leave this space?")) return;
+    if (!confirm(t("space.leaveConfirm"))) return;
     await api(`/api/spaces/${spaceId}/members/${you.userId}`, { method: "DELETE", body: {} });
     location.href = "/spaces";
   });
@@ -266,7 +315,7 @@ async function renderSpace() {
         method: "PUT",
         body: { enabled: data.get("enabled") === "on", quietStart: minutes(data.get("quietStart")), quietEnd: minutes(data.get("quietEnd")) },
       });
-      status(e.target, "Saved.");
+      status(e.target, t("common.saved"));
     } catch (error) {
       status(e.target, error.message, true);
     }
@@ -289,51 +338,58 @@ async function loadActivity(spaceId) {
     ? items
         .slice()
         .reverse()
-        .map((a) => `<li>${esc(a.summary)} <span class="muted">· ${new Date(a.at).toLocaleString()} · via ${esc(a.via)}</span></li>`)
+        .map((a) => `<li>${esc(a.summary)} <span class="muted">· ${esc(dateTime(a.at))} · ${th("space.via", { via: a.via })}</span></li>`)
         .join("")
-    : `<li class="muted">Nothing yet.</li>`;
+    : `<li class="muted">${th("space.noActivity")}</li>`;
 }
+
+// Feeding space type ------------------------------------------------------------
+
+const f = (key, vars) => typeT("feeding", key, vars);
+const fh = (key, vars) => typeTh("feeding", key, vars);
 
 function renderFeeding(spaceId, you, space) {
   const canWrite = atLeast(you.role, "member");
   const unit = space.settings.volumeUnit ?? "ml";
   const weightUnit = space.settings.weightUnit ?? "g";
+  const quick = (toolName, input, label, cls = "secondary") =>
+    `<button type="button" class="${cls}" data-log='${esc(JSON.stringify({ tool: toolName, input }))}'>${fh(label)}</button>`;
   $("#type-panel").innerHTML = `
-    <section class="card" id="summary"><p class="muted">Loading…</p></section>
+    <section class="card" id="summary"><p class="muted">${th("common.loading")}</p></section>
     ${
       canWrite
         ? `<section class="card">
-            <h2>Quick log</h2>
+            <h2>${fh("quickLog")}</h2>
             <form id="bottle" class="row wrap">
-              <select name="method"><option value="bottle_formula">Formula</option><option value="bottle_breastmilk">Breast milk</option></select>
-              <input name="amount" type="number" min="1" max="1000" placeholder="Amount (${esc(unit)})" required />
-              <button type="submit">Log bottle</button>
+              <select name="method"><option value="bottle_formula">${fh("formula")}</option><option value="bottle_breastmilk">${fh("breastMilk")}</option></select>
+              <input name="amount" type="number" min="1" max="1000" placeholder="${fh("amountPlaceholder", { unit })}" required />
+              <button type="submit">${fh("logBottle")}</button>
             </form>
             <form id="weight" class="row wrap">
-              <input name="weight" type="number" min="0" step="any" placeholder="Weight (${esc(weightUnit)})" required />
-              <button type="submit" class="secondary">Log weight</button>
+              <input name="weight" type="number" min="0" step="any" placeholder="${fh("weightPlaceholder", { unit: weightUnit })}" required />
+              <button type="submit" class="secondary">${fh("logWeight")}</button>
             </form>
             <div class="row wrap">
-              <button type="button" data-log='{"tool":"log_feed","input":{"method":"breast_left"}}'>Nursed (left)</button>
-              <button type="button" data-log='{"tool":"log_feed","input":{"method":"breast_right"}}'>Nursed (right)</button>
-              <button type="button" class="secondary" data-log='{"tool":"log_diaper","input":{"diaper":"wet"}}'>Wet diaper</button>
-              <button type="button" class="secondary" data-log='{"tool":"log_diaper","input":{"diaper":"dirty"}}'>Dirty diaper</button>
-              <button type="button" class="secondary" data-log='{"tool":"log_diaper","input":{"diaper":"both"}}'>Both</button>
-              <button type="button" class="secondary" data-log='{"tool":"log_sleep","input":{"action":"start"}}'>Fell asleep</button>
-              <button type="button" class="secondary" data-log='{"tool":"log_sleep","input":{"action":"end"}}'>Woke up</button>
-              <button type="button" class="link" data-log='{"tool":"undo_last","input":{}}'>Undo my last</button>
+              ${quick("log_feed", { method: "breast_left" }, "nursedLeft", "")}
+              ${quick("log_feed", { method: "breast_right" }, "nursedRight", "")}
+              ${quick("log_diaper", { diaper: "wet" }, "wetDiaper")}
+              ${quick("log_diaper", { diaper: "dirty" }, "dirtyDiaper")}
+              ${quick("log_diaper", { diaper: "both" }, "bothDiaper")}
+              ${quick("log_sleep", { action: "start" }, "fellAsleep")}
+              ${quick("log_sleep", { action: "end" }, "wokeUp")}
+              ${quick("undo_last", {}, "undoLast", "link")}
             </div>
             <p class="status" id="log-status" role="status"></p>
           </section>`
         : ""
     }
-    <section class="card"><h2>Recent entries</h2><ul id="events" class="plain"></ul></section>`;
+    <section class="card"><h2>${fh("recent")}</h2><ul id="events" class="plain"></ul></section>`;
 
   const after = async (promise) => {
     const out = $("#log-status");
     try {
       await promise;
-      out.textContent = "Saved.";
+      out.textContent = t("common.saved");
       out.classList.remove("error");
       loadFeeding(spaceId);
       loadActivity(spaceId);
@@ -361,53 +417,67 @@ function renderFeeding(spaceId, you, space) {
   });
   $("#events").addEventListener("click", (e) => {
     const id = e.target.closest("[data-delete]")?.dataset.delete;
-    if (id && confirm("Delete this entry?")) after(tool(spaceId, "delete_event", { eventId: id }));
+    if (id && confirm(f("deleteConfirm"))) after(tool(spaceId, "delete_event", { eventId: id }));
   });
+}
+
+function feedingLabel(e) {
+  const parts = [];
+  if (e.kind === "feed") {
+    parts.push(fh("feed"), fh(`method.${e.method}`));
+    if (e.amount) parts.push(esc(e.amount));
+    if (e.endedAt) parts.push(fh("until", { time: e.endedAt.slice(11) }));
+  } else if (e.kind === "diaper") {
+    parts.push(fh("diaper"), fh(`diaper.${e.diaper}`));
+    if (e.wetAmount) parts.push(fh("wetAmount", { amount: f(`amount.${e.wetAmount}`) }));
+    if (e.dirtyAmount) parts.push(fh("dirtyAmount", { amount: f(`amount.${e.dirtyAmount}`) }));
+  } else if (e.kind === "weight") {
+    parts.push(fh("weight"), esc(e.weight));
+    if (e.length) parts.push(fh("length", { value: e.length }));
+    if (e.headCircumference) parts.push(fh("head", { value: e.headCircumference }));
+  } else if (e.kind === "jaundice") {
+    parts.push(fh("jaundice"), esc(e.bilirubin), fh(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`));
+  } else {
+    parts.push(fh("sleepEntry"), e.endedAt ? fh("until", { time: e.endedAt.slice(11) }) : fh("ongoing"));
+  }
+  return parts.join(" · ");
 }
 
 async function loadFeeding(spaceId) {
   const [{ result: s }, { result: list }] = await Promise.all([tool(spaceId, "summarize"), tool(spaceId, "list_events", { limit: 20 })]);
+  const lastFeed = s.lastFeed ? fh("ago", { time: s.lastFeed.at, ago: s.lastFeed.ago }) : fh("none");
+  const lastDiaper = s.lastDiaper ? fh("agoShort", { ago: s.lastDiaper.ago }) : fh("none");
   $("#summary").innerHTML = `
-    <h2>Today</h2>
+    <h2>${fh("today")}</h2>
     <div class="stats">
-      <div><b>${s.feeds.count}</b><span>feeds · ${esc(s.feeds.total)}</span></div>
-      <div><b>${s.diapers.count}</b><span>diapers · ${s.diapers.wet} wet / ${s.diapers.dirty} dirty</span></div>
-      <div><b>${esc(s.sleep.total)}</b><span>sleep${s.sleep.sleepingNow ? ` · asleep since ${esc(s.sleep.sleepingNow.since.slice(11))}` : ""}</span></div>
+      <div><b>${s.feeds.count}</b><span>${fh("feeds", { total: s.feeds.total })}</span></div>
+      <div><b>${s.diapers.count}</b><span>${fh("diapers", { wet: s.diapers.wet, dirty: s.diapers.dirty })}</span></div>
+      <div><b>${esc(s.sleep.total)}</b><span>${fh("sleep")}${s.sleep.sleepingNow ? ` · ${fh("asleepSince", { time: s.sleep.sleepingNow.since.slice(11) })}` : ""}</span></div>
     </div>
-    <p class="muted">Last feed: ${s.lastFeed ? `${esc(s.lastFeed.at)} (${esc(s.lastFeed.ago)} ago)` : "—"} · Last diaper: ${s.lastDiaper ? `${esc(s.lastDiaper.ago)} ago` : "—"}</p>
+    <p class="muted">${f("lastFeed", { value: lastFeed })} · ${f("lastDiaper", { value: lastDiaper })}</p>
     ${growthLine(s.growth)}
     ${jaundiceLine(s.jaundice)}`;
-  const label = (e) =>
-    e.kind === "feed"
-      ? `Feed · ${esc(e.method?.replace(/_/g, " "))}${e.amount ? ` · ${esc(e.amount)}` : ""}${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : ""}`
-      : e.kind === "diaper"
-        ? `Diaper · ${esc(e.diaper)}${e.wetAmount ? ` · wet ${esc(e.wetAmount)}` : ""}${e.dirtyAmount ? ` · dirty ${esc(e.dirtyAmount)}` : ""}`
-        : e.kind === "weight"
-          ? `Weight · ${esc(e.weight)}${e.length ? ` · length ${esc(e.length)}` : ""}${e.headCircumference ? ` · head ${esc(e.headCircumference)}` : ""}`
-          : e.kind === "jaundice"
-            ? `Jaundice · ${esc(e.bilirubin)} · ${e.bilirubinMethod === "serum" ? "blood test" : "skin meter"}`
-            : `Sleep${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : " · ongoing"}`;
   $("#events").innerHTML = list.events.length
     ? list.events
         .map(
-          (e) => `<li><b>${esc(e.occurredAt.slice(11))}</b> ${label(e)} <span class="muted">· ${esc(e.recordedBy)} via ${esc(e.recordedVia)}</span>
-          <button type="button" class="link small" data-delete="${esc(e.id)}">delete</button></li>`,
+          (e) => `<li><b>${esc(e.occurredAt.slice(11))}</b> ${feedingLabel(e)} <span class="muted">· ${fh("recordedBy", { who: e.recordedBy, via: e.recordedVia })}</span>
+          <button type="button" class="link small" data-delete="${esc(e.id)}">${fh("delete")}</button></li>`,
         )
         .join("")
-    : `<li class="muted">No entries yet. Log one above, or ask your agent.</li>`;
+    : `<li class="muted">${fh("empty")}</li>`;
 }
 
 function jaundiceLine(j) {
   if (!j?.latest) return "";
-  const age = j.latest.ageHours !== null ? ` (${j.latest.ageHours} h old)` : "";
-  const change = j.change ? ` · ${esc(j.change.change)}, ${esc(j.change.trend)}` : "";
-  return `<p class="muted">Jaundice: ${esc(j.latest.value)} on ${esc(j.latest.at)}${age}${change}</p>`;
+  const age = j.latest.ageHours !== null ? fh("ageHours", { hours: j.latest.ageHours }) : "";
+  const change = j.change ? fh("trend", { change: j.change.change, trend: f(`trend.${j.change.trend}`) }) : "";
+  return `<p class="muted">${fh("jaundiceLine", { value: j.latest.value, at: j.latest.at })}${age}${change}</p>`;
 }
 
 function growthLine(g) {
-  if (!g?.latest) return g?.birthWeight ? `<p class="muted">Birth weight: ${esc(g.birthWeight)}</p>` : "";
-  const since = g.sinceBirth ? ` · ${esc(g.sinceBirth.change)} (${g.sinceBirth.percent}%) since birth` : "";
-  return `<p class="muted">Weight: ${esc(g.latest.weight)} on ${esc(g.latest.at.slice(0, 10))}${since}</p>`;
+  if (!g?.latest) return g?.birthWeight ? `<p class="muted">${fh("birthWeight", { value: g.birthWeight })}</p>` : "";
+  const since = g.sinceBirth ? fh("sinceBirth", { change: g.sinceBirth.change, percent: g.sinceBirth.percent }) : "";
+  return `<p class="muted">${fh("weightLine", { value: g.latest.weight, date: g.latest.at.slice(0, 10) })}${since}</p>`;
 }
 
 if (document.body.dataset.page === "space") renderSpace();

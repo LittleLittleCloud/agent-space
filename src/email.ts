@@ -1,4 +1,6 @@
 import type { Env } from "./env";
+import type { Locale } from "./i18n";
+import { messagesFor } from "./i18n/messages";
 
 type Email = { to: string; subject: string; text: string; html: string };
 
@@ -19,20 +21,23 @@ export async function sendEmail(env: Env, email: Email) {
   });
 }
 
-export function magicLinkEmail(to: string, url: string): Email {
+export function magicLinkEmail(to: string, url: string, locale: Locale): Email {
+  const m = messagesFor(locale).email;
   return {
     to,
-    subject: "Sign in to Agent Space",
-    text: `Open this link to sign in (valid for 15 minutes):\n${url}\n\nIf you did not ask for it, ignore this email.`,
-    html: `<p>Open this link to sign in (valid for 15 minutes):</p><p><a href="${escape(url)}">Sign in to Agent Space</a></p><p>If you did not ask for it, ignore this email.</p>`,
+    subject: m.magicLinkSubject,
+    text: `${m.magicLinkBody}\n${url}\n\n${m.ignore}`,
+    html: `<p>${escape(m.magicLinkBody)}</p><p><a href="${escape(url)}">${escape(m.magicLinkButton)}</a></p><p>${escape(m.ignore)}</p>`,
   };
 }
 
-export function invitationEmail(to: string, inviter: string, spaceName: string, url: string): Email {
+/** Sent in the space's language: the invitee has no locale of their own yet. */
+export function invitationEmail(to: string, inviter: string, spaceName: string, url: string, locale: Locale): Email {
+  const m = messagesFor(locale).email;
   return {
     to,
-    subject: `${inviter} invited you to "${spaceName}"`,
-    text: `${inviter} invited you to the space "${spaceName}" on Agent Space.\nAccept: ${url}\nThe link expires in 7 days.`,
-    html: `<p>${escape(inviter)} invited you to the space <strong>${escape(spaceName)}</strong> on Agent Space.</p><p><a href="${escape(url)}">Accept the invitation</a></p><p>The link expires in 7 days.</p>`,
+    subject: m.inviteSubject(inviter, spaceName),
+    text: `${m.inviteBody(inviter, spaceName)}\n${m.inviteAccept}: ${url}\n${m.inviteExpires}`,
+    html: `<p>${escape(m.inviteBody(inviter, spaceName))}</p><p><a href="${escape(url)}">${escape(m.inviteAccept)}</a></p><p>${escape(m.inviteExpires)}</p>`,
   };
 }

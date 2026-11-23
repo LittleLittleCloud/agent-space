@@ -82,6 +82,8 @@ export const space = sqliteTable(
     name: text("name").notNull(),
     /** IANA time zone used to interpret "today", "just now", quiet hours. */
     timezone: text("timezone").notNull(),
+    /** Language of text the whole space shares: activity lines, push notifications, invitation emails. */
+    locale: text("locale", { enum: ["zh-CN", "en"] }).notNull().default("zh-CN"),
     /** Type-specific settings, validated by the type's settings schema. */
     settings: text("settings").notNull().default("{}"),
     /** Monotonic write counter; every write increments it and stamps an activity row. */

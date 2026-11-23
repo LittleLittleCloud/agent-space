@@ -6,6 +6,7 @@ import { createDb } from "./db/client";
 import * as schema from "./db/schema";
 import { magicLinkEmail, sendEmail } from "./email";
 import type { Env } from "./env";
+import { DEFAULT_LOCALE, localeFromHeaders } from "./i18n";
 
 /**
  * Magic link is the primary sign-in (a family member gets an invite, clicks,
@@ -28,7 +29,9 @@ export function createAuth(env: Env) {
         expiresIn: 15 * 60,
         storeToken: "hashed",
         rateLimit: { window: 60, max: 5 },
-        sendMagicLink: ({ email, url }) => sendEmail(env, magicLinkEmail(email, url)),
+        // The person asking for the link reads it: use their browser's language.
+        sendMagicLink: ({ email, url }, ctx) =>
+          sendEmail(env, magicLinkEmail(email, url, ctx?.request ? localeFromHeaders(ctx.request.headers) : DEFAULT_LOCALE)),
       }),
     ],
     session: {

@@ -34,6 +34,19 @@ agents (Claude, ChatGPT, …)          browser
 | Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. |
 | Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
 
+## Languages (i18n)
+
+Two locales, `zh-CN` and `en`, at two levels (`src/i18n`):
+
+| Level | Decided by | Covers |
+| --- | --- | --- |
+| Viewer (app layer) | `locale` cookie (the 中文 / English switch in the header), else `Accept-Language`, else English | web pages, the OAuth consent page, sign-in emails, browser strings |
+| Space (space layer) | `space.locale`, chosen at creation (defaults to the creator's language), changeable by admins | activity lines, push notifications, invitation emails |
+
+Space types localize through the contract: `displayName` and `description` are `Localized<string>`, activity text picks `ctx.space.locale`, and `uiMessages` supplies the type's web-panel strings (served to the browser as `types.<id>.*`). Agent-facing text (tool descriptions, result data) stays locale-neutral; agents answer in their user's language. `get_space` reports the space's `locale`.
+
+Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then points at every catalog missing it.
+
 ## Feeding tools
 
 | Tool | Role | Purpose |

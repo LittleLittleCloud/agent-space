@@ -13,6 +13,7 @@ import {
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
+import { feedingUiMessages } from "./ui-messages";
 import { BILIRUBIN_METHODS, DIAPER_AMOUNTS, DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
 const ML_PER_OZ = 29.5735;
@@ -38,7 +39,6 @@ export const feedingSettings = z.object({
   weightUnit: z.enum(WEIGHT_UNITS).default("g"),
   lengthUnit: z.enum(LENGTH_UNITS).default("cm"),
   bilirubinUnit: z.enum(BILIRUBIN_UNITS).default("mg/dL"),
-  locale: z.enum(["zh-CN", "en"]).default("zh-CN"),
 });
 type FeedingSettings = z.infer<typeof feedingSettings>;
 
@@ -54,6 +54,7 @@ const LENGTH_RANGE_CM = [20, 130] as const;
 const HEAD_RANGE_CM = [20, 60] as const;
 const BILIRUBIN_RANGE_MGDL = [0.1, 35] as const;
 
+/** Activity lines, written in the space's language (they are shared and pushed to everyone). */
 const text = {
   "zh-CN": {
     method: { breast_left: "亲喂（左）", breast_right: "亲喂（右）", bottle_breastmilk: "瓶喂母乳", bottle_formula: "配方奶", solid: "辅食" } as Record<Method, string>,
@@ -108,7 +109,7 @@ function settingsOf(ctx: ToolContext): FeedingSettings {
 }
 
 function t(ctx: ToolContext) {
-  return text[settingsOf(ctx).locale];
+  return text[ctx.space.locale];
 }
 
 function formatAmount(ml: number, unit: "ml" | "oz"): string {
@@ -220,7 +221,7 @@ function describeEvent(ctx: ToolContext, event: Event): string {
     return tx.sleepEnd(
       ctx.actor.displayName,
       formatSpaceClock(event.endedAt, ctx.space.timezone),
-      humanizeDuration(event.endedAt.getTime() - event.occurredAt.getTime()),
+      humanizeDuration(event.endedAt.getTime() - event.occurredAt.getTime(), ctx.space.locale),
     );
   }
   return tx.sleepStart(ctx.actor.displayName, at);
@@ -1205,8 +1206,12 @@ function growthSummary(ctx: ToolContext, last: Event | undefined) {
 
 export const feedingSpace = defineSpaceType({
   id: "feeding",
-  displayName: "Baby feeding log",
-  description: "A shared log of feeds, diaper changes, sleep, growth and jaundice for one baby.",
+  displayName: { en: "Baby feeding log", "zh-CN": "宝宝喂养记录" },
+  description: {
+    en: "A shared log of feeds, diaper changes, sleep, growth and jaundice for one baby.",
+    "zh-CN": "一个宝宝的共享记录：喂奶、换尿布、睡眠、生长和黄疸。",
+  },
+  uiMessages: feedingUiMessages,
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
