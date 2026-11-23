@@ -9,7 +9,8 @@ import type { Env } from "./env";
 
 /**
  * Magic link is the primary sign-in (a family member gets an invite, clicks,
- * is in). Email + password stays enabled for local development and tests.
+ * is in). Email + password exists only outside production (local dev, tests,
+ * preview); in production the endpoints are off, not just hidden on the page.
  */
 export function createAuth(env: Env) {
   return betterAuth({
@@ -19,7 +20,7 @@ export function createAuth(env: Env) {
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(createDb(env), { provider: "sqlite", schema }),
     emailAndPassword: {
-      enabled: true,
+      enabled: env.APP_ENVIRONMENT !== "production",
       requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION === "true",
     },
     plugins: [
