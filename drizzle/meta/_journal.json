@@ -15,6 +15,13 @@
       "when": 1795464575596,
       "tag": "0001_weight_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795465402528,
+      "tag": "0002_diaper_amounts_jaundice",
+      "breakpoints": true
     }
   ]
 }

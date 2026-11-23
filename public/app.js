@@ -375,15 +375,18 @@ async function loadFeeding(spaceId) {
       <div><b>${esc(s.sleep.total)}</b><span>sleep${s.sleep.sleepingNow ? ` · asleep since ${esc(s.sleep.sleepingNow.since.slice(11))}` : ""}</span></div>
     </div>
     <p class="muted">Last feed: ${s.lastFeed ? `${esc(s.lastFeed.at)} (${esc(s.lastFeed.ago)} ago)` : "—"} · Last diaper: ${s.lastDiaper ? `${esc(s.lastDiaper.ago)} ago` : "—"}</p>
-    ${growthLine(s.growth)}`;
+    ${growthLine(s.growth)}
+    ${jaundiceLine(s.jaundice)}`;
   const label = (e) =>
     e.kind === "feed"
       ? `Feed · ${esc(e.method?.replace(/_/g, " "))}${e.amount ? ` · ${esc(e.amount)}` : ""}${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : ""}`
       : e.kind === "diaper"
-        ? `Diaper · ${esc(e.diaper)}`
+        ? `Diaper · ${esc(e.diaper)}${e.wetAmount ? ` · wet ${esc(e.wetAmount)}` : ""}${e.dirtyAmount ? ` · dirty ${esc(e.dirtyAmount)}` : ""}`
         : e.kind === "weight"
           ? `Weight · ${esc(e.weight)}${e.length ? ` · length ${esc(e.length)}` : ""}${e.headCircumference ? ` · head ${esc(e.headCircumference)}` : ""}`
-          : `Sleep${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : " · ongoing"}`;
+          : e.kind === "jaundice"
+            ? `Jaundice · ${esc(e.bilirubin)} · ${e.bilirubinMethod === "serum" ? "blood test" : "skin meter"}`
+            : `Sleep${e.endedAt ? ` · until ${esc(e.endedAt.slice(11))}` : " · ongoing"}`;
   $("#events").innerHTML = list.events.length
     ? list.events
         .map(
@@ -392,6 +395,13 @@ async function loadFeeding(spaceId) {
         )
         .join("")
     : `<li class="muted">No entries yet. Log one above, or ask your agent.</li>`;
+}
+
+function jaundiceLine(j) {
+  if (!j?.latest) return "";
+  const age = j.latest.ageHours !== null ? ` (${j.latest.ageHours} h old)` : "";
+  const change = j.change ? ` · ${esc(j.change.change)}, ${esc(j.change.trend)}` : "";
+  return `<p class="muted">Jaundice: ${esc(j.latest.value)} on ${esc(j.latest.at)}${age}${change}</p>`;
 }
 
 function growthLine(g) {
