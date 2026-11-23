@@ -69,7 +69,7 @@ jobs:
           body="$marker
           **Preview deployed** for \`${SHA::7}\`: $PREVIEW_URL
 
-          Shares the preview environment's database. Password sign-in is available here; magic links are sent from noreply@feed.littlelittlecloud.com."
+          Shares the preview environment's database. Password sign-in is available here; magic links are sent from noreply@agentspace.littlelittlecloud.com."
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
