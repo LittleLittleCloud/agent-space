@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.2.1",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "New address: agentspace.littlelittlecloud.com. Old feed.littlelittlecloud.com links keep working and forward here. Sign in once on the new address, re-enable notifications on each device, and update your agent's MCP URL to https://agentspace.littlelittlecloud.com/mcp.",
+        "Sign-in emails now come from noreply@agentspace.littlelittlecloud.com.",
+        "Every page shows the running version at the bottom, with a link to these release notes.",
+      ],
+      "zh-CN": [
+        "新地址：agentspace.littlelittlecloud.com。旧的 feed.littlelittlecloud.com 链接仍可使用，会自动跳转过来。请在新地址重新登录一次，在每台设备上重新开启通知，并把 agent 的 MCP 地址改为 https://agentspace.littlelittlecloud.com/mcp。",
+        "登录邮件改由 noreply@agentspace.littlelittlecloud.com 发出。",
+        "每个页面底部都会显示当前版本，并附有更新说明的链接。",
+      ],
+    },
+  },
+  {
     version: "v0.2.0",
     date: "2026-11-23",
     notes: {

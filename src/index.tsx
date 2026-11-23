@@ -111,9 +111,24 @@ const defaultHandler: ExportedHandler<Env> = {
 
 export { app };
 
+/**
+ * Requests to an old hostname go to the same path on APP_URL. 308 keeps the
+ * method and body, so MCP and OAuth POSTs from agents still arrive. Runs before
+ * the OAuth provider, which would otherwise answer /mcp and /token itself.
+ */
+export function legacyRedirect(request: Request, env: Env): Response | null {
+  const legacy = (env.LEGACY_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (!legacy.length) return null;
+  const url = new URL(request.url);
+  if (!legacy.includes(url.hostname.toLowerCase())) return null;
+  const target = new URL(url.pathname + url.search, env.APP_URL);
+  if (target.hostname === url.hostname) return null;
+  return new Response(null, { status: 308, headers: { location: target.toString(), "cache-control": "public, max-age=86400" } });
+}
+
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    return createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
+    return legacyRedirect(request, env) ?? createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
   },
   async queue(batch: MessageBatch<NotifyMessage>, env: Env) {
     for (const message of batch.messages) {
