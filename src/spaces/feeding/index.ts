@@ -13,14 +13,26 @@ import {
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
-import { DIAPER_KINDS, FEED_METHODS, feedingEvent } from "./schema";
+import { DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
 const ML_PER_OZ = 29.5735;
+const G_PER_OZ = 28.349523125;
+const G_PER_LB = 453.59237;
+const CM_PER_IN = 2.54;
+
+export const WEIGHT_UNITS = ["g", "kg", "lb", "oz"] as const;
+export const LENGTH_UNITS = ["cm", "in"] as const;
+type WeightUnit = (typeof WEIGHT_UNITS)[number];
+type LengthUnit = (typeof LENGTH_UNITS)[number];
 
 export const feedingSettings = z.object({
   babyName: z.string().trim().max(40).optional(),
   birthDate: z.iso.date().optional(),
+  birthTime: z.iso.time({ precision: -1 }).optional(),
+  birthWeightG: z.number().min(200).max(10_000).optional(),
   volumeUnit: z.enum(["ml", "oz"]).default("ml"),
+  weightUnit: z.enum(WEIGHT_UNITS).default("g"),
+  lengthUnit: z.enum(LENGTH_UNITS).default("cm"),
   locale: z.enum(["zh-CN", "en"]).default("zh-CN"),
 });
 type FeedingSettings = z.infer<typeof feedingSettings>;
@@ -28,6 +40,11 @@ type FeedingSettings = z.infer<typeof feedingSettings>;
 type Event = typeof feedingEvent.$inferSelect;
 type Method = (typeof FEED_METHODS)[number];
 type Diaper = (typeof DIAPER_KINDS)[number];
+
+// Sanity bounds in metric; they catch unit mix-ups such as 3.4 with unit "g".
+const WEIGHT_RANGE_G = [200, 30_000] as const;
+const LENGTH_RANGE_CM = [20, 130] as const;
+const HEAD_RANGE_CM = [20, 60] as const;
 
 const text = {
   "zh-CN": {
@@ -41,6 +58,10 @@ const text = {
     deleted: (who: string, at: string) => `${who} 删除了 ${at} 的记录`,
     undone: (who: string, what: string) => `${who} 撤销了：${what}`,
     minutes: (n: number) => `${n} 分钟`,
+    weightLog: (who: string, what: string, at: string) => `${who} 记录体重：${what}（${at}）`,
+    length: (v: string) => `身长 ${v}`,
+    head: (v: string) => `头围 ${v}`,
+    birthInfo: (who: string) => `${who} 更新了出生信息`,
   },
   en: {
     method: { breast_left: "breast (left)", breast_right: "breast (right)", bottle_breastmilk: "bottle, breast milk", bottle_formula: "formula bottle", solid: "solids" } as Record<Method, string>,
@@ -53,6 +74,10 @@ const text = {
     deleted: (who: string, at: string) => `${who} deleted the ${at} entry`,
     undone: (who: string, what: string) => `${who} undid: ${what}`,
     minutes: (n: number) => `${n} min`,
+    weightLog: (who: string, what: string, at: string) => `${who} logged a weight: ${what} at ${at}`,
+    length: (v: string) => `length ${v}`,
+    head: (v: string) => `head ${v}`,
+    birthInfo: (who: string) => `${who} updated the birth details`,
   },
 };
 
@@ -68,9 +93,67 @@ function formatAmount(ml: number, unit: "ml" | "oz"): string {
   return unit === "oz" ? `${Math.round((ml / ML_PER_OZ) * 10) / 10} oz` : `${Math.round(ml)} ml`;
 }
 
+const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+
+export function formatWeight(grams: number, unit: WeightUnit): string {
+  const sign = grams < 0 ? "-" : "";
+  const g = Math.abs(grams);
+  if (unit === "kg") return `${sign}${round(g / 1000, 3)} kg`;
+  if (unit === "oz") return `${sign}${round(g / G_PER_OZ, 1)} oz`;
+  if (unit === "lb") {
+    let lb = Math.floor(g / G_PER_LB);
+    let oz = round((g - lb * G_PER_LB) / G_PER_OZ, 1);
+    if (oz >= 16) {
+      lb += 1;
+      oz = round(oz - 16, 1);
+    }
+    return lb ? `${sign}${lb} lb ${oz} oz` : `${sign}${oz} oz`;
+  }
+  return `${sign}${Math.round(g)} g`;
+}
+
+function formatLength(cm: number, unit: LengthUnit): string {
+  return unit === "in" ? `${round(cm / CM_PER_IN, 1)} in` : `${round(cm, 1)} cm`;
+}
+
+export function toGrams(value: number, unit: WeightUnit): number {
+  return unit === "kg" ? value * 1000 : unit === "lb" ? value * G_PER_LB : unit === "oz" ? value * G_PER_OZ : value;
+}
+
+function toCm(value: number, unit: LengthUnit): number {
+  return unit === "in" ? value * CM_PER_IN : value;
+}
+
+function inRange(value: number, [min, max]: readonly [number, number], what: string, shown: string): number {
+  if (value < min || value > max) {
+    throw new SpaceError("invalid_input", `${what} ${shown} is outside the plausible range; check the unit.`);
+  }
+  return value;
+}
+
+function weightG(ctx: ToolContext, value: number, unit: WeightUnit | undefined): number {
+  const u = unit ?? settingsOf(ctx).weightUnit;
+  return inRange(toGrams(value, u), WEIGHT_RANGE_G, "Weight", `${value} ${u}`);
+}
+
+function lengthCm(ctx: ToolContext, value: number, unit: LengthUnit | undefined, range: readonly [number, number], what: string): number {
+  const u = unit ?? settingsOf(ctx).lengthUnit;
+  return inRange(toCm(value, u), range, what, `${value} ${u}`);
+}
+
+function describeGrowth(ctx: ToolContext, event: Event): string {
+  const tx = t(ctx);
+  const { weightUnit, lengthUnit } = settingsOf(ctx);
+  const parts = [event.weightG !== null ? formatWeight(event.weightG, weightUnit) : ""];
+  if (event.lengthCm !== null) parts.push(tx.length(formatLength(event.lengthCm, lengthUnit)));
+  if (event.headCm !== null) parts.push(tx.head(formatLength(event.headCm, lengthUnit)));
+  return parts.filter(Boolean).join(", ");
+}
+
 function describeEvent(ctx: ToolContext, event: Event): string {
   const tx = t(ctx);
   const at = formatSpaceClock(event.occurredAt, ctx.space.timezone);
+  if (event.kind === "weight") return tx.weightLog(ctx.actor.displayName, describeGrowth(ctx, event), at);
   if (event.kind === "feed") {
     const parts = [event.method ? tx.method[event.method] : ""];
     if (event.amountMl) parts.push(formatAmount(event.amountMl, settingsOf(ctx).volumeUnit));
@@ -106,7 +189,7 @@ function toMl(ctx: ToolContext, amount: number | undefined, unit: "ml" | "oz" | 
 /** Event as returned to agents: local times plus who recorded it. */
 function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
   const tz = ctx.space.timezone;
-  const unit = settingsOf(ctx).volumeUnit;
+  const { volumeUnit: unit, weightUnit, lengthUnit } = settingsOf(ctx);
   return {
     id: event.id,
     kind: event.kind,
@@ -115,6 +198,9 @@ function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
     method: event.method,
     amount: event.amountMl === null ? null : formatAmount(event.amountMl, unit),
     diaper: event.diaper,
+    weight: event.weightG === null ? null : formatWeight(event.weightG, weightUnit),
+    length: event.lengthCm === null ? null : formatLength(event.lengthCm, lengthUnit),
+    headCircumference: event.headCm === null ? null : formatLength(event.headCm, lengthUnit),
     note: event.note,
     recordedBy: recordedBy ?? (event.createdBy === ctx.actor.userId ? ctx.actor.displayName : null),
     recordedVia: event.createdVia,
@@ -122,11 +208,13 @@ function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
   };
 }
 
-const EVENT_COLUMNS = "id, space_id, kind, occurred_at, ended_at, method, amount_ml, diaper, note, created_by, created_via, recorded_at, updated_at, deleted_at";
+const EVENT_COLUMNS =
+  "id, space_id, kind, occurred_at, ended_at, method, amount_ml, diaper, weight_g, length_cm, head_cm, note, created_by, created_via, recorded_at, updated_at, deleted_at";
 
 function insertEvent(env: Env, e: Event): D1PreparedStatement {
-  return env.DB.prepare(`INSERT INTO feeding_event (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-    e.id, e.spaceId, e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper, e.note,
+  return env.DB.prepare(`INSERT INTO feeding_event (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    e.id, e.spaceId, e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper,
+    e.weightG, e.lengthCm, e.headCm, e.note,
     e.createdBy, e.createdVia, e.recordedAt.getTime(), e.updatedAt?.getTime() ?? null, e.deletedAt?.getTime() ?? null,
   );
 }
@@ -134,9 +222,9 @@ function insertEvent(env: Env, e: Event): D1PreparedStatement {
 /** Overwrites the mutable columns of an event, scoped to its space. */
 function writeEvent(env: Env, e: Event): D1PreparedStatement {
   return env.DB.prepare(
-    "UPDATE feeding_event SET occurred_at = ?, ended_at = ?, method = ?, amount_ml = ?, diaper = ?, note = ?, updated_at = ?, deleted_at = ? WHERE id = ? AND space_id = ?",
+    "UPDATE feeding_event SET occurred_at = ?, ended_at = ?, method = ?, amount_ml = ?, diaper = ?, weight_g = ?, length_cm = ?, head_cm = ?, note = ?, updated_at = ?, deleted_at = ? WHERE id = ? AND space_id = ?",
   ).bind(
-    e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper, e.note,
+    e.occurredAt.getTime(), e.endedAt?.getTime() ?? null, e.method, e.amountMl, e.diaper, e.weightG, e.lengthCm, e.headCm, e.note,
     e.updatedAt?.getTime() ?? null, e.deletedAt?.getTime() ?? null, e.id, e.spaceId,
   );
 }
@@ -147,7 +235,8 @@ function snapshot(e: Event) {
 }
 
 function fromSnapshot(s: ReturnType<typeof snapshot>): Event {
-  return { ...s, occurredAt: new Date(s.occurredAt), endedAt: s.endedAt === null ? null : new Date(s.endedAt), recordedAt: new Date(s.recordedAt), updatedAt: s.updatedAt === null ? null : new Date(s.updatedAt), deletedAt: s.deletedAt === null ? null : new Date(s.deletedAt) };
+  // Snapshots taken before growth tracking existed lack the growth columns.
+  return { ...s, weightG: s.weightG ?? null, lengthCm: s.lengthCm ?? null, headCm: s.headCm ?? null, occurredAt: new Date(s.occurredAt), endedAt: s.endedAt === null ? null : new Date(s.endedAt), recordedAt: new Date(s.recordedAt), updatedAt: s.updatedAt === null ? null : new Date(s.updatedAt), deletedAt: s.deletedAt === null ? null : new Date(s.deletedAt) };
 }
 
 async function loadEvent(ctx: ToolContext, id: string): Promise<Event> {
@@ -174,6 +263,9 @@ function newEvent(ctx: ToolContext, fields: Pick<Event, "kind" | "occurredAt"> &
     method: null,
     amountMl: null,
     diaper: null,
+    weightG: null,
+    lengthCm: null,
+    headCm: null,
     note: null,
     createdBy: ctx.actor.userId,
     createdVia: ctx.actor.via,
@@ -259,6 +351,100 @@ const logDiaper: WriteTool<{ diaper: z.ZodEnum<{ [K in Diaper]: K }>; occurredAt
   },
 };
 
+const weightUnit = z.enum(WEIGHT_UNITS).optional().describe("Unit of weight. Defaults to the space's weight unit.");
+const lengthUnit = z.enum(LENGTH_UNITS).optional().describe("Unit of length and head circumference. Defaults to the space's length unit.");
+
+const logWeight: WriteTool<{
+  weight: z.ZodNumber;
+  unit: typeof weightUnit;
+  length: z.ZodOptional<z.ZodNumber>;
+  headCircumference: z.ZodOptional<z.ZodNumber>;
+  lengthUnit: typeof lengthUnit;
+  occurredAt: ReturnType<typeof time>;
+  note: typeof note;
+}> = {
+  kind: "write",
+  name: "log_weight",
+  title: "Log a weight",
+  description:
+    "Record the baby's weight, optionally with length and head circumference (e.g. from a check-up). For lb + oz like '7 lb 8 oz', convert to one number (7.5 lb or 120 oz). Read the stored entry back to the user.",
+  minRole: "member",
+  input: {
+    weight: z.number().positive().describe("Weight in `unit`"),
+    unit: weightUnit,
+    length: z.number().positive().optional().describe("Body length in `lengthUnit`"),
+    headCircumference: z.number().positive().optional().describe("Head circumference in `lengthUnit`"),
+    lengthUnit,
+    occurredAt: time("When the baby was weighed"),
+    note,
+  },
+  async plan(ctx, input) {
+    return createPlan(
+      ctx,
+      newEvent(ctx, {
+        kind: "weight",
+        occurredAt: parseTime(ctx, input.occurredAt, "occurredAt"),
+        weightG: weightG(ctx, input.weight, input.unit),
+        lengthCm: input.length === undefined ? null : lengthCm(ctx, input.length, input.lengthUnit, LENGTH_RANGE_CM, "Length"),
+        headCm: input.headCircumference === undefined ? null : lengthCm(ctx, input.headCircumference, input.lengthUnit, HEAD_RANGE_CM, "Head circumference"),
+        note: input.note ?? null,
+      }),
+    );
+  },
+};
+
+const setBirthInfo: WriteTool<{
+  birthDate: z.ZodOptional<z.ZodISODate>;
+  birthTime: z.ZodOptional<z.ZodNullable<z.ZodISOTime>>;
+  birthWeight: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+  unit: typeof weightUnit;
+}> = {
+  kind: "write",
+  name: "set_birth_info",
+  title: "Set birth details",
+  description:
+    "Store the baby's birth date, time and weight in the space settings, so summarize can show the change from birth weight. Admins and the owner only. Pass null to clear birthTime or birthWeight.",
+  minRole: "admin",
+  input: {
+    birthDate: z.iso.date().optional().describe("YYYY-MM-DD"),
+    birthTime: z.iso.time({ precision: -1 }).nullable().optional().describe("Local time of birth, HH:MM"),
+    birthWeight: z.number().positive().nullable().optional().describe("Birth weight in `unit`"),
+    unit: weightUnit,
+  },
+  async plan(ctx, input) {
+    const before = settingsOf(ctx);
+    const after: FeedingSettings = { ...before };
+    if (input.birthDate !== undefined) after.birthDate = input.birthDate;
+    if (input.birthTime !== undefined) after.birthTime = input.birthTime ?? undefined;
+    if (input.birthWeight !== undefined) {
+      after.birthWeightG = input.birthWeight === null ? undefined : round(weightG(ctx, input.birthWeight, input.unit), 1);
+    }
+    // Rejects malformed and future birth dates the same way as event times.
+    if (after.birthDate) parseTime(ctx, `${after.birthDate}T${after.birthTime ?? "00:00"}`, "birthDate");
+    const stored = feedingSettings.parse(after);
+    return {
+      // Settings live on the platform's space row; this type only ever rewrites its own settings JSON.
+      statements: [ctx.env.DB.prepare("UPDATE space SET settings = ? WHERE id = ?").bind(JSON.stringify(stored), ctx.space.id)],
+      result: { birth: presentBirth(stored) },
+      activity: {
+        entityType: "feeding_settings",
+        entityId: ctx.space.id,
+        action: "update",
+        summary: t(ctx).birthInfo(ctx.actor.displayName),
+        data: { before: { birthDate: before.birthDate, birthTime: before.birthTime, birthWeightG: before.birthWeightG }, after: presentBirth(stored) },
+      },
+    };
+  },
+};
+
+function presentBirth(s: FeedingSettings) {
+  return {
+    birthDate: s.birthDate ?? null,
+    birthTime: s.birthTime ?? null,
+    birthWeight: s.birthWeightG === undefined ? null : formatWeight(s.birthWeightG, s.weightUnit),
+  };
+}
+
 async function openSleep(ctx: ToolContext): Promise<Event | undefined> {
   return ctx.db
     .select()
@@ -314,12 +500,18 @@ const updateEvent: WriteTool<{
   amount: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   unit: typeof unit;
   diaper: z.ZodOptional<z.ZodEnum<{ [K in Diaper]: K }>>;
+  weight: z.ZodOptional<z.ZodNumber>;
+  weightUnit: typeof weightUnit;
+  length: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+  headCircumference: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+  lengthUnit: typeof lengthUnit;
   note: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }> = {
   kind: "write",
   name: "update_event",
   title: "Correct an entry",
-  description: "Change fields of an existing entry. Your own entries need member; someone else's need admin. Pass null to clear endedAt, amount or note.",
+  description:
+    "Change fields of an existing entry. Your own entries need member; someone else's need admin. Pass null to clear endedAt, amount, length, headCircumference or note.",
   minRole: "member",
   input: {
     eventId: z.string(),
@@ -329,10 +521,22 @@ const updateEvent: WriteTool<{
     amount: z.number().positive().max(1000).nullable().optional(),
     unit,
     diaper: z.enum(DIAPER_KINDS).optional(),
+    weight: z.number().positive().optional().describe("Weight entries only, in `weightUnit`"),
+    weightUnit,
+    length: z.number().positive().nullable().optional().describe("Weight entries only, in `lengthUnit`"),
+    headCircumference: z.number().positive().nullable().optional().describe("Weight entries only, in `lengthUnit`"),
+    lengthUnit,
     note: z.string().trim().max(500).nullable().optional(),
   },
   async plan(ctx, input) {
     const before = await loadEvent(ctx, input.eventId);
+    const growthFields = [input.weight, input.length, input.headCircumference].some((v) => v !== undefined);
+    if (growthFields && before.kind !== "weight") {
+      throw new SpaceError("invalid_input", "weight, length and headCircumference apply to weight entries only.");
+    }
+    if (before.kind === "weight" && (input.amount !== undefined || input.endedAt !== undefined)) {
+      throw new SpaceError("invalid_input", "amount and endedAt do not apply to weight entries.");
+    }
     if (before.deletedAt) throw new SpaceError("conflict", "That entry was deleted.");
     assertCanEdit(ctx, before);
     const after: Event = { ...before, updatedAt: ctx.now };
@@ -346,6 +550,14 @@ const updateEvent: WriteTool<{
     if (input.diaper !== undefined) {
       if (before.kind !== "diaper") throw new SpaceError("invalid_input", "diaper applies to diaper changes only.");
       after.diaper = input.diaper;
+    }
+    if (input.weight !== undefined) after.weightG = weightG(ctx, input.weight, input.weightUnit);
+    if (input.length !== undefined) {
+      after.lengthCm = input.length === null ? null : lengthCm(ctx, input.length, input.lengthUnit, LENGTH_RANGE_CM, "Length");
+    }
+    if (input.headCircumference !== undefined) {
+      after.headCm =
+        input.headCircumference === null ? null : lengthCm(ctx, input.headCircumference, input.lengthUnit, HEAD_RANGE_CM, "Head circumference");
     }
     if (input.note !== undefined) after.note = input.note;
     if (after.endedAt && after.endedAt.getTime() <= after.occurredAt.getTime()) {
@@ -438,7 +650,7 @@ const undoLast: WriteTool<Record<string, never>> = {
 };
 
 const listEvents: ReadTool<{
-  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep" }>>;
+  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight" }>>;
   from: z.ZodOptional<z.ZodString>;
   to: z.ZodOptional<z.ZodString>;
   limit: z.ZodDefault<z.ZodNumber>;
@@ -450,7 +662,7 @@ const listEvents: ReadTool<{
   description: "List entries newest first, optionally filtered by kind and time range (local times in the space time zone).",
   minRole: "viewer",
   input: {
-    kind: z.enum(["feed", "diaper", "sleep"]).optional(),
+    kind: z.enum(FEEDING_KINDS).optional(),
     from: z.string().optional().describe("Earliest occurredAt, inclusive"),
     to: z.string().optional().describe("Latest occurredAt, exclusive"),
     limit: z.number().int().min(1).max(100).default(20),
@@ -483,8 +695,9 @@ const listEvents: ReadTool<{
 const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodOptional<z.ZodNumber> }> = {
   kind: "read",
   name: "summarize",
-  title: "Summarize feeds, diapers and sleep",
-  description: "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed and diaper. Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+  title: "Summarize feeds, diapers, sleep and growth",
+  description:
+    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed and diaper, and growth: the latest weight with its change since birth weight. Computed on the server; prefer this over listing entries to answer 'how is it going'.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -515,14 +728,14 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       .filter((r) => r.kind === "sleep")
       .reduce((sum, s) => sum + (Math.min((s.endedAt ?? ctx.now).getTime(), to.getTime()) - s.occurredAt.getTime()), 0);
 
-    const latest = async (kind: "feed" | "diaper") =>
+    const latest = async (kind: "feed" | "diaper" | "weight") =>
       ctx.db
         .select()
         .from(feedingEvent)
         .where(and(eq(feedingEvent.spaceId, ctx.space.id), eq(feedingEvent.kind, kind), isNull(feedingEvent.deletedAt), lte(feedingEvent.occurredAt, ctx.now)))
         .orderBy(desc(feedingEvent.occurredAt))
         .get();
-    const [lastFeed, lastDiaper, open] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx)]);
+    const [lastFeed, lastDiaper, open, lastWeight] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight")]);
     const since = (e: Event | undefined) =>
       e ? { at: formatSpaceTime(e.occurredAt, tz), ago: humanizeDuration(ctx.now.getTime() - e.occurredAt.getTime()) } : null;
 
@@ -537,23 +750,60 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       sleep: { total: humanizeDuration(Math.max(0, sleepMs)), sleepingNow: open ? { since: formatSpaceTime(open.occurredAt, tz) } : null },
       lastFeed: since(lastFeed),
       lastDiaper: since(lastDiaper),
+      growth: growthSummary(ctx, lastWeight),
     };
   },
 };
 
+/** Latest growth measurement and its change since birth weight (when birth weight is set). */
+function growthSummary(ctx: ToolContext, last: Event | undefined) {
+  const settings = settingsOf(ctx);
+  const tz = ctx.space.timezone;
+  const birthWeight = settings.birthWeightG ?? null;
+  const latest = last && last.weightG !== null ? last : undefined;
+  let sinceBirth = null;
+  if (latest && birthWeight !== null) {
+    const diff = latest.weightG! - birthWeight;
+    sinceBirth = {
+      change: `${diff > 0 ? "+" : ""}${formatWeight(diff, settings.weightUnit)}`,
+      percent: round((diff / birthWeight) * 100, 1),
+      backToBirthWeight: diff >= 0,
+    };
+  }
+  let ageDays = null;
+  if (settings.birthDate) {
+    const birth = parseSpaceTime(`${settings.birthDate}T${settings.birthTime ?? "00:00"}`, tz);
+    if (birth) ageDays = Math.floor((ctx.now.getTime() - birth.getTime()) / 86_400_000);
+  }
+  return {
+    latest: latest
+      ? {
+          at: formatSpaceTime(latest.occurredAt, tz),
+          weight: formatWeight(latest.weightG!, settings.weightUnit),
+          length: latest.lengthCm === null ? null : formatLength(latest.lengthCm, settings.lengthUnit),
+          headCircumference: latest.headCm === null ? null : formatLength(latest.headCm, settings.lengthUnit),
+        }
+      : null,
+    birthWeight: birthWeight === null ? null : formatWeight(birthWeight, settings.weightUnit),
+    sinceBirth,
+    ageDays,
+  };
+}
+
 export const feedingSpace = defineSpaceType({
   id: "feeding",
   displayName: "Baby feeding log",
-  description: "A shared log of feeds, diaper changes and sleep for one baby.",
+  description: "A shared log of feeds, diaper changes, sleep and growth for one baby.",
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
     "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end.",
     "After every write, repeat the stored entry back to the user. If they say it is wrong, call update_event, or undo_last for their latest change.",
-    "To answer 'how is it going' or 'when did she last eat', call summarize instead of listing everything.",
+    "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
+    "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, updateEvent, deleteEvent, undoLast, listEvents, summarize],
+  tools: [logFeed, logDiaper, logSleep, logWeight, setBirthInfo, updateEvent, deleteEvent, undoLast, listEvents, summarize],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId)],
 });
