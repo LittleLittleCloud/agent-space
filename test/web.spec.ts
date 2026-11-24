@@ -43,6 +43,8 @@ describe("web shell", () => {
     const create = await page("/spaces/new", mom.cookie);
     expect(create.status).toBe(200);
     expect(create.html).toContain('data-form="create-space"');
+    expect(create.html).toContain('<select name="timezone"');
+    expect(create.html).toContain('<option value="America/Los_Angeles">America/Los Angeles</option>');
     const visitor = await request("/spaces/new", { redirect: "manual" });
     expect(visitor.status).toBe(302);
     expect(visitor.headers.get("location")).toBe("/login?next=/spaces/new");
