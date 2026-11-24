@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.3.1",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "Fixed agent connections stopping after about an hour. Settings now lists only agents that finished connecting, so retries no longer leave look-alike entries that are easy to disconnect by mistake.",
+        "Connecting an agent no longer fails with a server error when it sends an outdated or unknown address; it gets a clear error and can reconnect with the current URL (https://agentspace.littlelittlecloud.com/mcp).",
+        "Agents connected to a single space can now use that space's URL throughout sign-in and token refresh.",
+      ],
+      "zh-CN": [
+        "修复了 agent 连接约一小时后失效的问题。设置里现在只显示已完成连接的 agent，重试不会再留下难以分辨、容易误删的重复条目。",
+        "agent 使用过时或未知的地址连接时，不再出现服务器错误，而是返回明确的错误，可改用当前地址（https://agentspace.littlelittlecloud.com/mcp）重新连接。",
+        "只连接到单个空间的 agent，现在在登录和刷新令牌时都可以使用该空间的地址。",
+      ],
+    },
+  },
+  {
     version: "v0.3.0",
     date: "2026-11-23",
     notes: {
