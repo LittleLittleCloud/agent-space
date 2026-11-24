@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { createDb } from "../db/client";
 import { agentConnection, space } from "../db/schema";
@@ -23,6 +23,17 @@ export async function createConnection(
   const id = crypto.randomUUID();
   await createDb(env).insert(agentConnection).values({ id, ...input, createdAt: new Date() });
   return id;
+}
+
+/**
+ * Marks a connection used once its authorization code is exchanged. Until then it is only
+ * an approved consent (the client may never redeem it) and is not listed.
+ */
+export async function activateConnection(env: Env, props: McpAuthProps) {
+  await createDb(env)
+    .update(agentConnection)
+    .set({ lastUsedAt: new Date() })
+    .where(and(eq(agentConnection.id, props.connectionId), eq(agentConnection.userId, props.userId), isNull(agentConnection.lastUsedAt)));
 }
 
 /** Returns the live connection, or null once revoked; refreshes last_used_at at most every 5 minutes. */
@@ -53,7 +64,8 @@ export async function listConnections(env: Env, userId: string) {
     })
     .from(agentConnection)
     .leftJoin(space, eq(space.id, agentConnection.spaceId))
-    .where(and(eq(agentConnection.userId, userId), isNull(agentConnection.revokedAt)))
+    // Never-used rows are consents whose code was never exchanged: nothing to revoke there.
+    .where(and(eq(agentConnection.userId, userId), isNull(agentConnection.revokedAt), isNotNull(agentConnection.lastUsedAt)))
     .orderBy(desc(agentConnection.createdAt));
 }
 

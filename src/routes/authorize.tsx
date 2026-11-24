@@ -5,7 +5,7 @@ import { getSessionUser } from "../auth";
 import type { Env } from "../env";
 import { localeFromHeaders } from "../i18n";
 import { messagesFor } from "../i18n/messages";
-import { MCP_SCOPE } from "../oauth";
+import { MCP_SCOPE, withCanonicalResource } from "../oauth";
 import { createConnection, type McpAuthProps } from "../platform/connections";
 import { listSpacesForUser } from "../platform/spaces";
 import { ConsentPage, ErrorPage } from "../ui";
@@ -13,7 +13,8 @@ import { ConsentPage, ErrorPage } from "../ui";
 export const authorize = new Hono<{ Bindings: Env }>();
 
 function failure(error: unknown) {
-  if (error instanceof AuthorizationError && error.redirectTo) return Response.redirect(error.redirectTo, 302);
+  // A fresh Response: Response.redirect() has immutable headers, which secureHeaders() then fails to set.
+  if (error instanceof AuthorizationError && error.redirectTo) return new Response(null, { status: 302, headers: { location: error.redirectTo } });
   if (error instanceof AuthorizationError || error instanceof CimdFetchError) {
     const message = error instanceof AuthorizationError ? error.description : "This application could not be verified.";
     return { message };
@@ -28,7 +29,7 @@ authorize.get("/authorize", async (c) => {
     return c.redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
   }
   try {
-    const oauthRequest = await c.env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
+    const oauthRequest = await c.env.OAUTH_PROVIDER.parseAuthRequest(withCanonicalResource(c.env, c.req.raw));
     const details = await c.env.OAUTH_PROVIDER.describeConsent(oauthRequest);
     const spaces = await listSpacesForUser(c.env, user.id);
     // Clients that send the space URL as their resource get that space preselected.
