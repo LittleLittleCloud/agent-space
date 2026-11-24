@@ -13,6 +13,7 @@ import {
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
+import { guideTools } from "./guide/tools";
 import { feedingUiMessages } from "./ui-messages";
 import { BILIRUBIN_METHODS, DIAPER_AMOUNTS, DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
@@ -23,24 +24,18 @@ const CM_PER_IN = 2.54;
 
 const UMOL_PER_MGDL = 17.1;
 
-export const WEIGHT_UNITS = ["g", "kg", "lb", "oz"] as const;
-export const BILIRUBIN_UNITS = ["mg/dL", "umol/L"] as const;
-type BilirubinUnit = (typeof BILIRUBIN_UNITS)[number];
-export const LENGTH_UNITS = ["cm", "in"] as const;
-type WeightUnit = (typeof WEIGHT_UNITS)[number];
-type LengthUnit = (typeof LENGTH_UNITS)[number];
+import {
+  BILIRUBIN_UNITS,
+  LENGTH_UNITS,
+  WEIGHT_UNITS,
+  feedingSettings,
+  type BilirubinUnit,
+  type FeedingSettings,
+  type LengthUnit,
+  type WeightUnit,
+} from "./settings";
 
-export const feedingSettings = z.object({
-  babyName: z.string().trim().max(40).optional(),
-  birthDate: z.iso.date().optional(),
-  birthTime: z.iso.time({ precision: -1 }).optional(),
-  birthWeightG: z.number().min(200).max(10_000).optional(),
-  volumeUnit: z.enum(["ml", "oz"]).default("ml"),
-  weightUnit: z.enum(WEIGHT_UNITS).default("g"),
-  lengthUnit: z.enum(LENGTH_UNITS).default("cm"),
-  bilirubinUnit: z.enum(BILIRUBIN_UNITS).default("mg/dL"),
-});
-type FeedingSettings = z.infer<typeof feedingSettings>;
+export { BILIRUBIN_UNITS, LENGTH_UNITS, WEIGHT_UNITS, feedingSettings } from "./settings";
 
 type Event = typeof feedingEvent.$inferSelect;
 type Method = (typeof FEED_METHODS)[number];
@@ -528,18 +523,20 @@ const setBirthInfo: WriteTool<{
   birthTime: z.ZodOptional<z.ZodNullable<z.ZodISOTime>>;
   birthWeight: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   unit: typeof weightUnit;
+  dueDate: z.ZodOptional<z.ZodNullable<z.ZodISODate>>;
 }> = {
   kind: "write",
   name: "set_birth_info",
   title: "Set birth details",
   description:
-    "Store the baby's birth date, time and weight in the space settings, so summarize can show the change from birth weight. Admins and the owner only. Pass null to clear birthTime or birthWeight.",
+    "Store the baby's birth date, time and weight (and due date) in the space settings, so summarize can show the change from birth weight and the growth guide can use the baby's age. Admins and the owner only. Pass null to clear birthTime, birthWeight or dueDate.",
   minRole: "admin",
   input: {
     birthDate: z.iso.date().optional().describe("YYYY-MM-DD"),
     birthTime: z.iso.time({ precision: -1 }).nullable().optional().describe("Local time of birth, HH:MM"),
     birthWeight: z.number().positive().nullable().optional().describe("Birth weight in `unit`"),
     unit: weightUnit,
+    dueDate: z.iso.date().nullable().optional().describe("Due date, YYYY-MM-DD. Babies born 3+ weeks early get corrected age in the growth guide."),
   },
   async plan(ctx, input) {
     const before = settingsOf(ctx);
@@ -549,6 +546,7 @@ const setBirthInfo: WriteTool<{
     if (input.birthWeight !== undefined) {
       after.birthWeightG = input.birthWeight === null ? undefined : round(weightG(ctx, input.birthWeight, input.unit), 1);
     }
+    if (input.dueDate !== undefined) after.dueDate = input.dueDate ?? undefined;
     // Rejects malformed and future birth dates the same way as event times.
     if (after.birthDate) parseTime(ctx, `${after.birthDate}T${after.birthTime ?? "00:00"}`, "birthDate");
     const stored = feedingSettings.parse(after);
@@ -561,7 +559,7 @@ const setBirthInfo: WriteTool<{
         entityId: ctx.space.id,
         action: "update",
         summary: t(ctx).birthInfo(ctx.actor.displayName),
-        data: { before: { birthDate: before.birthDate, birthTime: before.birthTime, birthWeightG: before.birthWeightG }, after: presentBirth(stored) },
+        data: { before: { birthDate: before.birthDate, birthTime: before.birthTime, birthWeightG: before.birthWeightG, dueDate: before.dueDate }, after: presentBirth(stored) },
       },
     };
   },
@@ -572,6 +570,7 @@ function presentBirth(s: FeedingSettings) {
     birthDate: s.birthDate ?? null,
     birthTime: s.birthTime ?? null,
     birthWeight: s.birthWeightG === undefined ? null : formatWeight(s.birthWeightG, s.weightUnit),
+    dueDate: s.dueDate ?? null,
   };
 }
 
@@ -1222,7 +1221,7 @@ export const feedingSpace = defineSpaceType({
     "zh-CN": "一个宝宝的共享记录：喂奶、换尿布、睡眠、生长和黄疸。",
   },
   uiMessages: feedingUiMessages,
-  webViews: ["trends"],
+  webViews: ["trends", "growth"],
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
@@ -1233,9 +1232,10 @@ export const feedingSpace = defineSpaceType({
     "Jaundice: 'TcB 12.5' or '黄疸 210' → log_jaundice (value + unit mg/dL or umol/L; method transcutaneous for skin meters, serum for blood tests). Never judge a reading as safe or dangerous; summarize gives the trend and age in hours, the doctor interprets it.",
     "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
     "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
+    "Growth guide: 'what should we work on this month', 'is it normal that…' → get_milestones (milestones, activities, warning signs, each with sources). Never judge whether development is normal; relay the sources and suggest asking the doctor. Due date for preemies → set_birth_info dueDate. Which sources to show → set_guide_settings (admins).",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize],
+  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId)],
 });

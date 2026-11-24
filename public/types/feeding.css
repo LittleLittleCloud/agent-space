@@ -81,3 +81,16 @@
 .chart.jaundice .pt.last { stroke: var(--jaundice-mark); }
 .chart.bars rect { fill: var(--feed-mark); }
 .chart.bars rect.current { fill: var(--feed-soft); stroke: var(--feed-mark); stroke-width: 1.5; }
+
+/* Growth guide */
+.g-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.g-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; padding: 10px 0; }
+.g-list li + li { border-top: 1px solid var(--line-soft); }
+.g-src { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.src-chip { padding: 2px 8px; font-size: 12px; text-decoration: none; }
+.g-warn > summary { cursor: pointer; list-style: none; }
+.g-warn > summary::-webkit-details-marker { display: none; }
+.g-warn > summary h2 { display: inline; }
+.g-warn > summary::after { content: " ▾"; color: var(--muted); }
+.g-sources { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: flex-end; }
+.g-source { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
