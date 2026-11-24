@@ -1,13 +1,15 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 
 import type { Locale } from "../../../i18n";
 import { parseSpaceTime } from "../../../lib/time";
 import type { ReadContext, ReminderDue } from "../../../platform/space-type";
-import { feedingEvent } from "../schema";
+import { membership } from "../../../db/schema";
+import { feedingAgendaCheck, feedingCustomItem, feedingEvent } from "../schema";
 import type { FeedingSettings } from "../settings";
 import { addDays, babyAge, daysBetween, localDate, monthAnniversary } from "./age";
 import { isoWeek } from "./agenda";
 import { agendaFor, type AgendaEntry } from "./agenda-tools";
+import { customKey } from "./custom";
 import { AAP_CHECKUPS, CDC_SELF_CHECKS, NHC_CHECKUPS } from "./schedules";
 import { SOURCES, type SourceId } from "./sources";
 import { guideSettingsOf } from "./tools";
@@ -22,12 +24,15 @@ export const FEEDING_REMINDER_KINDS = [
   { id: "weight", label: { "zh-CN": "称重提醒", en: "Weigh-in reminders" } },
   { id: "solids", label: { "zh-CN": "辅食提醒", en: "Starting solids" } },
   { id: "safety", label: { "zh-CN": "安全提醒", en: "Safety tips" } },
+  { id: "custom", label: { "zh-CN": "家人待办", en: "Family to-dos" } },
 ] as const;
 
 /** Local times: the morning list, the afternoon nudge, and midday for everything else. */
 export const REMIND_AT = "09:00";
 export const NUDGE_AT = "16:00";
 export const MIDDAY_AT = "12:00";
+/** Family to-dos: the evening before, and on the day one hour before their time (or at REMIND_AT). */
+export const EVE_AT = "20:00";
 
 /** "趴趴〔AAP〕" / "Tummy time [AAP]": every reminder line shows where it comes from. */
 export function tagged(text: string, sources: SourceId[], locale: Locale): string {
@@ -56,6 +61,9 @@ const text = {
     rollBody: "不要把宝宝单独留在床上或沙发上，收好小物件和纽扣电池",
     crawl: "宝宝快会爬了",
     crawlBody: "做一次居家安全检查：插座保护、楼梯栅栏、桌角防撞",
+    customEve: (what: string, time: string | null) => `明天${time ? ` ${time}` : ""}：${what}`,
+    customDay: (what: string, time: string | null) => `今天${time ? ` ${time}` : ""}：${what}`,
+    customBody: (who: string) => `${who} 添加的待办`,
   },
   en: {
     month: (name: string, n: number, corrected: boolean) => `${name} is ${n} month${n === 1 ? "" : "s"} old${corrected ? " (corrected)" : ""}`,
@@ -74,6 +82,9 @@ const text = {
     rollBody: "Never leave the baby alone on a bed or sofa; put away small objects and button batteries",
     crawl: "Crawling is coming",
     crawlBody: "Do a baby-proofing check: outlet covers, stair gates, corner guards",
+    customEve: (what: string, time: string | null) => `Tomorrow${time ? ` ${time}` : ""}: ${what}`,
+    customDay: (what: string, time: string | null) => `Today${time ? ` ${time}` : ""}: ${what}`,
+    customBody: (who: string) => `Added by ${who}`,
   },
 };
 
@@ -85,8 +96,8 @@ const has = (settings: FeedingSettings, ...sources: SourceId[]) => sources.some(
 /** The feeding type's `reminders` hook. Every rule is a pure function of the settings, the log and the date. */
 export async function feedingReminders(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]> {
   const settings = guideSettingsOf(ctx);
-  if (!settings.guideEnabled || !settings.birthDate) return [];
-  const birth = settings.birthDate;
+  // The guide's rules need it on and a birth date; the family's own to-dos are reminded regardless.
+  const birth = settings.guideEnabled ? settings.birthDate : undefined;
   const tz = ctx.space.timezone;
   const locale = ctx.space.locale;
   const tx = text[locale];
@@ -97,18 +108,47 @@ export async function feedingReminders(ctx: ReadContext, window: { from: Date; t
   const at = (date: string, time: string) => parseSpaceTime(`${date}T${time}`, tz)!;
   const push = (r: ReminderDue) => out.push(r);
 
+  // Family to-dos (one-off): the evening before and on the day, unless checked off or deleted.
+  const firstDay = localDate(window.from, tz);
+  const lastDay = addDays(localDate(window.to, tz), 1);
+  const items = await ctx.db
+    .select()
+    .from(feedingCustomItem)
+    .where(and(eq(feedingCustomItem.spaceId, ctx.space.id), isNull(feedingCustomItem.deletedAt), eq(feedingCustomItem.repeat, "none"), gte(feedingCustomItem.date, firstDay), lte(feedingCustomItem.date, lastDay)));
+  if (items.length) {
+    const done = new Set(
+      (
+        await ctx.db
+          .select({ key: feedingAgendaCheck.itemKey })
+          .from(feedingAgendaCheck)
+          .where(and(eq(feedingAgendaCheck.spaceId, ctx.space.id), isNull(feedingAgendaCheck.deletedAt), inArray(feedingAgendaCheck.itemKey, items.map((i) => customKey(i.id)))))
+      ).map((r) => r.key),
+    );
+    const names = new Map(
+      (await ctx.db.select({ userId: membership.userId, name: membership.displayName }).from(membership).where(eq(membership.spaceId, ctx.space.id))).map((m) => [m.userId, m.name]),
+    );
+    for (const item of items) {
+      if (done.has(customKey(item.id))) continue;
+      const who = names.get(item.createdBy) ?? "—";
+      const eve = at(addDays(item.date, -1), EVE_AT);
+      const day = item.time ? new Date(at(item.date, item.time).getTime() - 3600_000) : at(item.date, REMIND_AT);
+      // Keys carry the date, so a to-do moved to another day is reminded again.
+      if (inWindow(eve)) push({ key: `custom:${item.id}:${item.date}:eve`, kind: "custom", dueAt: eve, title: tx.customEve(item.text, item.time), body: tx.customBody(who), url });
+      if (inWindow(day)) push({ key: `custom:${item.id}:${item.date}:day`, kind: "custom", dueAt: day, title: tx.customDay(item.text, item.time), body: tx.customBody(who), url });
+    }
+  }
+
   const last = localDate(window.to, tz);
   for (let date = localDate(window.from, tz), i = 0; date <= last && i < 7; date = addDays(date, 1), i++) {
-    const age = babyAge(settings, at(date, MIDDAY_AT), tz);
-    if (!age || daysBetween(birth, date) < 0) continue;
+    const age = birth && daysBetween(birth, date) >= 0 ? babyAge(settings, at(date, MIDDAY_AT), tz) : null;
     const agendaAt = async () => agendaFor(ctx, date, locale);
 
     // 09:00: month anniversary (with the day's to-dos), otherwise the to-do list.
     const morning = at(date, REMIND_AT);
     if (inWindow(morning)) {
-      const daily = ((await agendaAt())?.entries ?? []).filter((e) => e.cadence === "daily");
-      const n = age.months;
-      if (n >= 1 && n <= 36 && age.days >= 0 && monthAnniversary(age.from, n) === date) {
+      const daily = (await agendaAt()).entries.filter((e) => e.cadence === "daily");
+      const n = age?.months ?? -1;
+      if (age && n >= 1 && n <= 36 && age.days >= 0 && monthAnniversary(age.from, n) === date) {
         push({ key: `month:${n}`, kind: "month", dueAt: morning, title: tx.month(name, n, age.corrected), body: tx.monthBody(join(daily.slice(0, 3), locale)), url });
       } else {
         const open = daily.filter((e) => !e.done);
@@ -119,13 +159,13 @@ export async function feedingReminders(ctx: ReadContext, window: { from: Date; t
     // 16:00: what is still open today.
     const afternoon = at(date, NUDGE_AT);
     if (inWindow(afternoon)) {
-      const open = ((await agendaAt())?.entries ?? []).filter((e) => e.cadence === "daily" && !e.done);
+      const open = (await agendaAt()).entries.filter((e) => e.cadence === "daily" && !e.done);
       if (open.length) push({ key: `nudge:${date}`, kind: "nudge", dueAt: afternoon, title: tx.nudge(name, open.length), body: join(open, locale), url });
     }
 
     // 12:00: check-ups, self-checks, weigh-ins, solids, safety.
     const midday = at(date, MIDDAY_AT);
-    if (!inWindow(midday)) continue;
+    if (!birth || !age || !inWindow(midday)) continue;
 
     // Check-ups follow chronological age, 7 days ahead; one reminder when both schedules agree.
     for (const n of [...new Set([...NHC_CHECKUPS, ...AAP_CHECKUPS])].sort((a, b) => a - b)) {

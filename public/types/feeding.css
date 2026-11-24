@@ -98,3 +98,5 @@
 .a-item input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent-strong); }
 .a-list li.done .a-text { color: var(--muted); }
 .a-group { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.a-overdue { color: var(--danger, #c0392b); font-weight: 600; }
+[data-add-todo] { align-self: flex-start; }

@@ -9,6 +9,7 @@ import { hasRole } from "../../../platform/roles";
 import type { ReadContext, ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
 import { feedingAgendaCheck, feedingEvent } from "../schema";
 import { addDays, babyAge, localDate, type BabyAge } from "./age";
+import { customCandidates, isOverdue, presentCustom } from "./custom";
 import { periodOf, templatesFor, type AgendaCadence, type AgendaTemplate } from "./agenda";
 import { visible, type SourceId } from "./sources";
 import { guideSettingsOf, presentSources } from "./tools";
@@ -23,9 +24,12 @@ export type AgendaEntry = {
   /** Ticked by someone (null when only the log marked it done, or not done). */
   checked: { by: string; via: string; at: string; note: string | null; happenedOn: string | null } | null;
   doneByData: boolean;
+  /** Present on to-dos the family added (sources is empty for them: they come from the family). */
+  custom?: ReturnType<typeof presentCustom> & { overdue: boolean };
 };
 
-export type Agenda = { date: string; age: BabyAge; entries: AgendaEntry[]; enabledSources: SourceId[] };
+/** age is null when there is no birth date (or the guide is off): only the family's own to-dos then. */
+export type Agenda = { date: string; age: BabyAge | null; entries: AgendaEntry[]; enabledSources: SourceId[] };
 
 const mondayOf = (date: string) => {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];
@@ -57,15 +61,14 @@ async function dataDone(ctx: ReadContext, date: string, templates: AgendaTemplat
   return done;
 }
 
-/** The to-dos for one local day, with who ticked what. Null when the guide is off or there is no birth date. */
-export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): Promise<Agenda | null> {
+/** The to-dos for one local day, with who ticked what: the guide's items for the baby's age plus the family's own. */
+export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): Promise<Agenda> {
   const settings = guideSettingsOf(ctx);
-  if (!settings.guideEnabled) return null;
-  const age = babyAge(settings, parseSpaceTime(`${date}T12:00`, ctx.space.timezone)!, ctx.space.timezone);
-  if (!age) return null;
+  const age = settings.guideEnabled ? babyAge(settings, parseSpaceTime(`${date}T12:00`, ctx.space.timezone)!, ctx.space.timezone) : null;
   const enabled = settings.guideSources;
-  const templates = visible(templatesFor(age.months), enabled);
-  const keys = templates.map((t) => t.key);
+  const templates = age ? visible(templatesFor(age.months), enabled) : [];
+  const custom = await customCandidates(ctx, date);
+  const keys = [...templates.map((t) => t.key), ...custom.map((c) => c.key)];
   const checks = keys.length
     ? await ctx.db
         .select({ check: feedingAgendaCheck, name: membership.displayName })
@@ -74,24 +77,33 @@ export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): P
         .where(and(eq(feedingAgendaCheck.spaceId, ctx.space.id), isNull(feedingAgendaCheck.deletedAt), inArray(feedingAgendaCheck.itemKey, keys)))
     : [];
   const byKey = new Map(checks.map((c) => [`${c.check.itemKey}|${c.check.period}`, c]));
+  const checkedOf = (key: string, period: string) => {
+    const c = byKey.get(`${key}|${period}`);
+    return c ? { by: c.name ?? "former member", via: c.check.via, at: c.check.at.toISOString(), note: c.check.note, happenedOn: c.check.happenedOn } : null;
+  };
   const fromData = await dataDone(ctx, date, templates);
   const entries = templates.map((t): AgendaEntry => {
     const period = periodOf(t.cadence, date);
-    const c = byKey.get(`${t.key}|${period}`);
+    const checked = checkedOf(t.key, period);
     const doneByData = fromData.has(t.key);
-    return {
-      key: t.key,
-      cadence: t.cadence,
-      period,
-      text: t.text[lang],
-      sources: t.sources.filter((s) => enabled.includes(s)),
-      done: !!c || doneByData,
-      checked: c
-        ? { by: c.name ?? "former member", via: c.check.via, at: c.check.at.toISOString(), note: c.check.note, happenedOn: c.check.happenedOn }
-        : null,
-      doneByData,
-    };
+    return { key: t.key, cadence: t.cadence, period, text: t.text[lang], sources: t.sources.filter((s) => enabled.includes(s)), done: !!checked || doneByData, checked, doneByData };
   });
+  for (const c of custom) {
+    const checked = checkedOf(c.key, c.period);
+    // A one-off to-do that was done drops off once its day has passed; an open one stays as overdue.
+    if (c.item.repeat === "none" && checked && date > c.item.date) continue;
+    entries.push({
+      key: c.key,
+      cadence: c.cadence,
+      period: c.period,
+      text: c.item.text,
+      sources: [],
+      done: !!checked,
+      checked,
+      doneByData: false,
+      custom: { ...presentCustom(c.item, c.addedBy), overdue: !checked && isOverdue(c.item, date) },
+    });
+  }
   return { date, age, entries, enabledSources: enabled };
 }
 
@@ -99,28 +111,22 @@ const dateInput = z.iso.date().optional().describe("Local date, YYYY-MM-DD. Defa
 const langInput = z.enum(LOCALES).default("en").describe("Language of the item texts. Agents can leave the default and translate.");
 
 async function requireAgenda(ctx: ToolContext, date: string | undefined, lang: Locale) {
-  const settings = guideSettingsOf(ctx);
-  if (!settings.guideEnabled) throw new SpaceError("conflict", "The growth guide is turned off for this space (set_guide_settings).");
-  if (!settings.birthDate) throw new SpaceError("invalid_input", "No birth date yet: set it with set_birth_info.");
-  const day = date ?? localDate(ctx.now, ctx.space.timezone);
-  const agenda = await agendaFor(ctx, day, lang);
-  if (!agenda) throw new SpaceError("invalid_input", `${day} is before the baby was born.`);
-  return agenda;
+  return agendaFor(ctx, date ?? localDate(ctx.now, ctx.space.timezone), lang);
 }
 
 const getAgenda: ReadTool<{ date: typeof dateInput; lang: typeof langInput }> = {
   kind: "read",
   name: "get_agenda",
-  title: "Today's growth to-dos",
+  title: "Today's to-dos",
   description:
-    "The growth guide's to-dos for a day (default today): daily items (skin-to-skin, tummy time…), weekly items and one-off items for the current age (check-ups, milestone self-checks, first times), each with its sources and whether someone already did it. Use it for 'what should we do today'.",
+    "The to-dos for a day (default today): the growth guide's daily, weekly and one-off items for the baby's age (skin-to-skin, tummy time, check-ups, milestone self-checks, first times), each with its sources, plus the family's own to-dos (custom: {...}, overdue ones included), and whether someone already did each. Use it for 'what should we do today'. The guide's items need a birth date and the guide turned on; the family's own to-dos always show.",
   minRole: "viewer",
   input: { date: dateInput, lang: langInput },
   async run(ctx, input) {
     const agenda = await requireAgenda(ctx, input.date, input.lang);
     return {
       date: agenda.date,
-      age: { months: agenda.age.months, days: agenda.age.days, corrected: agenda.age.corrected },
+      age: agenda.age && { months: agenda.age.months, days: agenda.age.days, corrected: agenda.age.corrected },
       items: agenda.entries,
       sources: presentSources(agenda.enabledSources, input.lang),
     };

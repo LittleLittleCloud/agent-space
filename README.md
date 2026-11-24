@@ -79,12 +79,14 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
 | `get_agenda` | viewer | a day's growth to-dos (daily, weekly, this stage) and who did them |
 | `check_agenda_item` / `uncheck_agenda_item` | member (own) / admin | tick a to-do off (or back on); first-time items take `happenedOn` |
+| `add_agenda_item` | member | the family's own to-do (text, date, optional time, repeat daily / weekly); shows from 3 days before, stays until checked off |
+| `update_agenda_item` / `delete_agenda_item` | member (own) / admin | change or delete a family to-do |
 
 ### Growth guide and reminders
 
 The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
 
-Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `weight`, `solids` and `safety` (12:00), each line tagged with its sources.
+Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `weight`, `solids` and `safety` (12:00), each line tagged with its sources, and `custom` for family to-dos (20:00 the day before, and an hour before their time or 09:00 on the day).
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 

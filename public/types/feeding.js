@@ -470,7 +470,7 @@ function renderHome(ctx) {
     renderDiaper();
     renderToday();
     renderRecent();
-    renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true }).catch(() => {});
+    renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true, you, timeZone: tz }).catch(() => {});
   }
 
   return { refresh };
@@ -636,32 +636,85 @@ function renderTrends(ctx) {
 
 // Growth to-dos (shared by home and the growth page) ------------------------------------
 
-/** Renders the agenda into `box`; hides it when the guide is off or there is no birth date. */
-async function renderAgenda(spaceId, box, { canWrite, compact }) {
+/** "12/2 10:30" in the viewer's locale for a family to-do. */
+const customWhen = (c) => [shortDate(c.date), c.time].filter(Boolean).join(" ");
+
+/** Add or edit one of the family's own to-dos. */
+function customSheet(spaceId, tz, item, onDone) {
+  const c = item?.custom;
+  const tomorrow = local(localMs(`${dateOf(spaceNow(tz))} 00:00`) + DAY).slice(0, 10);
+  const repeat = c?.repeat ?? "none";
+  openSheet({
+    title: f(c ? "agenda.editTitle" : "agenda.addTitle"),
+    submitLabel: f("save"),
+    body: `<label class="field">${fh("agenda.text")}<input name="text" maxlength="100" required value="${esc(c?.text ?? "")}" placeholder="${fh("agenda.textPlaceholder")}" /></label>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <label class="field" style="flex:1 1 140px">${fh("agenda.date")}<input type="date" name="date" required value="${esc(c?.date ?? tomorrow)}" /></label>
+        <label class="field" style="flex:1 1 110px">${fh("agenda.time")}<input type="time" name="time" value="${esc(c?.time ?? "")}" /></label>
+      </div>
+      <div class="stack-sm"><span class="field-label">${fh("agenda.repeat")}</span>
+        <div class="choices" style="--n:3" data-group="repeat">${["none", "daily", "weekly"]
+          .map((r) => `<button type="button" class="choice-btn" data-value="${r}" aria-pressed="${r === repeat}">${fh(`agenda.repeat.${r}`)}</button>`)
+          .join("")}</div></div>
+      ${c ? `<button type="button" class="btn ghost danger" data-delete>${fh("agenda.delete")}</button>` : ""}`,
+    onMount: (dialog, form) => {
+      const getRepeat = choiceGroup($('[data-group="repeat"]', form));
+      form.submitHandler = async () => {
+        const text = form.elements.text.value.trim();
+        if (!text) throw new Error(f("agenda.textRequired"));
+        const input = { text, date: form.elements.date.value, repeat: getRepeat() ?? "none" };
+        const time = form.elements.time.value;
+        if (c) {
+          await tool(spaceId, "update_agenda_item", { id: c.id, ...input, time: time || null });
+          toast(t("common.saved"), { timeout: 2500 });
+        } else {
+          await tool(spaceId, "add_agenda_item", time ? { ...input, time } : input);
+          toast(f("agenda.added", { what: text }), { timeout: 2500 });
+        }
+        onDone();
+      };
+      $("[data-delete]", form)?.addEventListener("click", async () => {
+        if (!(await confirmDialog({ title: f("agenda.deleteConfirm"), confirmLabel: f("agenda.delete"), danger: true }))) return;
+        try {
+          await tool(spaceId, "delete_agenda_item", { id: c.id });
+          toast(f("agenda.deleted"), { timeout: 2500 });
+          dialog.close();
+          onDone();
+        } catch (error) {
+          toastError(error);
+        }
+      });
+    },
+    onSubmit: (form) => form.submitHandler(),
+  });
+}
+
+/**
+ * Renders the agenda into `box`: the guide's to-dos plus the family's own. Compact (home) shows today's
+ * daily items and family to-dos due today or overdue. Hidden only when there is nothing to show or add.
+ */
+async function renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }) {
   if (!box) return;
-  let a;
-  try {
-    a = await tool(spaceId, "get_agenda", { lang: LOCALE === "zh-CN" ? "zh-CN" : "en" });
-  } catch (error) {
-    if (error.code === "invalid_input" || error.code === "conflict") {
-      box.hidden = true;
-      return;
-    }
-    throw error;
-  }
+  const a = await tool(spaceId, "get_agenda", { lang: LOCALE === "zh-CN" ? "zh-CN" : "en" });
+  const today = a.date;
   const daily = a.items.filter((i) => i.cadence === "daily");
-  const shown = compact ? daily : a.items;
-  if (!shown.length) {
+  const shown = compact ? a.items.filter((i) => i.cadence === "daily" || (i.custom && i.custom.repeat === "none" && i.custom.date <= today)) : a.items;
+  if (!shown.length && !canWrite) {
     box.hidden = true;
     return;
   }
+  const canEdit = (i) => canWrite && i.custom && (i.custom.addedById === you?.userId || RANK[you?.role] >= RANK.admin);
   const row = (i) => {
     const who = i.checked ? f("agenda.doneBy", { who: i.checked.by }) : i.doneByData ? f("agenda.doneByLog") : "";
     const disabled = !canWrite || (i.doneByData && !i.checked);
+    const tag = i.custom
+      ? `<span class="chip src-chip" title="${fh("agenda.addedBy", { who: i.custom.addedBy })}">${fh("agenda.family")}</span>`
+      : sourceChips(i.sources, a.sources);
+    const when = i.custom && i.custom.repeat === "none" ? `<span class="small ${i.custom.overdue ? "a-overdue" : "muted"}"> · ${esc(customWhen(i.custom))}${i.custom.overdue ? ` · ${fh("agenda.overdue")}` : ""}</span>` : "";
     return `<li class="${i.done ? "done" : ""}"><label class="a-item">
         <input type="checkbox" data-key="${esc(i.key)}" ${i.done ? "checked" : ""} ${disabled ? "disabled" : ""} />
-        <span class="a-text">${esc(i.text)}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>
-        <span class="g-src">${sourceChips(i.sources, a.sources)}</span></li>`;
+        <span class="a-text">${esc(i.text)}${when}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>
+        <span class="g-src">${tag}${canEdit(i) ? `<button type="button" class="icon-btn plain sm" data-edit="${esc(i.key)}" aria-label="${fh("agenda.edit")}">${icon("more", 16)}</button>` : ""}</span></li>`;
   };
   const group = (cadence) => {
     const items = shown.filter((i) => i.cadence === cadence);
@@ -669,10 +722,17 @@ async function renderAgenda(spaceId, box, { canWrite, compact }) {
     return `${compact ? "" : `<h3 class="a-group">${fh(`agenda.${cadence}`)}</h3>`}<ul class="g-list a-list">${items.map(row).join("")}</ul>`;
   };
   const done = daily.filter((i) => i.done).length;
+  const links = [
+    daily.length ? fh("agenda.progress", { done, total: daily.length }) : "",
+    compact ? `<a href="/spaces/${esc(spaceId)}/growth">${fh("agenda.seeAll")}</a>` : "",
+  ].filter(Boolean).join(" · ");
   box.hidden = false;
-  box.innerHTML = `<div class="card-head"><h2>${fh("agenda.title")}</h2>
-      <span class="small muted">${fh("agenda.progress", { done, total: daily.length })}${compact ? ` · <a href="/spaces/${esc(spaceId)}/growth">${fh("agenda.seeAll")}</a>` : ""}</span></div>
-    ${group("daily")}${group("weekly")}${group("once")}`;
+  box.innerHTML = `<div class="card-head"><h2>${fh("agenda.title")}</h2><span class="small muted">${links}</span></div>
+    ${shown.length ? `${group("daily")}${group("weekly")}${group("once")}` : `<p class="small muted">${fh("agenda.empty")}</p>`}
+    ${canWrite ? `<button type="button" class="btn sm ghost" data-add-todo>${fh("agenda.add")}</button>` : ""}`;
+  const again = () => renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }).catch(() => {});
+  $("[data-add-todo]", box)?.addEventListener("click", () => customSheet(spaceId, timeZone, null, again));
+  $$("[data-edit]", box).forEach((b) => b.addEventListener("click", () => customSheet(spaceId, timeZone, a.items.find((i) => i.key === b.dataset.edit), again)));
   $$("input[data-key]", box).forEach((cb) =>
     cb.addEventListener("change", async () => {
       const item = a.items.find((i) => i.key === cb.dataset.key);
@@ -687,7 +747,7 @@ async function renderAgenda(spaceId, box, { canWrite, compact }) {
       } catch (error) {
         toastError(error);
       }
-      renderAgenda(spaceId, box, { canWrite, compact }).catch(() => {});
+      again();
     }),
   );
 }
@@ -765,7 +825,7 @@ function renderGrowth(ctx) {
   }
 
   async function refresh() {
-    renderAgenda(spaceId, $("#g-agenda"), { canWrite, compact: false }).catch(() => {});
+    renderAgenda(spaceId, $("#g-agenda"), { canWrite, compact: false, you, timeZone: ctx.space.timezone }).catch(() => {});
     let g;
     try {
       g = await tool(spaceId, "get_milestones", { lang: guideLang() });

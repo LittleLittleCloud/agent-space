@@ -213,6 +213,6 @@ describe("more feeding reminder rules", () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
     const detail = await apiCall<any>(mom, "GET", `/spaces/${spaceId}`);
-    expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(["month", "daily", "nudge", "checkup", "selfcheck", "weight", "solids", "safety"]);
+    expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(["month", "daily", "nudge", "checkup", "selfcheck", "weight", "solids", "safety", "custom"]);
   });
 });
