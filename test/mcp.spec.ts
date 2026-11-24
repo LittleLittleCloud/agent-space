@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addMember, apiCall, callTool, connectAgent, createFeedingSpace, listTools, request, rpc, signUp } from "./helpers";
+import { addMember, apiCall, appEnv, authorizeAgent, callTool, connectAgent, createFeedingSpace, listTools, refreshAgent, registerClient, request, rpc, signUp } from "./helpers";
 
 describe("MCP endpoints", () => {
   it("challenges unauthenticated requests with OAuth metadata", async () => {
@@ -158,5 +158,68 @@ describe("MCP endpoints", () => {
     expect(connections.body.connections).toHaveLength(1);
     expect((await apiCall(mom, "DELETE", `/connections/${connections.body.connections[0]!.id}`)).status).toBe(200);
     expect((await rpc(momToken, "/mcp", "tools/list")).status).toBe(401);
+  });
+});
+
+describe("agent tokens", () => {
+  it("refreshes, rotating the refresh token", async () => {
+    const mom = await signUp("Mom");
+    await createFeedingSpace(mom);
+    const first = await authorizeAgent(mom, "root", await registerClient("Claude"));
+    const refreshed = await refreshAgent(first.clientId, first.refresh_token);
+    expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+    const next = await refreshed.json<{ access_token: string; refresh_token: string }>();
+    expect(next.refresh_token).not.toBe(first.refresh_token);
+    expect((await listTools(next.access_token, "/mcp")).map((t) => t.name)).toContain("feeding_log_feed");
+
+    const again = await refreshAgent(first.clientId, next.refresh_token);
+    expect(again.status, await again.clone().text()).toBe(200);
+  });
+
+  it("keeps earlier connections of the same client working when it connects again", async () => {
+    // Claude identifies itself with one client metadata URL for every user, so a person's
+    // second Claude connection (another space, or another device) is the same OAuth client.
+    const mom = await signUp("Mom");
+    const first = await createFeedingSpace(mom, "老大");
+    const second = await createFeedingSpace(mom, "老二");
+    const clientId = await registerClient("Claude");
+    const a = await authorizeAgent(mom, first, clientId);
+    const b = await authorizeAgent(mom, second, clientId);
+
+    expect((await rpc(a.access_token, `/mcp/spaces/${first}`, "tools/list")).status).toBe(200);
+    expect((await rpc(b.access_token, `/mcp/spaces/${second}`, "tools/list")).status).toBe(200);
+    const refreshed = await refreshAgent(clientId, a.refresh_token);
+    expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+    const { access_token } = await refreshed.json<{ access_token: string }>();
+    expect((await rpc(access_token, `/mcp/spaces/${first}`, "tools/list")).status).toBe(200);
+
+    const connections = await apiCall<{ connections: { spaceId: string }[] }>(mom, "GET", "/connections");
+    expect(connections.body.connections.map((c) => c.spaceId).sort()).toEqual([first, second].sort());
+  });
+
+  it("keeps a connection alive as long as the agent keeps refreshing", async () => {
+    const mom = await signUp("Mom");
+    const tokens = await authorizeAgent(mom, "root", await registerClient("Claude"));
+    const [userId, grantId] = tokens.refresh_token.split(":");
+    const key = `grant:${userId}:${grantId}`;
+    // Pretend the connection was made long ago and is about to reach its lifetime.
+    const grant = await appEnv.OAUTH_KV.get<{ expiresAt: number }>(key, "json");
+    const now = Math.floor(Date.now() / 1000);
+    await appEnv.OAUTH_KV.put(key, JSON.stringify({ ...grant, expiresAt: now + 3600 }));
+
+    const refreshed = await refreshAgent(tokens.clientId, tokens.refresh_token);
+    expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+    const after = await appEnv.OAUTH_KV.get<{ expiresAt: number }>(key, "json");
+    expect(after!.expiresAt).toBeGreaterThanOrEqual(now + 29 * 24 * 3600);
+  });
+
+  it("refuses refresh once the connection is revoked", async () => {
+    const mom = await signUp("Mom");
+    const tokens = await authorizeAgent(mom, "root", await registerClient("Claude"));
+    const connections = await apiCall<{ connections: { id: string }[] }>(mom, "GET", "/connections");
+    expect((await apiCall(mom, "DELETE", `/connections/${connections.body.connections[0]!.id}`)).status).toBe(200);
+    const refreshed = await refreshAgent(tokens.clientId, tokens.refresh_token);
+    expect(refreshed.status).toBe(400);
+    expect((await refreshed.json<{ error: string }>()).error).toBe("invalid_grant");
   });
 });

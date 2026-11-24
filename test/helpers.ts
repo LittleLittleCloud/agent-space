@@ -65,16 +65,29 @@ function base64Url(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-/** Full OAuth 2.1 + PKCE flow through the consent page. `access` = "root" or a space id. */
-export async function connectAgent(user: TestUser, access: string, clientName = "Test Agent") {
-  const redirectUri = "http://127.0.0.1:4567/callback";
+export type AgentTokens = { clientId: string; access_token: string; refresh_token: string };
+
+const AGENT_REDIRECT_URI = "http://127.0.0.1:4567/callback";
+
+export async function registerClient(clientName = "Test Agent") {
   const registered = await request("/oauth/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: clientName, redirect_uris: [redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+    body: JSON.stringify({ client_name: clientName, redirect_uris: [AGENT_REDIRECT_URI], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
   });
   expect(registered.status).toBe(201);
-  const client = await registered.json<{ client_id: string }>();
+  return (await registered.json<{ client_id: string }>()).client_id;
+}
+
+/** Full OAuth 2.1 + PKCE flow through the consent page. `access` = "root" or a space id. */
+export async function connectAgent(user: TestUser, access: string, clientName = "Test Agent") {
+  return (await authorizeAgent(user, access, await registerClient(clientName))).access_token;
+}
+
+/** Consent + code exchange for an already registered client; returns both tokens. */
+export async function authorizeAgent(user: TestUser, access: string, clientId: string): Promise<AgentTokens> {
+  const redirectUri = AGENT_REDIRECT_URI;
+  const client = { client_id: clientId };
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   const query = new URLSearchParams({
@@ -106,7 +119,18 @@ export async function connectAgent(user: TestUser, access: string, clientName = 
     body: new URLSearchParams({ grant_type: "authorization_code", client_id: client.client_id, code, redirect_uri: redirectUri, code_verifier: verifier, resource: `${BASE}/mcp` }),
   });
   expect(exchanged.status, await exchanged.clone().text()).toBe(200);
-  return (await exchanged.json<{ access_token: string; refresh_token: string }>()).access_token;
+  const tokens = await exchanged.json<{ access_token: string; refresh_token: string }>();
+  expect(tokens.refresh_token).toBeTruthy();
+  return { clientId, ...tokens };
+}
+
+/** What an agent does when its access token expires. */
+export async function refreshAgent(clientId: string, refreshToken: string) {
+  return request("/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, refresh_token: refreshToken, resource: `${BASE}/mcp` }),
+  });
 }
 
 export async function rpc(token: string, path: string, method: string, params: Record<string, unknown> = {}) {

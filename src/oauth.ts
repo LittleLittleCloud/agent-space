@@ -6,6 +6,9 @@ import type { McpAuthProps } from "./platform/connections";
 
 export const MCP_SCOPE = "spaces";
 
+/** A connection stays signed in while its agent keeps refreshing; 30 days unused and it must sign in again. */
+const REFRESH_TOKEN_IDLE_TTL = 30 * 24 * 60 * 60;
+
 const SPACE_PATH = /^\/mcp\/spaces\/([^/]+)$/;
 
 /** Handles /mcp (root) and /mcp/spaces/:id after the provider verified the bearer token. */
@@ -43,6 +46,8 @@ function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProv
     tokenEndpoint: "/oauth/token",
     clientRegistrationEndpoint: "/oauth/register",
     scopesSupported: [MCP_SCOPE, "offline_access"],
+    refreshTokenTTL: REFRESH_TOKEN_IDLE_TTL,
+    refreshTokenIdleTTL: REFRESH_TOKEN_IDLE_TTL,
     requiredScopes: [MCP_SCOPE],
     resourceMetadata: {
       resource: `${base}/mcp`,

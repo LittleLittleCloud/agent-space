@@ -92,6 +92,10 @@ authorize.post("/authorize", async (c) => {
       metadata: { connectionId, spaceId },
       scope: approved.request.scope,
       props,
+      // Each approval is its own connection, revoked from Settings. The default would revoke the
+      // user's earlier grants for this client, and Claude uses one client id for everyone: a
+      // second Claude connection (another space, another device) would cut off the first.
+      revokeExistingGrants: false,
     });
     approved.headers.set("location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
