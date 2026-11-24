@@ -160,6 +160,16 @@ const en = {
   "growth.sources": "Sources",
   "growth.sourcesHint": "An item shows when at least one of its sources is on.",
   "growth.needOne": "Keep at least one source.",
+  "agenda.title": "Today's to-dos",
+  "agenda.daily": "Every day",
+  "agenda.weekly": "This week",
+  "agenda.once": "This stage",
+  "agenda.progress": "{done}/{total} today",
+  "agenda.seeAll": "See all",
+  "agenda.doneBy": "done by {who}",
+  "agenda.doneByLog": "done (from the log)",
+  "agenda.checked": "Checked off: {what}",
+  "agenda.unchecked": "Unchecked: {what}",
 };
 
 const zh: Record<keyof typeof en, string> = {
@@ -313,6 +323,16 @@ const zh: Record<keyof typeof en, string> = {
   "growth.sources": "来源",
   "growth.sourcesHint": "一条内容只要有一个来源开启就会显示。",
   "growth.needOne": "至少保留一个来源。",
+  "agenda.title": "今日待办",
+  "agenda.daily": "每天",
+  "agenda.weekly": "本周",
+  "agenda.once": "这个阶段",
+  "agenda.progress": "今天 {done}/{total}",
+  "agenda.seeAll": "查看全部",
+  "agenda.doneBy": "{who} 完成",
+  "agenda.doneByLog": "已从记录中完成",
+  "agenda.checked": "已完成：{what}",
+  "agenda.unchecked": "已取消：{what}",
 };
 
 export const feedingUiMessages: Localized<Record<string, string>> = { en, "zh-CN": zh };

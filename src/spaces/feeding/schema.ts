@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const FEEDING_KINDS = ["feed", "diaper", "sleep", "weight", "jaundice"] as const;
 export const FEED_METHODS = ["breast_left", "breast_right", "bottle_breastmilk", "bottle_formula", "solid"] as const;
@@ -40,4 +40,26 @@ export const feedingEvent = sqliteTable(
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("feeding_event_space_time_idx").on(t.spaceId, t.occurredAt)],
+);
+
+/**
+ * Growth-guide to-dos that someone ticked off. One row per item and period
+ * ("2026-11-24" for daily items, "2026-W48" for weekly, "once" for one-off
+ * items); unticking soft-deletes the row.
+ */
+export const feedingAgendaCheck = sqliteTable(
+  "feeding_agenda_check",
+  {
+    spaceId: text("space_id").notNull(),
+    itemKey: text("item_key").notNull(),
+    period: text("period").notNull(),
+    checkedBy: text("checked_by").notNull(),
+    via: text("via").notNull(),
+    note: text("note"),
+    /** For "first time" items: the day it happened. */
+    happenedOn: text("happened_on"),
+    at: integer("at", { mode: "timestamp_ms" }).notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.itemKey, t.period] })],
 );
