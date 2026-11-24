@@ -14,6 +14,28 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.4.0",
+    date: "2026-11-24",
+    notes: {
+      en: [
+        "Growth guide: a new Growth page shows what to expect and what to try at your baby's age, from 0 to 24 months: milestones, activities, good-to-know notes and when to ask the doctor. Every item shows its source (China's National Health Commission, CDC, AAP, WHO, or common practice); admins choose which sources to show. The content has been professionally reviewed.",
+        "Babies born 3 or more weeks early follow corrected age once a due date is set in the birth details.",
+        "Growth to-dos: daily, weekly and per-stage to-dos (skin-to-skin, tummy time, tracking cards, check-ups, milestone self-checks, first times) on the home page and the Growth page. Anyone in the family can tick them off, by tapping or by telling their agent; weigh-ins and solids tick themselves from the log.",
+        "Reminders: pushes on each monthly birthday, every morning with the day's to-dos, in the afternoon for what is still open, a week before check-ups, and for milestone self-checks, warning signs (China NHC's list, a week after 3, 6, 8, 12, 18 and 24 months), weigh-ins, starting solids and safety. Each line shows its sources. Turn any kind off in Family & settings; quiet hours apply.",
+        "Family to-dos: add your own, like a pediatrician visit next Wednesday at 10:30, with + Add a to-do or by telling your agent. They appear three days ahead, stay until someone ticks them off, can repeat daily or weekly, and are reminded the evening before and on the day.",
+        "New agent tools: get_milestones, set_guide_settings, get_agenda, check_agenda_item, uncheck_agenda_item, add_agenda_item, update_agenda_item and delete_agenda_item; set_birth_info now takes a due date.",
+      ],
+      "zh-CN": [
+        "成长指南：新增「成长」页面，按宝宝月龄（0–24 个月）显示里程碑、建议培养、注意事项和需要咨询医生的情况。每条内容都标注来源（国家卫健委、CDC、AAP、WHO 或常见做法），管理员可以选择显示哪些来源。内容已经过专业审阅。",
+        "提前 3 周以上出生的宝宝，在出生信息里填写预产期后，按矫正月龄显示。",
+        "成长待办：首页和「成长」页面显示每天、每周和这个阶段的待办（肌肤接触、趴趴、追视卡、体检、里程碑自查、记录第一次）。家人点一下或告诉自己的 agent 就能勾选；称体重和辅食会根据记录自动完成。",
+        "提醒：每月满月日、每天早上的今日待办、下午的未完成提醒、体检前一周，以及里程碑自查、预警征象（卫健委，3、6、8、12、18、24 个月满后一周）、称重、添加辅食和安全提醒都会推送，每条都标注来源。可以在「家人与设置」里逐项关闭，免打扰时段同样生效。",
+        "家人待办：可以自己添加待办，比如「下周三上午 10:30 带宝宝看儿医」，点「+ 添加待办」或告诉 agent 都行。提前三天出现，直到有人勾选才消失，可以每天或每周重复，前一天晚上和当天都会提醒。",
+        "新增 agent 工具：get_milestones、set_guide_settings、get_agenda、check_agenda_item、uncheck_agenda_item、add_agenda_item、update_agenda_item、delete_agenda_item；set_birth_info 支持填写预产期。",
+      ],
+    },
+  },
+  {
     version: "v0.3.1",
     date: "2026-11-23",
     notes: {
