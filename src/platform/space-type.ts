@@ -34,6 +34,26 @@ export type ToolContext = {
   now: Date;
 };
 
+/** What read-only hooks get: a tool context without a caller (e.g. the reminder sweep). */
+export type ReadContext = Omit<ToolContext, "actor">;
+
+/**
+ * A reminder a type wants pushed to the space's members. The platform stores
+ * it once per (space, key), so returning the same key again never re-sends.
+ */
+export type ReminderDue = {
+  /** Unique within the space, e.g. "month:2" or "daily:2026-11-24". */
+  key: string;
+  /** One of the type's reminderKinds; members can turn kinds off. */
+  kind: string;
+  dueAt: Date;
+  /** Shared text: written in the space's locale. */
+  title: string;
+  body: string;
+  /** Page to open, e.g. /spaces/:id/growth. */
+  url: string;
+};
+
 export type ActivityRecord = {
   entityType: string;
   entityId: string;
@@ -112,6 +132,14 @@ export type SpaceType = {
   tools: SpaceTool[];
   /** Statements that delete all of this type's rows for a space. */
   deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
+  /**
+   * Reminders due in (from, to]. Optional: types without reminders leave it
+   * out. Read-only; may return the same key again (the platform dedups), and
+   * is called by the platform's cron sweep, not by a member.
+   */
+  reminders?(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]>;
+  /** The reminder kinds this type sends, so members can turn each off. */
+  reminderKinds?: readonly { id: string; label: Localized<string> }[];
 };
 
 export function defineSpaceType(type: SpaceType): SpaceType {

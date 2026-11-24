@@ -14,6 +14,7 @@ import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
 import { agendaTools } from "./guide/agenda-tools";
+import { FEEDING_REMINDER_KINDS, feedingReminders } from "./guide/reminders";
 import { guideTools } from "./guide/tools";
 import { feedingUiMessages } from "./ui-messages";
 import { BILIRUBIN_METHODS, DIAPER_AMOUNTS, DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
@@ -1239,6 +1240,8 @@ export const feedingSpace = defineSpaceType({
   ].join("\n"),
   settingsSchema: feedingSettings,
   tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools],
+  reminders: feedingReminders,
+  reminderKinds: FEEDING_REMINDER_KINDS,
   deleteSpaceData: (env, spaceId) => [
     env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId),
     env.DB.prepare("DELETE FROM feeding_agenda_check WHERE space_id = ?").bind(spaceId),

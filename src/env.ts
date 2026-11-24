@@ -1,6 +1,7 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
-export type NotifyMessage = { spaceId: string; seq: number };
+/** Queue messages: an activity to fan out, or a reminder to deliver. */
+export type NotifyMessage = { kind?: "activity"; spaceId: string; seq: number } | { kind: "reminder"; spaceId: string; key: string };
 
 export type Env = {
   DB: D1Database;
