@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.2.3",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "Fixed spaces with a time zone saved as an abbreviation like PST breaking on iPhone Safari. Such zones are now stored by their full name (e.g. America/Los_Angeles), and existing spaces are fixed automatically.",
+        "When creating a space, pick the time zone from a list instead of typing it; your device's zone is preselected.",
+      ],
+      "zh-CN": [
+        "修复了时区保存为 PST 等缩写的空间在 iPhone Safari 上出错的问题。这类时区现在会以完整名称保存（例如 America/Los_Angeles），已有的空间会自动修正。",
+        "新建空间时改为从列表中选择时区，不用再手动输入；默认选中设备所在的时区。",
+      ],
+    },
+  },
+  {
     version: "v0.2.2",
     date: "2026-11-23",
     notes: {
