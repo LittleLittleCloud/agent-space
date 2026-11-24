@@ -2,7 +2,7 @@ import type { Localized } from "../../../i18n";
 import type { SourceId } from "./sources";
 
 /**
- * To-dos by age, from the "每天 / 每周 / 每月待办" table of the draft guide.
+ * To-dos by age, from the "每天 / 每周 / 每月待办" table of the reviewed guide.
  * Daily items reset every local day, weekly ones every ISO week; "once" items
  * belong to an age stage (a check-up, a self-check, a first time) and stay
  * done once ticked.
