@@ -14,6 +14,26 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.3.0",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "The redesigned app, released as its own version. Phones get a top bar with a space switcher and bottom tabs; large screens get a sidebar. Dark mode follows your device.",
+        "Each space now has four pages: Home, Trends, Activity, and Family & settings.",
+        "Feeding home: time since the last feed with the usual gap, when the baby is likely hungry and which side to nurse next; a sleep card; quick-log tiles (bottle, diaper, weight and jaundice open a sheet where you can also pick the time); undo after every entry; today's timeline; recent entries grouped by day.",
+        "Trends: weight against birth weight, bilirubin, feeds per day and a daily summary table.",
+        "Family & settings brings members, invitations, connected agents, notifications and space settings together. Durations now show in your language.",
+      ],
+      "zh-CN": [
+        "全新界面作为独立版本发布。手机上有顶部的空间切换和底部标签栏，大屏有侧边栏；深色模式跟随设备。",
+        "每个空间分为四个页面：首页、趋势、动态、家人与设置。",
+        "喂养首页：显示距上次喂奶多久、平均间隔、预计何时会饿和下次亲喂哪一侧；睡眠卡片；快速记录（瓶喂、尿布、体重、黄疸会弹出面板，可选时间）；每次记录后都能撤销；今天的时间轴；按天分组的最近记录。",
+        "趋势：相对出生体重的体重曲线、黄疸曲线、每日喂奶次数和每日汇总表。",
+        "“家人与设置”汇集成员、邀请、已连接的 agent、通知和空间设置。时长按你的语言显示。",
+      ],
+    },
+  },
+  {
     version: "v0.2.2",
     date: "2026-11-23",
     notes: {
