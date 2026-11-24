@@ -63,3 +63,28 @@ export const feedingAgendaCheck = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.itemKey, t.period] })],
 );
+
+export const CUSTOM_REPEATS = ["none", "daily", "weekly"] as const;
+
+/** To-dos a family member added themselves ("pediatrician visit next Wednesday"). Deleting soft-deletes. */
+export const feedingCustomItem = sqliteTable(
+  "feeding_custom_item",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    text: text("text").notNull(),
+    /** Local date in the space time zone, YYYY-MM-DD; first day for repeating items. */
+    date: text("date").notNull(),
+    /** Optional local time, HH:MM. */
+    time: text("time"),
+    repeat: text("repeat", { enum: CUSTOM_REPEATS }).notNull().default("none"),
+    /** Last day for repeating items (inclusive). */
+    until: text("until"),
+    createdBy: text("created_by").notNull(),
+    createdVia: text("created_via").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("feeding_custom_item_space_date_idx").on(t.spaceId, t.date)],
+);

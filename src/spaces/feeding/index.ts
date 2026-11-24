@@ -14,6 +14,7 @@ import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { defineSpaceType, type NoWrite, type ReadTool, type ToolContext, type WritePlan, type WriteTool } from "../../platform/space-type";
 import { agendaTools } from "./guide/agenda-tools";
+import { customTools } from "./guide/custom";
 import { FEEDING_REMINDER_KINDS, feedingReminders } from "./guide/reminders";
 import { guideTools } from "./guide/tools";
 import { feedingUiMessages } from "./ui-messages";
@@ -1236,14 +1237,16 @@ export const feedingSpace = defineSpaceType({
     "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
     "Growth guide: 'what should we work on this month', 'is it normal that…' → get_milestones (milestones, activities, warning signs, each with sources). Never judge whether development is normal; relay the sources and suggest asking the doctor. Due date for preemies → set_birth_info dueDate. Which sources to show → set_guide_settings (admins).",
     "Growth to-dos: 'what should we do today' → get_agenda; 'we did tummy time', 'she smiled for the first time' → check_agenda_item (key from get_agenda; happenedOn for first_* items). Repeat back what you checked off.",
+    "Family to-dos: 'pediatrician visit next Wednesday at 10:30' → add_agenda_item (resolve the date with localNow; read back date and time); 'move it to Thursday' → update_agenda_item; 'we went' → check_agenda_item key custom:<id>.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools],
+  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools, ...customTools],
   reminders: feedingReminders,
   reminderKinds: FEEDING_REMINDER_KINDS,
   deleteSpaceData: (env, spaceId) => [
     env.DB.prepare("DELETE FROM feeding_event WHERE space_id = ?").bind(spaceId),
     env.DB.prepare("DELETE FROM feeding_agenda_check WHERE space_id = ?").bind(spaceId),
+    env.DB.prepare("DELETE FROM feeding_custom_item WHERE space_id = ?").bind(spaceId),
   ],
 });
