@@ -121,8 +121,8 @@ export async function dispatchReminder(env: Env, message: { spaceId: string; key
       title: row.reminder.title,
       body: row.reminder.body,
       url: row.reminder.url,
-      // Its own tag, so a reminder never replaces a family member's latest log.
-      tag: `space-${message.spaceId}-reminder`,
+      // One tag per kind: a reminder never replaces a family member's log or a reminder of another kind.
+      tag: `space-${message.spaceId}-reminder-${row.reminder.kind}`,
     };
     const results = await Promise.all(subscriptions.map(async (s) => ({ id: s.id, result: await send(s, payload, keys).catch(() => "failed" as const) })));
     const gone = results.filter((r) => r.result === "gone").map((r) => r.id);
