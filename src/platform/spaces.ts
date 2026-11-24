@@ -28,20 +28,35 @@ export function requireSpaceType(typeId: string): SpaceType {
 }
 
 export function isValidTimeZone(timezone: string): boolean {
+  return canonicalTimeZone(timezone) !== null;
+}
+
+/**
+ * The runtime's canonical IANA name for `timezone` ("PST" → "America/Los_Angeles"), or null if unknown.
+ * Browsers differ on what they accept (Safari rejects abbreviations like "PST"), so only canonical names
+ * are stored and handed to clients.
+ */
+export function canonicalTimeZone(timezone: string): string | null {
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
-    return true;
+    return new Intl.DateTimeFormat("en-US", { timeZone: timezone }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return null;
   }
 }
+
+const timeZoneInput = z.string().transform((value, ctx) => {
+  const canonical = canonicalTimeZone(value);
+  if (canonical) return canonical;
+  ctx.addIssue({ code: "custom", message: "Unknown time zone" });
+  return z.NEVER;
+});
 
 function toRecord(row: typeof space.$inferSelect): SpaceRecord {
   return {
     id: row.id,
     type: row.type,
     name: row.name,
-    timezone: row.timezone,
+    timezone: canonicalTimeZone(row.timezone) ?? row.timezone,
     locale: row.locale,
     settings: JSON.parse(row.settings) as Record<string, unknown>,
     seq: row.seq,
@@ -69,7 +84,7 @@ export async function listSpacesForUser(env: Env, userId: string): Promise<Space
     db.select().from(userSpaceDefault).where(eq(userSpaceDefault.userId, userId)),
   ]);
   const defaultIds = new Set(defaults.map((d) => d.spaceId));
-  return rows.map((row) => ({ ...row, isDefault: defaultIds.has(row.id) }));
+  return rows.map((row) => ({ ...row, timezone: canonicalTimeZone(row.timezone) ?? row.timezone, isDefault: defaultIds.has(row.id) }));
 }
 
 /** The space plus the caller's membership; throws not_found for non-members so space ids don't leak. */
@@ -96,7 +111,7 @@ export async function loadMemberSpace(
 export const createSpaceInput = z.object({
   type: z.string(),
   name: z.string().trim().min(1).max(80),
-  timezone: z.string().refine(isValidTimeZone, "Unknown time zone"),
+  timezone: timeZoneInput,
   displayName: z.string().trim().min(1).max(40),
   locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).default({}),
@@ -126,7 +141,7 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
 
 export const updateSpaceInput = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  timezone: z.string().refine(isValidTimeZone, "Unknown time zone").optional(),
+  timezone: timeZoneInput.optional(),
   locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
 });

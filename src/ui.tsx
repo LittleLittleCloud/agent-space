@@ -10,6 +10,8 @@ import { spaceTypes } from "./spaces/registry";
 import { appVersion } from "./version";
 
 const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
+/** Every zone the server accepts, by its canonical name. */
+const TIME_ZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
 
 /** Browser strings for this locale: platform ones plus each space type's, under `types.<id>.`. */
 function clientStrings(locale: Locale): Record<string, string> {
@@ -404,7 +406,11 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
             <label class="field" data-type-field="feeding">{m.volumeUnit}
               <select name="volumeUnit"><option value="ml">ml</option><option value="oz">oz</option></select>
             </label>
-            <label class="field">{m.timezone}<input name="timezone" required data-default-timezone /></label>
+            <label class="field">{m.timezone}
+              <select name="timezone" required data-default-timezone>
+                {TIME_ZONES.map((tz) => <option value={tz} selected={tz === "UTC"}>{tz.replaceAll("_", " ")}</option>)}
+              </select>
+            </label>
             <label class="field">{m.language}
               <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
             </label>
