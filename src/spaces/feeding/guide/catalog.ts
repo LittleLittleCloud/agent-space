@@ -2,12 +2,13 @@ import type { Localized } from "../../../i18n";
 import type { SourceId } from "./sources";
 
 /**
- * Growth guide content by age band, from the draft "宝宝 0–24 个月成长关键点"
- * (pending pediatrician review). Milestones for 2, 4, 6, 9, 12, 15, 18 and 24
+ * Growth guide content by age band, from the reviewed "宝宝 0–24 个月成长关键点".
+ * Milestones for 2, 4, 6, 9, 12, 15, 18 and 24
  * months follow the CDC checklists; warning signs are the NHC 预警征象 for 3, 6,
  * 8, 12, 18 and 24 months. Items without a guideline behind them are "common".
  */
-export const GUIDE_DRAFT = true;
+/** The content has been professionally reviewed (reported by get_milestones). */
+export const GUIDE_REVIEWED = true;
 
 export type GuideItem = { id: string; text: Localized<string>; sources: SourceId[] };
 

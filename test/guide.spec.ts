@@ -70,7 +70,7 @@ describe("get_milestones and set_guide_settings", () => {
     expect((await tool(mom, spaceId, "set_birth_info", { birthDate: addDays(today(), -70) })).status).toBe(200);
     const guide = await tool(grandpa, spaceId, "get_milestones", { lang: "zh-CN" });
     expect(guide.status, JSON.stringify(guide.body)).toBe(200);
-    expect(guide.body.result).toMatchObject({ enabled: true, draft: true, age: { months: 2, corrected: false }, band: { id: "m1", title: "1–2 个月" }, next: 3 });
+    expect(guide.body.result).toMatchObject({ enabled: true, reviewed: true, age: { months: 2, corrected: false }, band: { id: "m1", title: "1–2 个月" }, next: 3 });
     expect(guide.body.result.activities.map((a: { id: string }) => a.id)).toEqual(expect.arrayContaining(["skin_to_skin", "tummy_time", "tracking_cards"]));
     expect(guide.body.result.sources.cdc.label).toBe("CDC");
 

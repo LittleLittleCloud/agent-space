@@ -5,11 +5,11 @@ import { SpaceError } from "../../../platform/errors";
 import type { ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
 import { feedingSettings, type FeedingSettings } from "../settings";
 import { babyAge } from "./age";
-import { AGE_BANDS, GUIDE_DRAFT, bandFor, type GuideItem } from "./catalog";
+import { AGE_BANDS, GUIDE_REVIEWED, bandFor, type GuideItem } from "./catalog";
 import { SOURCE_IDS, SOURCES, visible, type SourceId } from "./sources";
 
 export const GUIDE_DISCLAIMER =
-  "General guidance only, not a diagnosis. Every child develops at their own pace. The content is a draft pending pediatrician review. Never judge whether development is normal; relay the items with their sources and suggest asking the doctor.";
+  "General guidance only, not a diagnosis. Every child develops at their own pace. Never judge whether development is normal; relay the items with their sources and suggest asking the doctor.";
 
 export function guideSettingsOf(ctx: ToolContext): FeedingSettings {
   return feedingSettings.parse(ctx.space.settings);
@@ -54,7 +54,7 @@ const getMilestones: ReadTool<{
     const list = (items: GuideItem[]) => visible(items, enabled).map((i) => presentItem(i, input.lang, enabled));
     return {
       enabled: true,
-      draft: GUIDE_DRAFT,
+      reviewed: GUIDE_REVIEWED,
       age: age && { months: age.months, days: age.days, corrected: age.corrected, countedFrom: age.from },
       band: { id: band.id, title: band.title[input.lang], fromMonth: band.from, toMonth: band.to },
       next: AGE_BANDS.find((b) => b.from > band.from)?.from ?? null,
