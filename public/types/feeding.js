@@ -147,6 +147,7 @@ function renderHome(ctx) {
           </section>`
         : ""
     }
+    <section class="card stack-sm" id="f-agenda" hidden></section>
     <div class="cols">
       <section class="card main" id="f-today"></section>
       <section class="card flush side" id="f-recent"></section>
@@ -469,6 +470,7 @@ function renderHome(ctx) {
     renderDiaper();
     renderToday();
     renderRecent();
+    renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true }).catch(() => {});
   }
 
   return { refresh };
@@ -632,6 +634,64 @@ function renderTrends(ctx) {
   return { refresh };
 }
 
+// Growth to-dos (shared by home and the growth page) ------------------------------------
+
+/** Renders the agenda into `box`; hides it when the guide is off or there is no birth date. */
+async function renderAgenda(spaceId, box, { canWrite, compact }) {
+  if (!box) return;
+  let a;
+  try {
+    a = await tool(spaceId, "get_agenda", { lang: LOCALE === "zh-CN" ? "zh-CN" : "en" });
+  } catch (error) {
+    if (error.code === "invalid_input" || error.code === "conflict") {
+      box.hidden = true;
+      return;
+    }
+    throw error;
+  }
+  const daily = a.items.filter((i) => i.cadence === "daily");
+  const shown = compact ? daily : a.items;
+  if (!shown.length) {
+    box.hidden = true;
+    return;
+  }
+  const row = (i) => {
+    const who = i.checked ? f("agenda.doneBy", { who: i.checked.by }) : i.doneByData ? f("agenda.doneByLog") : "";
+    const disabled = !canWrite || (i.doneByData && !i.checked);
+    return `<li class="${i.done ? "done" : ""}"><label class="a-item">
+        <input type="checkbox" data-key="${esc(i.key)}" ${i.done ? "checked" : ""} ${disabled ? "disabled" : ""} />
+        <span class="a-text">${esc(i.text)}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>
+        <span class="g-src">${sourceChips(i.sources, a.sources)}</span></li>`;
+  };
+  const group = (cadence) => {
+    const items = shown.filter((i) => i.cadence === cadence);
+    if (!items.length) return "";
+    return `${compact ? "" : `<h3 class="a-group">${fh(`agenda.${cadence}`)}</h3>`}<ul class="g-list a-list">${items.map(row).join("")}</ul>`;
+  };
+  const done = daily.filter((i) => i.done).length;
+  box.hidden = false;
+  box.innerHTML = `<div class="card-head"><h2>${fh("agenda.title")}</h2>
+      <span class="small muted">${fh("agenda.progress", { done, total: daily.length })}${compact ? ` · <a href="/spaces/${esc(spaceId)}/growth">${fh("agenda.seeAll")}</a>` : ""}</span></div>
+    ${group("daily")}${group("weekly")}${group("once")}`;
+  $$("input[data-key]", box).forEach((cb) =>
+    cb.addEventListener("change", async () => {
+      const item = a.items.find((i) => i.key === cb.dataset.key);
+      try {
+        if (cb.checked) {
+          await tool(spaceId, "check_agenda_item", { key: item.key });
+          toast(f("agenda.checked", { what: item.text }), { timeout: 2500 });
+        } else {
+          await tool(spaceId, "uncheck_agenda_item", { key: item.key });
+          toast(f("agenda.unchecked", { what: item.text }), { timeout: 2500 });
+        }
+      } catch (error) {
+        toastError(error);
+      }
+      renderAgenda(spaceId, box, { canWrite, compact }).catch(() => {});
+    }),
+  );
+}
+
 // Growth guide -------------------------------------------------------------------------
 
 const guideLang = () => (LOCALE === "zh-CN" ? "zh-CN" : "en");
@@ -656,8 +716,10 @@ function guideList(items, sources) {
 function renderGrowth(ctx) {
   const { spaceId, you, root } = ctx;
   const isAdmin = RANK[you.role] >= RANK.admin;
+  const canWrite = RANK[you.role] >= RANK.member;
   root.innerHTML = `<div class="stack">
     <div class="page-head"><div><h1>${fh("view.growth")}</h1><p class="sub" id="g-age"></p></div></div>
+    <section class="card stack-sm" id="g-agenda" hidden></section>
     <div class="stack" id="g-body"><div class="skeleton" style="height:220px"></div></div>
     ${isAdmin ? `<section class="card flush" id="g-settings"></section>` : ""}
     <p class="small muted">${fh("growth.disclaimer")}</p>
@@ -703,6 +765,7 @@ function renderGrowth(ctx) {
   }
 
   async function refresh() {
+    renderAgenda(spaceId, $("#g-agenda"), { canWrite, compact: false }).catch(() => {});
     let g;
     try {
       g = await tool(spaceId, "get_milestones", { lang: guideLang() });
