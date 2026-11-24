@@ -88,6 +88,8 @@ export const space = sqliteTable(
     settings: text("settings").notNull().default("{}"),
     /** Monotonic write counter; every write increments it and stamps an activity row. */
     seq: integer("seq").notNull().default(0),
+    /** Upper end of the last reminder sweep window (see push/reminders.ts). */
+    remindersSweptAt: integer("reminders_swept_at", { mode: "timestamp_ms" }),
     createdBy: text("created_by").notNull().references(() => user.id),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -225,8 +227,30 @@ export const notificationPref = sqliteTable(
     /** Quiet hours in minutes after midnight, space time zone. Both null = none. */
     quietStart: integer("quiet_start"),
     quietEnd: integer("quiet_end"),
+    /** JSON: reminder kind → false to turn it off, e.g. {"daily": false}. Missing = on. */
+    reminderKinds: text("reminder_kinds").notNull().default("{}"),
   },
   (t) => [primaryKey({ columns: [t.userId, t.spaceId] })],
+);
+
+/**
+ * Reminder outbox: one row per (space, key). The primary key is the dedup
+ * record; sent_at marks delivery (or expiry).
+ */
+export const reminder = sqliteTable(
+  "reminder",
+  {
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    kind: text("kind").notNull(),
+    dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    url: text("url").notNull(),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.key] }), index("reminder_outbox_idx").on(t.sentAt, t.dueAt)],
 );
 
 export * from "../spaces/feeding/schema";

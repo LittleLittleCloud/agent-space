@@ -6,7 +6,7 @@ import { LOCALES, type Locale } from "../../../i18n";
 import { parseSpaceTime } from "../../../lib/time";
 import { SpaceError } from "../../../platform/errors";
 import { hasRole } from "../../../platform/roles";
-import type { ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
+import type { ReadContext, ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
 import { feedingAgendaCheck, feedingEvent } from "../schema";
 import { addDays, babyAge, localDate, type BabyAge } from "./age";
 import { periodOf, templatesFor, type AgendaCadence, type AgendaTemplate } from "./agenda";
@@ -33,7 +33,7 @@ const mondayOf = (date: string) => {
   return addDays(date, 1 - dow);
 };
 
-async function dataDone(ctx: ToolContext, date: string, templates: AgendaTemplate[]) {
+async function dataDone(ctx: ReadContext, date: string, templates: AgendaTemplate[]) {
   const tz = ctx.space.timezone;
   const done = new Set<string>();
   const window = async (start: string, days: number, where: ReturnType<typeof eq>) =>
@@ -58,7 +58,7 @@ async function dataDone(ctx: ToolContext, date: string, templates: AgendaTemplat
 }
 
 /** The to-dos for one local day, with who ticked what. Null when the guide is off or there is no birth date. */
-export async function agendaFor(ctx: ToolContext, date: string, lang: Locale): Promise<Agenda | null> {
+export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): Promise<Agenda | null> {
   const settings = guideSettingsOf(ctx);
   if (!settings.guideEnabled) return null;
   const age = babyAge(settings, parseSpaceTime(`${date}T12:00`, ctx.space.timezone)!, ctx.space.timezone);

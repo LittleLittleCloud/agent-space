@@ -99,7 +99,12 @@ api.get("/spaces/:spaceId", async (c) => {
   const base = c.env.APP_URL.replace(/\/$/, "");
   return c.json({
     space,
-    type: { id: type.id, displayName: type.displayName[localeFromHeaders(c.req.raw.headers)], tools: type.tools.map((t) => ({ name: t.name, kind: t.kind, minRole: t.minRole })) },
+    type: {
+      id: type.id,
+      displayName: type.displayName[localeFromHeaders(c.req.raw.headers)],
+      tools: type.tools.map((t) => ({ name: t.name, kind: t.kind, minRole: t.minRole })),
+      reminderKinds: (type.reminderKinds ?? []).map((k) => ({ id: k.id, label: k.label[localeFromHeaders(c.req.raw.headers)] })),
+    },
     you: actor,
     members: await listMembers(c.env, space.id),
     invitations: isAdmin ? await listInvitations(c.env, space.id) : [],
