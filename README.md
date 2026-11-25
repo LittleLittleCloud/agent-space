@@ -75,6 +75,16 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
 | `summarize` | viewer | day or last N hours: totals, time since last feed/diaper, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours |
+| `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
+| `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
+| `get_agenda` | viewer | a day's growth to-dos (daily, weekly, this stage) and who did them |
+| `check_agenda_item` / `uncheck_agenda_item` | member (own) / admin | tick a to-do off (or back on); first-time items take `happenedOn` |
+
+### Growth guide and reminders
+
+The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
+
+Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `warning` (NHC warning signs), `weight`, `solids` and `safety` (12:00), each line tagged with its sources.
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 

@@ -128,7 +128,7 @@ describe("reminder pipeline", () => {
 
     // The person who set things up is notified too; dad turned daily off; grandma muted the space.
     expect(await dispatchReminder(env, { spaceId, key: "daily:x" }, sender)).toEqual({ sent: 1 });
-    expect(sent[0]).toMatchObject({ target: { endpoint: `https://push.example.net/${mom.id}` }, payload: { title: "小满的今日待办", body: "趴趴〔AAP〕", url: "/g", tag: `space-${spaceId}-reminder` } });
+    expect(sent[0]).toMatchObject({ target: { endpoint: `https://push.example.net/${mom.id}` }, payload: { title: "小满的今日待办", body: "趴趴〔AAP〕", url: "/g", tag: `space-${spaceId}-reminder-daily` } });
     expect(await dispatchReminder(env, { spaceId, key: "month:x" }, sender)).toEqual({ sent: 2 });
     expect(await dispatchReminder(env, { spaceId, key: "daily:x" }, sender)).toEqual({ sent: 0 });
     expect(await dispatchReminder(env, { spaceId, key: "daily:old" }, sender)).toEqual({ sent: 0 });
@@ -145,5 +145,99 @@ describe("reminder pipeline", () => {
     const detail = await apiCall<any>(mom, "GET", `/spaces/${spaceId}`);
     expect(detail.body.notifications).toMatchObject({ quietStart: 1320, reminderKinds: { daily: false } });
     expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(expect.arrayContaining(["month", "daily"]));
+  });
+});
+
+// Local times in Asia/Shanghai (UTC+8): 12:00 = 04:00Z, 16:00 = 08:00Z.
+const at = (day: string, utcHour: number) => ({
+  from: new Date(Date.parse(`${day}T00:00:00Z`) + utcHour * 3600_000 - 5 * 60_000),
+  to: new Date(Date.parse(`${day}T00:00:00Z`) + utcHour * 3600_000 + 5 * 60_000),
+});
+const byKind = <T extends { kind: string }>(list: T[], kind: string) => list.filter((r) => r.kind === kind);
+
+describe("more feeding reminder rules", () => {
+  it("nudges in the afternoon about what is still open", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-09-24" });
+    await tool(mom, spaceId, "check_agenda_item", { key: "tummy_time", date: "2026-11-25" });
+    const [nudge] = await feedingReminders(await readContext(spaceId, new Date()), at("2026-11-25", 8));
+    expect(nudge).toMatchObject({ key: "nudge:2026-11-25", kind: "nudge", title: "小满今天还有 4 项待办" });
+    expect(nudge!.body).not.toContain("趴趴");
+  });
+
+  it("reminds about check-ups a week ahead, per enabled schedule", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-09-24" });
+    const ctx = async () => readContext(spaceId, new Date());
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-17", 4)), "checkup")).toEqual([
+      expect.objectContaining({ key: "checkup:3m", title: "小满的 3 月龄体检快到了", body: "2026-12-24 满 3 个月，记得预约儿保体检〔卫健委〕" }),
+    ]);
+    expect(byKind(await feedingReminders(await ctx(), at("2027-03-17", 4)), "checkup")[0]!.body).toBe("2027-03-24 满 6 个月，记得预约儿保体检〔卫健委、AAP〕");
+    await tool(mom, spaceId, "set_guide_settings", { guideSources: ["aap"] });
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-17", 4)), "checkup")).toEqual([]);
+    expect(byKind(await feedingReminders(await ctx(), at("2027-01-17", 4)), "checkup")[0]).toMatchObject({ key: "checkup:4m" });
+  });
+
+  it("asks for milestone self-checks, weigh-ins and safety at the right ages", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-09-24" });
+    const ctx = async () => readContext(spaceId, new Date());
+
+    const dec1 = await feedingReminders(await ctx(), at("2026-12-01", 4));
+    expect(byKind(dec1, "selfcheck")).toEqual([expect.objectContaining({ key: "selfcheck:2m", body: "对照本月里程碑看看做到了哪些，没做到的下次体检时问问医生〔CDC〕" })]);
+    expect(byKind(dec1, "weight")).toEqual([expect.objectContaining({ key: "weight:2026-W49", body: "已经 68 天没有记录体重了〔常见做法〕" })]);
+
+    await tool(mom, spaceId, "log_weight", { weight: 5.2, unit: "kg" });
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-01", 4)), "weight")).toEqual([]);
+
+    expect(byKind(await feedingReminders(await ctx(), at("2027-01-25", 4)), "safety")).toEqual([expect.objectContaining({ key: "safety:roll", title: "宝宝快会翻身了" })]);
+    expect(byKind(await feedingReminders(await ctx(), at("2027-04-25", 4)), "safety")).toEqual([expect.objectContaining({ key: "safety:crawl" })]);
+  });
+
+  it("pushes the NHC warning signs a week after 3, 6, 8, 12, 18 and 24 months, apart from the self-check", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-09-24" });
+    const ctx = async () => readContext(spaceId, new Date());
+
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-31", 4)), "warning")).toEqual([
+      expect.objectContaining({
+        key: "warning:3m",
+        title: "小满 3 个月：出现以下情况请咨询医生",
+        body: "对很大的声音没有反应；逗引时不发音或不会微笑；不注视人脸，不追视移动的人或物品；俯卧时不会抬头〔卫健委〕",
+        url: `/spaces/${spaceId}/growth#warnings`,
+      }),
+    ]);
+    // 8 months uses the 7–8 month band's signs.
+    expect(byKind(await feedingReminders(await ctx(), at("2027-05-31", 4)), "warning")[0]!.body).toMatch(/^听到声音无应答；/);
+    // On 6, 12, 18 and 24 months it arrives as a separate push next to the self-check.
+    const sixMonths = await feedingReminders(await ctx(), at("2027-03-31", 4));
+    expect(sixMonths.map((r) => r.key)).toEqual(expect.arrayContaining(["selfcheck:6m", "warning:6m"]));
+    // No warning at ages without NHC signs, and none with the NHC source off.
+    expect(byKind(await feedingReminders(await ctx(), at("2027-01-31", 4)), "warning")).toEqual([]);
+    await tool(mom, spaceId, "set_guide_settings", { guideSources: ["cdc", "aap", "who", "common"] });
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-31", 4)), "warning")).toEqual([]);
+  });
+
+  it("suggests starting solids at 6 months until a solid feed is logged", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-05-10" });
+    const ctx = async () => readContext(spaceId, new Date());
+    expect(byKind(await feedingReminders(await ctx(), at("2026-11-24", 4)), "solids")).toEqual([
+      expect.objectContaining({ key: "solids:6m", title: "小满满 6 个月了", body: "可以开始添加辅食，从富含铁的食物开始〔卫健委〕" }),
+    ]);
+    await tool(mom, spaceId, "log_feed", { method: "solid" });
+    expect(byKind(await feedingReminders(await ctx(), at("2026-11-24", 4)), "solids")).toEqual([]);
+  });
+
+  it("lists every reminder kind for the switches", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    const detail = await apiCall<any>(mom, "GET", `/spaces/${spaceId}`);
+    expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(["month", "daily", "nudge", "checkup", "selfcheck", "warning", "weight", "solids", "safety"]);
   });
 });
