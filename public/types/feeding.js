@@ -725,6 +725,8 @@ function renderGrowth(ctx) {
     <p class="small muted">${fh("growth.disclaimer")}</p>
   </div>`;
   let settingsDrawn = false;
+  let warningsOpen = location.hash === "#warnings";
+  let warningsShown = false;
 
   function drawSettings(g) {
     const box = $("#g-settings");
@@ -789,9 +791,15 @@ function renderGrowth(ctx) {
       ${section("growth.milestones", g.milestones, `<p class="small muted">${fh("growth.milestonesHint")}</p>`)}
       ${section("growth.activities", g.activities)}
       ${g.notes.length ? section("growth.notes", g.notes) : ""}
-      ${g.warnings.length ? `<section class="card stack-sm"><details class="g-warn"><summary><h2>${fh("growth.warnings")}</h2></summary>${guideList(g.warnings, g.sources)}</details></section>` : ""}
+      ${g.warnings.length ? `<section class="card stack-sm" id="warnings"><details class="g-warn" ${warningsOpen ? "open" : ""}><summary><h2>${fh("growth.warnings")}</h2></summary>${guideList(g.warnings, g.sources)}</details></section>` : ""}
       ${g.next !== null ? `<p class="small muted">${fh("growth.next", { n: g.next })}</p>` : ""}`;
     drawSettings(g);
+    // Opened from a warning-sign reminder (…/growth#warnings): show the section once.
+    if (warningsOpen && !warningsShown) {
+      warningsShown = true;
+      $("#warnings")?.scrollIntoView({ block: "start" });
+    }
+    $("#warnings details")?.addEventListener("toggle", (e) => (warningsOpen = e.target.open));
   }
 
   return { refresh };

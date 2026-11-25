@@ -8,7 +8,8 @@ import type { FeedingSettings } from "../settings";
 import { addDays, babyAge, daysBetween, localDate, monthAnniversary } from "./age";
 import { isoWeek } from "./agenda";
 import { agendaFor, type AgendaEntry } from "./agenda-tools";
-import { AAP_CHECKUPS, CDC_SELF_CHECKS, NHC_CHECKUPS } from "./schedules";
+import { bandFor } from "./catalog";
+import { AAP_CHECKUPS, CDC_SELF_CHECKS, NHC_CHECKUPS, NHC_WARNING_AGES } from "./schedules";
 import { SOURCES, type SourceId } from "./sources";
 import { guideSettingsOf } from "./tools";
 
@@ -19,6 +20,7 @@ export const FEEDING_REMINDER_KINDS = [
   { id: "nudge", label: { "zh-CN": "未完成提醒", en: "Unfinished to-dos" } },
   { id: "checkup", label: { "zh-CN": "体检提醒", en: "Check-up reminders" } },
   { id: "selfcheck", label: { "zh-CN": "里程碑自查", en: "Milestone self-checks" } },
+  { id: "warning", label: { "zh-CN": "预警提醒", en: "Warning signs" } },
   { id: "weight", label: { "zh-CN": "称重提醒", en: "Weigh-in reminders" } },
   { id: "solids", label: { "zh-CN": "辅食提醒", en: "Starting solids" } },
   { id: "safety", label: { "zh-CN": "安全提醒", en: "Safety tips" } },
@@ -48,6 +50,8 @@ const text = {
     checkupBody: (date: string, n: number) => `${date} 满 ${n} 个月，记得预约儿保体检`,
     selfcheck: (name: string, n: number) => `${name}的 ${n} 个月里程碑自查`,
     selfcheckBody: "对照本月里程碑看看做到了哪些，没做到的下次体检时问问医生",
+    warning: (name: string, n: number) => `${name} ${n} 个月：出现以下情况请咨询医生`,
+    warningJoin: "；",
     weight: "该称体重了",
     weightBody: (days: number) => `已经 ${days} 天没有记录体重了`,
     solids: (name: string) => `${name}满 6 个月了`,
@@ -66,6 +70,8 @@ const text = {
     checkupBody: (date: string, n: number) => `${n} months on ${date}: book the check-up`,
     selfcheck: (name: string, n: number) => `${n}-month milestone check for ${name}`,
     selfcheckBody: "Go through this month's milestones; ask the doctor about any not reached yet at the next check-up",
+    warning: (name: string, n: number) => `${name} at ${n} months: see the doctor if any of these apply`,
+    warningJoin: "; ",
     weight: "Time for a weigh-in",
     weightBody: (days: number) => `No weight logged for ${days} days`,
     solids: (name: string) => `${name} is 6 months old`,
@@ -141,6 +147,17 @@ export async function feedingReminders(ctx: ReadContext, window: { from: Date; t
       for (const n of CDC_SELF_CHECKS) {
         if (addDays(monthAnniversary(age.from, n), 7) === date) {
           push({ key: `selfcheck:${n}m`, kind: "selfcheck", dueAt: midday, title: tx.selfcheck(name, n), body: tagged(tx.selfcheckBody, ["cdc"], locale), url });
+        }
+      }
+    }
+
+    // NHC warning signs a week after each warning age, as their own push (members can turn them off separately).
+    if (has(settings, "nhc")) {
+      for (const n of NHC_WARNING_AGES) {
+        const signs = bandFor(n).warnings;
+        if (signs.length && addDays(monthAnniversary(age.from, n), 7) === date) {
+          const body = tagged(signs.map((w) => w.text[locale]).join(tx.warningJoin), ["nhc"], locale);
+          push({ key: `warning:${n}m`, kind: "warning", dueAt: midday, title: tx.warning(name, n), body, url: `${url}#warnings` });
         }
       }
     }

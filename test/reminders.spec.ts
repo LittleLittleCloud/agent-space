@@ -197,6 +197,31 @@ describe("more feeding reminder rules", () => {
     expect(byKind(await feedingReminders(await ctx(), at("2027-04-25", 4)), "safety")).toEqual([expect.objectContaining({ key: "safety:crawl" })]);
   });
 
+  it("pushes the NHC warning signs a week after 3, 6, 8, 12, 18 and 24 months, apart from the self-check", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    await tool(mom, spaceId, "set_birth_info", { birthDate: "2026-09-24" });
+    const ctx = async () => readContext(spaceId, new Date());
+
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-31", 4)), "warning")).toEqual([
+      expect.objectContaining({
+        key: "warning:3m",
+        title: "小满 3 个月：出现以下情况请咨询医生",
+        body: "对很大的声音没有反应；逗引时不发音或不会微笑；不注视人脸，不追视移动的人或物品；俯卧时不会抬头〔卫健委〕",
+        url: `/spaces/${spaceId}/growth#warnings`,
+      }),
+    ]);
+    // 8 months uses the 7–8 month band's signs.
+    expect(byKind(await feedingReminders(await ctx(), at("2027-05-31", 4)), "warning")[0]!.body).toMatch(/^听到声音无应答；/);
+    // On 6, 12, 18 and 24 months it arrives as a separate push next to the self-check.
+    const sixMonths = await feedingReminders(await ctx(), at("2027-03-31", 4));
+    expect(sixMonths.map((r) => r.key)).toEqual(expect.arrayContaining(["selfcheck:6m", "warning:6m"]));
+    // No warning at ages without NHC signs, and none with the NHC source off.
+    expect(byKind(await feedingReminders(await ctx(), at("2027-01-31", 4)), "warning")).toEqual([]);
+    await tool(mom, spaceId, "set_guide_settings", { guideSources: ["cdc", "aap", "who", "common"] });
+    expect(byKind(await feedingReminders(await ctx(), at("2026-12-31", 4)), "warning")).toEqual([]);
+  });
+
   it("suggests starting solids at 6 months until a solid feed is logged", async () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
@@ -213,6 +238,6 @@ describe("more feeding reminder rules", () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
     const detail = await apiCall<any>(mom, "GET", `/spaces/${spaceId}`);
-    expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(["month", "daily", "nudge", "checkup", "selfcheck", "weight", "solids", "safety"]);
+    expect(detail.body.type.reminderKinds.map((k: { id: string }) => k.id)).toEqual(["month", "daily", "nudge", "checkup", "selfcheck", "warning", "weight", "solids", "safety"]);
   });
 });

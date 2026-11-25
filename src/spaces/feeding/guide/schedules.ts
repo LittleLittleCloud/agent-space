@@ -9,3 +9,5 @@
 export const NHC_CHECKUPS: readonly number[] = [1, 3, 6, 8, 12, 18, 24];
 export const AAP_CHECKUPS: readonly number[] = [1, 2, 4, 6, 9, 12, 15, 18, 24];
 export const CDC_SELF_CHECKS: readonly number[] = [2, 4, 6, 9, 12, 15, 18, 24];
+/** Ages with NHC 预警征象 (儿童心理行为发育问题预警征象筛查表, 0–2 years). */
+export const NHC_WARNING_AGES: readonly number[] = [3, 6, 8, 12, 18, 24];
