@@ -6,6 +6,8 @@ import {
 } from "../lib.js";
 
 const f = (key, vars) => t(`types.feeding.${key}`, vars);
+/** f() with a singular key for n = 1 ("1 day old", not "1 days old"). */
+const fn = (one, other, n) => f(n === 1 ? one : other, { n });
 const fh = (key, vars) => th(`types.feeding.${key}`, vars);
 const RANK = { viewer: 0, member: 1, admin: 2, owner: 3 };
 const local = (ms) => toLocalInput(ms).replace("T", " ");
@@ -31,7 +33,7 @@ function babyLine(space) {
   if (s.babyName) parts.push(s.babyName);
   if (s.birthDate) {
     const days = Math.round((localMs(`${dateOf(spaceNow(space.timezone))} 00:00`) - localMs(`${s.birthDate} 00:00`)) / DAY);
-    if (days >= 0) parts.push(f("ageDays", { n: days }));
+    if (days >= 0) parts.push(fn("ageDay", "ageDays", days));
   }
   return parts.join(" · ");
 }
@@ -843,7 +845,9 @@ function renderGrowth(ctx) {
       drawSettings(g);
       return;
     }
-    const age = g.age ? [f("growth.ageMonths", { n: g.age.months }), g.age.corrected ? f("growth.corrected") : ""].filter(Boolean).join(" · ") : "";
+    // In the first month the age reads in days ("4 days old"), after that in months.
+    const ageText = !g.age ? "" : g.age.months === 0 ? fn("ageDay", "ageDays", Math.max(0, g.age.days)) : fn("growth.ageMonth", "growth.ageMonths", g.age.months);
+    const age = g.age ? [ageText, g.age.corrected ? f("growth.corrected") : ""].filter(Boolean).join(" · ") : "";
     $("#g-age").textContent = [g.band.title, age].filter(Boolean).join(" · ");
     const section = (key, items, extra = "") =>
       `<section class="card stack-sm"><div class="card-head"><h2>${fh(key)}</h2></div>${extra}${guideList(items, g.sources)}</section>`;
@@ -852,7 +856,7 @@ function renderGrowth(ctx) {
       ${section("growth.activities", g.activities)}
       ${g.notes.length ? section("growth.notes", g.notes) : ""}
       ${g.warnings.length ? `<section class="card stack-sm" id="warnings"><details class="g-warn" ${warningsOpen ? "open" : ""}><summary><h2>${fh("growth.warnings")}</h2></summary>${guideList(g.warnings, g.sources)}</details></section>` : ""}
-      ${g.next !== null ? `<p class="small muted">${fh("growth.next", { n: g.next })}</p>` : ""}`;
+      ${g.next !== null ? `<p class="small muted">${esc(fn("growth.nextOne", "growth.next", g.next))}</p>` : ""}`;
     drawSettings(g);
     // Opened from a warning-sign reminder (…/growth#warnings): show the section once.
     if (warningsOpen && !warningsShown) {

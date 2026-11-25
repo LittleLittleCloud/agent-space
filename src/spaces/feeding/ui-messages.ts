@@ -4,6 +4,7 @@ import type { Localized } from "../../i18n";
 const en = {
   "view.trends": "Trends",
   ageDays: "{n} days old",
+  ageDay: "1 day old",
   "greet.morning": "Good morning, {name}",
   "greet.afternoon": "Good afternoon, {name}",
   "greet.evening": "Good evening, {name}",
@@ -144,6 +145,7 @@ const en = {
   // Growth guide
   "view.growth": "Growth",
   "growth.ageMonths": "{n} months old",
+  "growth.ageMonth": "1 month old",
   "growth.corrected": "corrected age",
   "growth.noBirth": "Set the birth date to see this month's guide. An admin can set it, or ask your agent.",
   "growth.off": "The growth guide is turned off for this space.",
@@ -153,6 +155,7 @@ const en = {
   "growth.notes": "Good to know",
   "growth.warnings": "Ask the doctor if…",
   "growth.next": "Next stage from {n} months",
+  "growth.nextOne": "Next stage from 1 month",
   "growth.empty": "Nothing here with the selected sources.",
   "growth.disclaimer": "General guidance only, not a diagnosis. Every child develops at their own pace.",
   "growth.settings": "Guide settings",
@@ -196,6 +199,7 @@ const en = {
 const zh: Record<keyof typeof en, string> = {
   "view.trends": "趋势",
   ageDays: "出生 {n} 天",
+  ageDay: "出生 1 天",
   "greet.morning": "早上好，{name}",
   "greet.afternoon": "下午好，{name}",
   "greet.evening": "晚上好，{name}",
@@ -328,6 +332,7 @@ const zh: Record<keyof typeof en, string> = {
 
   "view.growth": "成长",
   "growth.ageMonths": "{n} 个月",
+  "growth.ageMonth": "1 个月",
   "growth.corrected": "矫正月龄",
   "growth.noBirth": "设置出生日期后显示本月的成长指南。管理员可以设置，也可以让 agent 设置。",
   "growth.off": "这个 space 的成长指南已关闭。",
@@ -337,6 +342,7 @@ const zh: Record<keyof typeof en, string> = {
   "growth.notes": "注意事项",
   "growth.warnings": "出现以下情况请咨询医生",
   "growth.next": "{n} 个月起进入下一阶段",
+  "growth.nextOne": "1 个月起进入下一阶段",
   "growth.empty": "所选来源下没有内容。",
   "growth.disclaimer": "仅供参考，不能代替医生诊断。每个孩子的发育节奏不同。",
   "growth.settings": "指南设置",
