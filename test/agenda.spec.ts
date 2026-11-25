@@ -47,7 +47,8 @@ describe("get_agenda, check_agenda_item and uncheck_agenda_item", () => {
   it("lists today's to-dos, records check-offs with who did it, and enforces roles", async () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
-    expect((await tool(mom, spaceId, "get_agenda")).status).toBe(400);
+    // Without a birth date only the family's own to-dos show (none yet).
+    expect((await tool(mom, spaceId, "get_agenda")).body.result).toMatchObject({ age: null, items: [] });
     await tool(mom, spaceId, "set_birth_info", { birthDate: addDays(today(), -40) });
 
     const agenda = await tool(mom, spaceId, "get_agenda", { lang: "zh-CN" });
