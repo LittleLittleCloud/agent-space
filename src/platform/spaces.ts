@@ -51,7 +51,7 @@ const timeZoneInput = z.string().transform((value, ctx) => {
   return z.NEVER;
 });
 
-function toRecord(row: typeof space.$inferSelect): SpaceRecord {
+export function toRecord(row: typeof space.$inferSelect): SpaceRecord {
   return {
     id: row.id,
     type: row.type,
@@ -412,26 +412,30 @@ export async function getActivity(env: Env, spaceId: string, options: { sinceSeq
 }
 
 export async function getNotificationPref(env: Env, userId: string, spaceId: string) {
-  return (
-    (await createDb(env)
-      .select()
-      .from(notificationPref)
-      .where(and(eq(notificationPref.userId, userId), eq(notificationPref.spaceId, spaceId)))
-      .get()) ?? { userId, spaceId, enabled: true, quietStart: null, quietEnd: null }
-  );
+  const row = await createDb(env)
+    .select()
+    .from(notificationPref)
+    .where(and(eq(notificationPref.userId, userId), eq(notificationPref.spaceId, spaceId)))
+    .get();
+  if (!row) return { userId, spaceId, enabled: true, quietStart: null, quietEnd: null, reminderKinds: {} as Record<string, boolean> };
+  return { ...row, reminderKinds: JSON.parse(row.reminderKinds) as Record<string, boolean> };
 }
 
 export const notificationPrefInput = z.object({
   enabled: z.boolean(),
   quietStart: z.number().int().min(0).max(1439).nullable(),
   quietEnd: z.number().int().min(0).max(1439).nullable(),
+  /** Reminder kind → on/off; omitted = keep what is stored. */
+  reminderKinds: z.record(z.string().max(32), z.boolean()).optional(),
 }).refine((v) => (v.quietStart === null) === (v.quietEnd === null), "Set both quiet-hour bounds or neither");
 
 export async function setNotificationPref(env: Env, userId: string, spaceId: string, input: unknown) {
   const parsed = notificationPrefInput.safeParse(input);
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
+  const { reminderKinds, ...rest } = parsed.data;
+  const set = reminderKinds === undefined ? rest : { ...rest, reminderKinds: JSON.stringify(reminderKinds) };
   await createDb(env)
     .insert(notificationPref)
-    .values({ userId, spaceId, ...parsed.data })
-    .onConflictDoUpdate({ target: [notificationPref.userId, notificationPref.spaceId], set: parsed.data });
+    .values({ userId, spaceId, ...set })
+    .onConflictDoUpdate({ target: [notificationPref.userId, notificationPref.spaceId], set });
 }

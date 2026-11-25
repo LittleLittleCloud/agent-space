@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 
 import { LOCALES, type Locale } from "../../../i18n";
 import { SpaceError } from "../../../platform/errors";
-import type { ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
+import type { ReadContext, ReadTool, WriteTool } from "../../../platform/space-type";
 import { feedingSettings, type FeedingSettings } from "../settings";
 import { babyAge } from "./age";
 import { AGE_BANDS, GUIDE_REVIEWED, bandFor, type GuideItem } from "./catalog";
@@ -11,7 +11,7 @@ import { SOURCE_IDS, SOURCES, visible, type SourceId } from "./sources";
 export const GUIDE_DISCLAIMER =
   "General guidance only, not a diagnosis. Every child develops at their own pace. Never judge whether development is normal; relay the items with their sources and suggest asking the doctor.";
 
-export function guideSettingsOf(ctx: ToolContext): FeedingSettings {
+export function guideSettingsOf(ctx: ReadContext): FeedingSettings {
   return feedingSettings.parse(ctx.space.settings);
 }
 

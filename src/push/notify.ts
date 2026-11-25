@@ -2,14 +2,14 @@ import { and, eq, inArray, isNull, lt, gt, ne } from "drizzle-orm";
 
 import { createDb } from "../db/client";
 import { activity, idempotencyKey, membership, notificationPref, pushSubscription, space } from "../db/schema";
-import type { Env, NotifyMessage } from "../env";
+import type { Env } from "../env";
 import { inQuietHours, spaceMinuteOfDay } from "../lib/time";
 import { IDEMPOTENCY_TTL_MS, enqueueNotification } from "../platform/executor";
 import { sendPush, type PushResult, type PushTarget, type VapidKeys } from "./webpush";
 
 export type PushSender = (target: PushTarget, payload: unknown, keys: VapidKeys) => Promise<PushResult>;
 
-function vapidKeys(env: Env): VapidKeys | null {
+export function vapidKeys(env: Env): VapidKeys | null {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
   return { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
 }
@@ -18,7 +18,7 @@ function vapidKeys(env: Env): VapidKeys | null {
  * Fans one activity out to the other members' browsers. Idempotent: an
  * activity is marked notified once; redelivered messages are skipped.
  */
-export async function dispatchNotification(env: Env, message: NotifyMessage, send: PushSender = sendPush) {
+export async function dispatchNotification(env: Env, message: { spaceId: string; seq: number }, send: PushSender = sendPush) {
   const db = createDb(env);
   const row = await db
     .select({ activity, spaceName: space.name, timezone: space.timezone })
