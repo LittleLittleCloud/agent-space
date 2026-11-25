@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.4.1",
+    date: "2026-11-25",
+    notes: {
+      en: [
+        "In the first month, the Growth page now shows your baby's age in days (\"4 days old\") instead of \"0 months\".",
+        "Fixed singular wording: \"1 day old\", \"1 month old\" and \"next stage in 1 month\" instead of \"1 days\" and \"1 months\".",
+      ],
+      "zh-CN": [
+        "满月前，「成长」页面按天显示宝宝年龄（如「出生 4 天」），不再显示「0 个月」。",
+        "修正了单数用词：英文界面现在显示「1 day old」「1 month old」，不再是「1 days」「1 months」。",
+      ],
+    },
+  },
+  {
     version: "v0.4.0",
     date: "2026-11-24",
     notes: {
