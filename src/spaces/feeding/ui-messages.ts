@@ -140,6 +140,26 @@ const en = {
   lastFeedLabel: "Last feed",
   lastDiaperLabel: "Last diaper",
   nowLabel: "Now",
+
+  // Growth guide
+  "view.growth": "Growth",
+  "growth.ageMonths": "{n} months old",
+  "growth.corrected": "corrected age",
+  "growth.noBirth": "Set the birth date to see this month's guide. An admin can set it, or ask your agent.",
+  "growth.off": "The growth guide is turned off for this space.",
+  "growth.milestones": "Milestones this month",
+  "growth.milestonesHint": "What most babies do by this age. Not doing one yet is not necessarily a problem.",
+  "growth.activities": "Things to try",
+  "growth.notes": "Good to know",
+  "growth.warnings": "Ask the doctor if…",
+  "growth.next": "Next stage from {n} months",
+  "growth.empty": "Nothing here with the selected sources.",
+  "growth.disclaimer": "General guidance only, not a diagnosis. Every child develops at their own pace.",
+  "growth.settings": "Guide settings",
+  "growth.enabled": "Show the growth guide",
+  "growth.sources": "Sources",
+  "growth.sourcesHint": "An item shows when at least one of its sources is on.",
+  "growth.needOne": "Keep at least one source.",
 };
 
 const zh: Record<keyof typeof en, string> = {
@@ -274,6 +294,25 @@ const zh: Record<keyof typeof en, string> = {
   lastFeedLabel: "上次喂奶",
   lastDiaperLabel: "上次换尿布",
   nowLabel: "现在",
+
+  "view.growth": "成长",
+  "growth.ageMonths": "{n} 个月",
+  "growth.corrected": "矫正月龄",
+  "growth.noBirth": "设置出生日期后显示本月的成长指南。管理员可以设置，也可以让 agent 设置。",
+  "growth.off": "这个 space 的成长指南已关闭。",
+  "growth.milestones": "本月里程碑",
+  "growth.milestonesHint": "大多数宝宝在这个月龄能做到的事；没做到不等于有问题。",
+  "growth.activities": "建议培养",
+  "growth.notes": "注意事项",
+  "growth.warnings": "出现以下情况请咨询医生",
+  "growth.next": "{n} 个月起进入下一阶段",
+  "growth.empty": "所选来源下没有内容。",
+  "growth.disclaimer": "仅供参考，不能代替医生诊断。每个孩子的发育节奏不同。",
+  "growth.settings": "指南设置",
+  "growth.enabled": "显示成长指南",
+  "growth.sources": "来源",
+  "growth.sourcesHint": "一条内容只要有一个来源开启就会显示。",
+  "growth.needOne": "至少保留一个来源。",
 };
 
 export const feedingUiMessages: Localized<Record<string, string>> = { en, "zh-CN": zh };

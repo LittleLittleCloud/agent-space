@@ -632,7 +632,109 @@ function renderTrends(ctx) {
   return { refresh };
 }
 
-export const views = { home: renderHome, trends: renderTrends };
+// Growth guide -------------------------------------------------------------------------
+
+const guideLang = () => (LOCALE === "zh-CN" ? "zh-CN" : "en");
+
+function sourceChips(ids, sources) {
+  return ids
+    .map((id) => {
+      const s = sources[id];
+      if (!s) return "";
+      return s.url
+        ? `<a class="chip src-chip" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.name)}">${esc(s.label)}</a>`
+        : `<span class="chip src-chip" title="${esc(s.name)}">${esc(s.label)}</span>`;
+    })
+    .join("");
+}
+
+function guideList(items, sources) {
+  if (!items.length) return `<p class="small muted">${fh("growth.empty")}</p>`;
+  return `<ul class="g-list">${items.map((i) => `<li><span>${esc(i.text)}</span><span class="g-src">${sourceChips(i.sources, sources)}</span></li>`).join("")}</ul>`;
+}
+
+function renderGrowth(ctx) {
+  const { spaceId, you, root } = ctx;
+  const isAdmin = RANK[you.role] >= RANK.admin;
+  root.innerHTML = `<div class="stack">
+    <div class="page-head"><div><h1>${fh("view.growth")}</h1><p class="sub" id="g-age"></p></div></div>
+    <div class="stack" id="g-body"><div class="skeleton" style="height:220px"></div></div>
+    ${isAdmin ? `<section class="card flush" id="g-settings"></section>` : ""}
+    <p class="small muted">${fh("growth.disclaimer")}</p>
+  </div>`;
+  let settingsDrawn = false;
+
+  function drawSettings(g) {
+    const box = $("#g-settings");
+    if (!box || settingsDrawn) return;
+    settingsDrawn = true;
+    box.innerHTML = `<div class="setting-row"><span class="text"><span class="title">${fh("growth.enabled")}</span></span>
+        <button type="button" class="switch" role="switch" id="g-enabled" aria-checked="${g.enabled}" aria-label="${fh("growth.enabled")}"></button></div>
+      <div class="setting-row" style="align-items:flex-start"><span class="text"><span class="title">${fh("growth.sources")}</span><span class="meta">${fh("growth.sourcesHint")}</span></span>
+        <div class="g-sources">${(g.allSources ?? [])
+          .map((s) => `<label class="g-source"><input type="checkbox" value="${esc(s.id)}" ${s.enabled ? "checked" : ""} /> <span title="${esc(s.name)}">${esc(s.label)}</span></label>`)
+          .join("")}</div></div>`;
+    const save = async (input) => {
+      try {
+        await tool(spaceId, "set_guide_settings", input);
+        toast(t("common.saved"), { timeout: 2500 });
+        refresh();
+      } catch (error) {
+        toastError(error);
+      }
+    };
+    const enabled = $("#g-enabled");
+    enabled.addEventListener("click", () => {
+      const on = enabled.getAttribute("aria-checked") !== "true";
+      enabled.setAttribute("aria-checked", String(on));
+      save({ guideEnabled: on });
+    });
+    $$(".g-source input", box).forEach((cb) =>
+      cb.addEventListener("change", () => {
+        const chosen = $$(".g-source input", box).filter((c) => c.checked).map((c) => c.value);
+        if (!chosen.length) {
+          cb.checked = true;
+          toast(f("growth.needOne"), { error: true });
+          return;
+        }
+        save({ guideSources: chosen });
+      }),
+    );
+  }
+
+  async function refresh() {
+    let g;
+    try {
+      g = await tool(spaceId, "get_milestones", { lang: guideLang() });
+    } catch (error) {
+      if (error.code !== "invalid_input") throw error;
+      $("#g-age").textContent = "";
+      $("#g-body").innerHTML = `<section class="card"><p>${fh("growth.noBirth")}</p></section>`;
+      return;
+    }
+    if (!g.enabled) {
+      $("#g-age").textContent = "";
+      $("#g-body").innerHTML = `<section class="card"><p>${fh("growth.off")}</p></section>`;
+      drawSettings(g);
+      return;
+    }
+    const age = g.age ? [f("growth.ageMonths", { n: g.age.months }), g.age.corrected ? f("growth.corrected") : ""].filter(Boolean).join(" · ") : "";
+    $("#g-age").textContent = [g.band.title, age].filter(Boolean).join(" · ");
+    const section = (key, items, extra = "") =>
+      `<section class="card stack-sm"><div class="card-head"><h2>${fh(key)}</h2></div>${extra}${guideList(items, g.sources)}</section>`;
+    $("#g-body").innerHTML = `
+      ${section("growth.milestones", g.milestones, `<p class="small muted">${fh("growth.milestonesHint")}</p>`)}
+      ${section("growth.activities", g.activities)}
+      ${g.notes.length ? section("growth.notes", g.notes) : ""}
+      ${g.warnings.length ? `<section class="card stack-sm"><details class="g-warn"><summary><h2>${fh("growth.warnings")}</h2></summary>${guideList(g.warnings, g.sources)}</details></section>` : ""}
+      ${g.next !== null ? `<p class="small muted">${fh("growth.next", { n: g.next })}</p>` : ""}`;
+    drawSettings(g);
+  }
+
+  return { refresh };
+}
+
+export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId, timeZone) {
