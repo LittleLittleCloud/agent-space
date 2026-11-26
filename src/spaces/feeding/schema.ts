@@ -88,3 +88,28 @@ export const feedingCustomItem = sqliteTable(
   },
   (t) => [index("feeding_custom_item_space_date_idx").on(t.spaceId, t.date)],
 );
+
+/**
+ * The family album: one row per photo. The image itself is a platform blob
+ * (src/platform/blobs.ts) attached to { type: "feeding.photo", id }; deleting
+ * soft-deletes the row and releases the blob, undo restores both.
+ */
+export const feedingPhoto = sqliteTable(
+  "feeding_photo",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    blobId: text("blob_id").notNull(),
+    /** From the photo's EXIF when it has one, else the upload time; editable. */
+    takenAt: integer("taken_at", { mode: "timestamp_ms" }).notNull(),
+    caption: text("caption"),
+    /** A growth-guide "first time" item, e.g. first_roll. */
+    milestoneKey: text("milestone_key"),
+    createdBy: text("created_by").notNull(),
+    createdVia: text("created_via").notNull(),
+    recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("feeding_photo_space_taken_idx").on(t.spaceId, t.takenAt), index("feeding_photo_space_milestone_idx").on(t.spaceId, t.milestoneKey)],
+);

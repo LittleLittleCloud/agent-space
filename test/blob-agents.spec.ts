@@ -21,7 +21,7 @@ import { addMember, apiCall, appEnv, BASE, callTool, connectAgent, createFeeding
 const JPEG = Uint8Array.from(atob(JPEG_WITH_GPS_BASE64), (c) => c.charCodeAt(0));
 const variantOf = (n: number) => btoa(String.fromCharCode(...JPEG, n));
 
-// No shipped type uses files yet: the tests give feeding two tools that do.
+// Platform-level tests: generic tools added to feeding for the duration of each test.
 const addPhoto: WriteTool = {
   kind: "write",
   name: "add_test_photo",
@@ -73,11 +73,9 @@ const showBlob: ReadTool = {
 const feeding = spaceTypes.get("feeding") as SpaceType;
 const testTools = [addPhoto, showPhoto, showBlob];
 beforeEach(() => {
-  feeding.blobs = { kinds: ["image"] };
   feeding.tools.push(...testTools);
 });
 afterEach(() => {
-  delete feeding.blobs;
   feeding.tools.splice(feeding.tools.length - testTools.length, testTools.length);
 });
 

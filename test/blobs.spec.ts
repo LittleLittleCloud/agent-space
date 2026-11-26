@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { createDb } from "../src/db/client";
 import {
@@ -25,13 +25,11 @@ const MP3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0, 0, 0x10, ...new 
 
 type View = { blobId: string; kind: string; mime: string; width: number; height: number; takenAt: string | null; urls: Record<string, string> };
 
-// No shipped type stores files yet, so the tests let feeding accept them.
+// Feeding stores album photos; some tests change what it accepts and this puts it back.
 const feeding = spaceTypes.get("feeding") as SpaceType;
-beforeEach(() => {
-  feeding.blobs = { kinds: ["image"] };
-});
+const shippedBlobs = feeding.blobs!;
 afterEach(() => {
-  delete feeding.blobs;
+  feeding.blobs = shippedBlobs;
 });
 
 async function upload(user: TestUser, spaceId: string, bytes: Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) {

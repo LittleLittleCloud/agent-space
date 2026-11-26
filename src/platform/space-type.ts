@@ -9,6 +9,7 @@ import type { Role } from "./roles";
 export {
   attachBlobs,
   blobInput,
+  blobUrl,
   blobViews,
   claimBlobs,
   releaseBlobs,
