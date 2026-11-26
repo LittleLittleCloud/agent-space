@@ -551,25 +551,40 @@ function lineChart({ points, baseline, cls, aria, format = (v) => String(v) }) {
   </svg>`;
 }
 
-function barChart({ bars, aria }) {
+/**
+ * Bars per day. Each bar has { label, current, parts: [{ value, cls }] }; a bar with
+ * several parts draws them side by side (e.g. wet and dirty diapers).
+ */
+function barChart({ bars, aria, cls = "", format = (v) => String(v) }) {
   const W = 480;
   const bottom = 160;
-  const max = Math.max(1, ...bars.map((b) => b.value));
+  const max = Math.max(1, ...bars.flatMap((b) => b.parts.map((p) => p.value)));
   const slot = W / bars.length;
-  const bw = Math.min(28, slot * 0.6);
-  return `<svg class="chart bars" viewBox="0 0 ${W} 190" width="100%" role="img" aria-label="${esc(aria)}">
+  const n = Math.max(1, ...bars.map((b) => b.parts.length));
+  const gap = n > 1 ? 2 : 0;
+  const bw = Math.min(n > 1 ? 16 : 28, (slot * 0.7 - gap * (n - 1)) / n);
+  return `<svg class="chart bars ${cls}" viewBox="0 0 ${W} 190" width="100%" role="img" aria-label="${esc(aria)}">
     <line class="grid" x1="0" y1="${bottom}" x2="${W}" y2="${bottom}"/>
     ${bars
       .map((b, i) => {
-        const h = (b.value / max) * (bottom - 24);
         const cx = slot * i + slot / 2;
-        return `<rect class="${b.current ? "current" : ""}" x="${(cx - bw / 2).toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5"><title>${esc(`${b.label}: ${b.value}`)}</title></rect>
-          <text x="${cx.toFixed(1)}" y="${(bottom - h - 6).toFixed(1)}" text-anchor="middle" class="strong">${b.value}</text>
-          ${bars.length <= 14 ? `<text x="${cx.toFixed(1)}" y="180" text-anchor="middle">${esc(b.current ? f("todayShort") : shortDate(b.label))}</text>` : ""}`;
+        const left = cx - (b.parts.length * bw + (b.parts.length - 1) * gap) / 2;
+        const rects = b.parts
+          .map((p, j) => {
+            const h = (p.value / max) * (bottom - 24);
+            const x = left + j * (bw + gap);
+            return `<rect class="${[p.cls, b.current ? "current" : ""].filter(Boolean).join(" ")}" x="${x.toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${n > 1 ? 3 : 5}"><title>${esc(`${b.label}${p.title ? ` · ${p.title}` : ""}: ${format(p.value)}`)}</title></rect>
+              <text x="${(x + bw / 2).toFixed(1)}" y="${(bottom - h - 6).toFixed(1)}" text-anchor="middle" class="strong${n > 1 ? " tight" : ""}">${esc(format(p.value))}</text>`;
+          })
+          .join("");
+        return `${rects}${bars.length <= 14 ? `<text x="${cx.toFixed(1)}" y="180" text-anchor="middle">${esc(b.current ? f("todayShort") : shortDate(b.label))}</text>` : ""}`;
       })
       .join("")}
   </svg>`;
 }
+
+/** Average over the finished days (today is still in progress), one decimal. */
+const avgOf = (values) => (values.length ? Math.round((values.reduce((a, v) => a + v, 0) / values.length) * 10) / 10 : null);
 
 function renderTrends(ctx) {
   const { spaceId, space, root } = ctx;
@@ -589,6 +604,10 @@ function renderTrends(ctx) {
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-jaundice"><div class="skeleton" style="height:220px"></div></section>
     </div>
     <section class="card stack-sm" id="t-feeds"><div class="skeleton" style="height:200px"></div></section>
+    <div class="cols">
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-diapers"><div class="skeleton" style="height:200px"></div></section>
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-sleep"><div class="skeleton" style="height:200px"></div></section>
+    </div>
     <section class="card flush" id="t-table"></section>
   </div>`;
   choiceGroup($("#t-seg"), {
@@ -642,11 +661,39 @@ function renderTrends(ctx) {
       ${lineChart({ points: jPoints, cls: "jaundice", aria: f("jaundiceAria", { n: jPoints.length }), format: (v) => `${v} ${jUnit}` })}`;
 
     // Feeds per day
-    const counts = daily.map((d, i) => ({ label: days[i], value: d.feeds.count, current: days[i] === today }));
-    const full = counts.filter((c) => !c.current);
-    const avg = full.length ? Math.round((full.reduce((a, c) => a + c.value, 0) / full.length) * 10) / 10 : null;
+    const counts = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: d.feeds.count }] }));
+    const done = (list) => list.filter((_, i) => days[i] !== today);
+    const avg = avgOf(done(daily).map((d) => d.feeds.count));
     $("#t-feeds").innerHTML = `${header(fh("feedsPerDay"), avg === null ? "—" : f("perDay", { n: avg }))}
-      ${barChart({ bars: counts, aria: f("feedsAria", { list: counts.map((c) => c.value).join(", ") }) })}`;
+      ${barChart({ bars: counts, aria: f("feedsAria", { list: counts.map((c) => c.parts[0].value).join(", ") }) })}`;
+
+    // Diapers per day: wet (pee) and dirty (poop) side by side; "both" counts toward each.
+    const wetName = f("diaper.wet");
+    const dirtyName = f("diaper.dirty");
+    const diaperBars = daily.map((d, i) => ({
+      label: days[i],
+      current: days[i] === today,
+      parts: [
+        { value: d.diapers.wet, cls: "wet", title: wetName },
+        { value: d.diapers.dirty, cls: "dirty", title: dirtyName },
+      ],
+    }));
+    const wetAvg = avgOf(done(daily).map((d) => d.diapers.wet));
+    const dirtyAvg = avgOf(done(daily).map((d) => d.diapers.dirty));
+    const changesAvg = avgOf(done(daily).map((d) => d.diapers.count));
+    const legend = `<div class="legend small muted"><span><i class="sw wet"></i>${esc(wetName)}${wetAvg === null ? "" : ` ${esc(f("perDay", { n: wetAvg }))}`}</span>
+      <span><i class="sw dirty"></i>${esc(dirtyName)}${dirtyAvg === null ? "" : ` ${esc(f("perDay", { n: dirtyAvg }))}`}</span></div>`;
+    $("#t-diapers").innerHTML = `${header(fh("diapersPerDay"), changesAvg === null ? "—" : f("perDay", { n: changesAvg }))}
+      ${barChart({ bars: diaperBars, cls: "diapers", aria: f("diapersAria", { list: daily.map((d) => `${d.diapers.wet}/${d.diapers.dirty}`).join(", ") }) })}
+      ${legend}`;
+
+    // Sleep per day, in hours.
+    const hours = (minutes) => Math.round(((minutes ?? 0) / 60) * 10) / 10;
+    const sleepBars = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: hours(d.sleep.minutes) }] }));
+    const sleepAvg = avgOf(done(daily).map((d) => d.sleep.minutes ?? 0));
+    $("#t-sleep").innerHTML = `${header(fh("sleepPerDay"), sleepAvg === null ? "—" : duration(sleepAvg))}
+      ${barChart({ bars: sleepBars, cls: "sleep", format: (v) => String(v), aria: f("sleepAria", { list: sleepBars.map((b) => b.parts[0].value).join(", ") }) })}
+      <p class="small muted">${fh("sleepNote")}</p>`;
 
     // Daily table
     const weightOn = (day) => weights.events.find((e) => dateOf(e.occurredAt) === day)?.weight ?? "—";

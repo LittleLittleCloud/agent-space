@@ -81,6 +81,18 @@
 .chart.jaundice .pt.last { stroke: var(--jaundice-mark); }
 .chart.bars rect { fill: var(--feed-mark); }
 .chart.bars rect.current { fill: var(--feed-soft); stroke: var(--feed-mark); stroke-width: 1.5; }
+.chart text.tight { font-size: 10px; }
+.chart.bars rect.wet { fill: var(--diaper-mark); }
+.chart.bars rect.wet.current { fill: var(--diaper-soft); stroke: var(--diaper-mark); }
+.chart.bars rect.dirty { fill: var(--feed-mark); }
+.chart.bars rect.dirty.current { fill: var(--feed-soft); stroke: var(--feed-mark); }
+.chart.sleep rect { fill: var(--sleep-mark); }
+.chart.sleep rect.current { fill: var(--sleep-soft); stroke: var(--sleep-mark); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend .sw.wet { background: var(--diaper-mark); }
+.legend .sw.dirty { background: var(--feed-mark); }
 
 /* Growth guide */
 .g-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
