@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.4.2",
+    date: "2026-11-25",
+    notes: {
+      en: [
+        "Bath log: record when your baby had a bath, and optionally how long it took, from More → Bath or by telling your agent (\"gave her a bath, 10 minutes\"). The home page shows when the last bath was.",
+        "New agent tool: log_bath. summarize now includes today's baths and the last bath; baths can be edited, deleted, undone and imported like other entries.",
+      ],
+      "zh-CN": [
+        "洗澡记录：可以记录宝宝什么时候洗了澡、洗了多久（可选）。点「更多 → 洗澡」，或者告诉 agent「刚给宝宝洗了澡，10 分钟」。首页会显示上次洗澡的时间。",
+        "新增 agent 工具：log_bath。summarize 会返回今天洗了几次澡和上次洗澡的时间；洗澡记录和其他记录一样可以修改、删除、撤销和导入。",
+      ],
+    },
+  },
+  {
     version: "v0.4.1",
     date: "2026-11-25",
     notes: {
