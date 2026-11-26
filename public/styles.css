@@ -26,6 +26,7 @@
   --sleep: #4c3f9e; --sleep-soft: #ece9fa; --sleep-ink: #2e2569; --sleep-mark: #7466c9;
   --weight: #2f6f5e; --weight-soft: #e2f0ea; --weight-ink: #1f4f42; --weight-mark: #2f6f5e;
   --jaundice: #8a6a00; --jaundice-soft: #fbf3d0; --jaundice-ink: #6b5200; --jaundice-mark: #a16207;
+  --bath: #0e7490; --bath-soft: #ddf3f7; --bath-ink: #0b5566; --bath-mark: #0891b2;
 
   --radius-lg: 20px;
   --radius: 14px;
@@ -61,6 +62,7 @@
     --sleep: #b1a8ec; --sleep-soft: #26213f; --sleep-ink: #d6d0f7; --sleep-mark: #8c80d9;
     --weight: #7cc4ae; --weight-soft: #1f3a31; --weight-ink: #a6dccb; --weight-mark: #7cc4ae;
     --jaundice: #e3c55b; --jaundice-soft: #2e2a14; --jaundice-ink: #f0dc94; --jaundice-mark: #d4a93a;
+    --bath: #6fd0e2; --bath-soft: #13303a; --bath-ink: #a9e5f0; --bath-mark: #45b7cc;
     --shadow: none;
     --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
     color-scheme: dark;
@@ -230,6 +232,7 @@ body.plain { min-height: 100vh; display: flex; flex-direction: column; }
 .k-sleep { background: var(--sleep-soft); color: var(--sleep); }
 .k-weight { background: var(--weight-soft); color: var(--weight); }
 .k-jaundice { background: var(--jaundice-soft); color: var(--jaundice); }
+.k-bath { background: var(--bath-soft); color: var(--bath); }
 
 /* List rows -------------------------------------------------------------------- */
 .list { display: flex; flex-direction: column; }

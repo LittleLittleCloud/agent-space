@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const FEEDING_KINDS = ["feed", "diaper", "sleep", "weight", "jaundice"] as const;
+export const FEEDING_KINDS = ["feed", "diaper", "sleep", "weight", "jaundice", "bath"] as const;
 export const FEED_METHODS = ["breast_left", "breast_right", "bottle_breastmilk", "bottle_formula", "solid"] as const;
 export const DIAPER_KINDS = ["wet", "dirty", "both"] as const;
 export const DIAPER_AMOUNTS = ["small", "normal", "large"] as const;
