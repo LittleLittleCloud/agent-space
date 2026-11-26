@@ -50,6 +50,13 @@
       "when": 1795562322690,
       "tag": "0006_custom_items",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795720486411,
+      "tag": "0007_blobs",
+      "breakpoints": true
     }
   ]
 }

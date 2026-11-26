@@ -4,7 +4,11 @@ export type ErrorCode =
   | "invalid_input"
   | "conflict"
   | "space_required"
-  | "nothing_to_undo";
+  | "nothing_to_undo"
+  | "payload_too_large"
+  | "unsupported_media_type"
+  | "quota_exceeded"
+  | "rate_limited";
 
 /** An expected failure surfaced to agents (as an MCP tool error) and to the web API. */
 export class SpaceError extends Error {
@@ -20,7 +24,7 @@ export class SpaceError extends Error {
     return { error: { code: this.code, message: this.message, ...(this.details ?? {}) } };
   }
 
-  get httpStatus(): 400 | 403 | 404 | 409 {
+  get httpStatus(): 400 | 403 | 404 | 409 | 413 | 415 | 429 {
     switch (this.code) {
       case "not_found":
         return 404;
@@ -28,6 +32,13 @@ export class SpaceError extends Error {
         return 403;
       case "conflict":
         return 409;
+      case "payload_too_large":
+      case "quota_exceeded":
+        return 413;
+      case "unsupported_media_type":
+        return 415;
+      case "rate_limited":
+        return 429;
       default:
         return 400;
     }

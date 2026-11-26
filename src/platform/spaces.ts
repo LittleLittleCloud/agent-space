@@ -14,6 +14,7 @@ import {
 import type { Env } from "../env";
 import { isLocale, LOCALES, type Locale } from "../i18n";
 import { randomToken, sha256 } from "../lib/crypto";
+import { deleteSpaceBlobStatements } from "./blobs";
 import { spaceTypes } from "../spaces/registry";
 import { SpaceError } from "./errors";
 import { canGrantRole, canManageMember, hasRole, type Role } from "./roles";
@@ -165,10 +166,20 @@ export async function updateSpace(env: Env, actor: Actor, target: SpaceRecord, i
 export async function deleteSpace(env: Env, actor: Actor, target: SpaceRecord) {
   if (actor.role !== "owner") throw new SpaceError("forbidden", "Only the owner can delete a space.");
   const type = requireSpaceType(target.type);
-  await env.DB.batch([
+  const blobStatements = deleteSpaceBlobStatements(env, target.id, new Date());
+  const results = await env.DB.batch([
+    ...blobStatements,
     ...type.deleteSpaceData(env, target.id),
     env.DB.prepare("DELETE FROM space WHERE id = ?").bind(target.id),
   ]);
+  // A tombstone was written: start deleting the files now; the cron sweep retries.
+  if (results[0]?.meta.changes) {
+    try {
+      await env.NOTIFY_QUEUE.send({ kind: "purge_space", spaceId: target.id });
+    } catch (error) {
+      console.error("purge_space enqueue failed; the sweep will pick it up", error);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

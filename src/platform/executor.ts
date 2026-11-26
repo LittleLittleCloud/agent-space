@@ -106,6 +106,10 @@ export async function executeTool(
       const prior = await findReplay(env, space.id, clientRequestId, actor, tool.name);
       if (prior) return prior;
     }
+    // Another write attached the same file first (blob_ref's primary key).
+    if (/blob_ref/.test(String(error))) {
+      throw new SpaceError("conflict", "A file in this request was just attached to another record.");
+    }
     throw error;
   }
   const seq = (results[plan.statements.length + 1]?.results[0] as { seq: number } | undefined)?.seq;
