@@ -101,7 +101,7 @@ describe("import_events", () => {
     expect(partial.body.result.rows[7]).toMatchObject({ status: "invalid", error: "endedAt must be after occurredAt." });
 
     // Structurally broken rows are refused before anything is planned.
-    expect((await tool(mom, spaceId, "import_events", { events: [{ kind: "bath", occurredAt: hoursAgo(1) }] })).status).toBe(400);
+    expect((await tool(mom, spaceId, "import_events", { events: [{ kind: "pumping", occurredAt: hoursAgo(1) }] })).status).toBe(400);
     expect((await tool(mom, spaceId, "import_events", { events: [{ kind: "diaper", diaper: "wet" }] })).status).toBe(400);
   });
 

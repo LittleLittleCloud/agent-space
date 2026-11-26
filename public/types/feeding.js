@@ -50,7 +50,7 @@ const side = (method) => f(method === "breast_left" ? "sideL" : "sideR");
 
 function dot(e, cls = "") {
   if (isBreast(e)) return `<span class="dot k-feed ${cls}" aria-hidden="true">${esc(side(e.method))}</span>`;
-  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"] };
+  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"] };
   const [k, name] = map[e.kind] ?? ["", "plus"];
   return `<span class="dot ${k} ${cls}" aria-hidden="true">${icon(name, 18)}</span>`;
 }
@@ -77,6 +77,8 @@ function title(e) {
       return f("weightTitle", { value: e.weight });
     case "jaundice":
       return f("jaundiceTitle", { value: e.bilirubin, method: f(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`) });
+    case "bath":
+      return e.endedAt ? f("bathTitleFor", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("bathTitle");
     default:
       return e.kind;
   }
@@ -132,6 +134,7 @@ function renderHome(ctx) {
       <div class="feed-side">
         <section class="sleep-card" id="f-sleep"></section>
         <section class="card mini-card" id="f-diaper"></section>
+        <section class="card mini-card" id="f-bath" hidden></section>
       </div>
     </div>
     ${
@@ -289,6 +292,28 @@ function renderHome(ctx) {
     });
   };
 
+  const bathSheet = () =>
+    openSheet({
+      title: f("bath"),
+      submitLabel: f("save"),
+      body: `<div class="stack-sm"><span class="field-label">${fh("bathDuration")}</span>
+          <div class="choices" style="--n:4" data-group="duration">${[5, 10, 15, 20]
+            .map((n) => `<button type="button" class="choice-btn" data-value="${n}" aria-pressed="false">${fh("minutesN", { n })}</button>`)
+            .join("")}</div></div>
+        ${whenField(tz)}`,
+      onMount: (dialog, form) => {
+        const getDuration = choiceGroup($('[data-group="duration"]', form));
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const minutes = getDuration();
+          const input = { occurredAt: getWhen() };
+          if (minutes) input.durationMin = Number(minutes);
+          await write("log_bath", input, f("loggedBath"));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+
   const moreSheet = () => {
     const option = (action, dotHtml, label) => `<button type="button" class="list-row" data-more="${action}" style="border-radius:12px">${dotHtml}<span class="text"><span class="title">${label}</span></span>${icon("chevronRight", 18)}</button>`;
     openSheet({
@@ -296,6 +321,7 @@ function renderHome(ctx) {
       body: `<div class="list">
         ${option("weight", `<span class="dot k-weight">${icon("scale", 18)}</span>`, fh("weight"))}
         ${option("jaundice", `<span class="dot k-jaundice">${icon("sun", 18)}</span>`, fh("jaundice"))}
+        ${option("bath", `<span class="dot k-bath">${icon("bath", 18)}</span>`, fh("bath"))}
         ${option("solid", `<span class="dot k-feed">${icon("spoon", 18)}</span>`, fh("solidTitle"))}
         ${option("undo", `<span class="dot">${icon("undo", 18)}</span>`, fh("undoLast"))}
       </div>`,
@@ -305,6 +331,7 @@ function renderHome(ctx) {
             dialog.close();
             const action = b.dataset.more;
             if (action === "weight" || action === "jaundice") measureSheet(action);
+            else if (action === "bath") bathSheet();
             else if (action === "solid") quick("log_feed", { method: "solid" }, f("loggedSolid"));
             else undo();
           }),
@@ -391,6 +418,16 @@ function renderHome(ctx) {
       <span class="small muted">${s.lastDiaper ? esc(ago(s.lastDiaper.minutesAgo)) : ""}</span>`;
   }
 
+  function renderBath() {
+    const { s, today } = state;
+    const el = $("#f-bath");
+    el.hidden = !s.lastBath;
+    if (!s.lastBath) return;
+    el.innerHTML = `<span class="text"><span class="small muted">${fh("lastBath")}</span>
+      <span class="title">${esc(dayLabel(dateOf(s.lastBath.at), today))} ${esc(clock(s.lastBath.at))}</span></span>
+      <span class="small muted">${esc(ago(s.lastBath.minutesAgo))}</span>`;
+  }
+
   function renderToday() {
     const { s, events, nowMs, today } = state;
     const start = localMs(`${today} 00:00`);
@@ -470,6 +507,7 @@ function renderHome(ctx) {
     renderStatus();
     renderSleep();
     renderDiaper();
+    renderBath();
     renderToday();
     renderRecent();
     renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true, you, timeZone: tz }).catch(() => {});

@@ -74,6 +74,8 @@ const text = {
     amount: { small: "少量", normal: "正常", large: "大量" } as Record<DiaperAmount, string>,
     withAmount: (what: string, amount: string) => `${what}（${amount}）`,
     jaundiceLog: (who: string, what: string, at: string) => `${who} 记录黄疸值：${what}（${at}）`,
+    bathLog: (who: string, at: string) => `${who} 记录洗澡（${at}）`,
+    bathLogFor: (who: string, at: string, length: string) => `${who} 记录洗澡（${at}，${length}）`,
     bilirubinMethod: { transcutaneous: "经皮", serum: "血清" } as Record<BilirubinMethod, string>,
     imported: (who: string, n: number) => `${who} 导入了 ${n} 条历史记录`,
   },
@@ -97,6 +99,8 @@ const text = {
     amount: { small: "small", normal: "normal", large: "large" } as Record<DiaperAmount, string>,
     withAmount: (what: string, amount: string) => `${what} (${amount})`,
     jaundiceLog: (who: string, what: string, at: string) => `${who} logged bilirubin: ${what} at ${at}`,
+    bathLog: (who: string, at: string) => `${who} logged a bath at ${at}`,
+    bathLogFor: (who: string, at: string, length: string) => `${who} logged a ${length} bath at ${at}`,
     bilirubinMethod: { transcutaneous: "skin meter", serum: "blood test" } as Record<BilirubinMethod, string>,
     imported: (who: string, n: number) => `${who} imported ${n} past ${n === 1 ? "entry" : "entries"}`,
   },
@@ -215,6 +219,10 @@ function describeEvent(ctx: ToolContext, event: Event): string {
   }
   if (event.kind === "diaper") return tx.diaperLog(ctx.actor.displayName, describeDiaper(ctx, event), at);
   if (event.kind === "jaundice") return tx.jaundiceLog(ctx.actor.displayName, describeBilirubin(ctx, event), at);
+  if (event.kind === "bath") {
+    if (!event.endedAt) return tx.bathLog(ctx.actor.displayName, at);
+    return tx.bathLogFor(ctx.actor.displayName, at, tx.minutes(Math.round((event.endedAt.getTime() - event.occurredAt.getTime()) / 60000)));
+  }
   if (event.endedAt) {
     return tx.sleepEnd(
       ctx.actor.displayName,
@@ -479,6 +487,33 @@ const logJaundice: WriteTool<{
   },
 };
 
+const bathDuration = z.number().int().positive().max(120).optional().describe("How long the bath took, in minutes");
+
+const logBath: WriteTool<{ durationMin: typeof bathDuration; occurredAt: ReturnType<typeof time>; note: typeof note }> = {
+  kind: "write",
+  name: "log_bath",
+  title: "Log a bath",
+  description: "Record a bath, optionally with how many minutes it took. summarize reports when the last bath was.",
+  minRole: "member",
+  input: {
+    durationMin: bathDuration,
+    occurredAt: time("When the bath started"),
+    note,
+  },
+  async plan(ctx, input) {
+    const occurredAt = parseTime(ctx, input.occurredAt, "occurredAt");
+    return createPlan(
+      ctx,
+      newEvent(ctx, {
+        kind: "bath",
+        occurredAt,
+        endedAt: input.durationMin ? new Date(occurredAt.getTime() + input.durationMin * 60_000) : null,
+        note: input.note ?? null,
+      }),
+    );
+  },
+};
+
 const weightUnit = z.enum(WEIGHT_UNITS).optional().describe("Unit of weight. Defaults to the space's weight unit.");
 const lengthUnit = z.enum(LENGTH_UNITS).optional().describe("Unit of length and head circumference. Defaults to the space's length unit.");
 
@@ -689,6 +724,7 @@ const updateEvent: WriteTool<{
     if (before.kind === "weight" && (input.amount !== undefined || input.endedAt !== undefined)) {
       throw new SpaceError("invalid_input", "amount and endedAt do not apply to weight entries.");
     }
+    if (before.kind === "bath" && input.amount !== undefined) throw new SpaceError("invalid_input", "amount does not apply to baths.");
     if (before.deletedAt) throw new SpaceError("conflict", "That entry was deleted.");
     assertCanEdit(ctx, before);
     const after: Event = { ...before, updatedAt: ctx.now };
@@ -859,6 +895,7 @@ const importRow = z.discriminatedUnion("kind", [
     note,
   }),
   z.strictObject({ kind: z.literal("sleep"), occurredAt: importTime("When the baby fell asleep"), endedAt: importTime("When the baby woke up"), note }),
+  z.strictObject({ kind: z.literal("bath"), durationMin: bathDuration, occurredAt: importTime("When the bath started"), note }),
   z.strictObject({
     kind: z.literal("weight"),
     weight: z.number().positive(),
@@ -893,6 +930,8 @@ function importedEvent(ctx: ToolContext, row: ImportRow): Event {
       if (endedAt.getTime() <= occurredAt.getTime()) throw new SpaceError("invalid_input", "endedAt must be after occurredAt.");
       return newEvent(ctx, { ...common, kind: "sleep", endedAt });
     }
+    case "bath":
+      return newEvent(ctx, { ...common, kind: "bath", endedAt: row.durationMin ? new Date(occurredAt.getTime() + row.durationMin * 60_000) : null });
     case "weight":
       return newEvent(ctx, {
         ...common,
@@ -928,7 +967,7 @@ const importShape = {
     .array(importRow)
     .min(1)
     .max(MAX_IMPORT_ROWS)
-    .describe("Past entries, each { kind: feed | diaper | sleep | weight | jaundice, ...the same fields as log_feed / log_diaper / log_weight / log_jaundice }. occurredAt is required; sleeps need endedAt."),
+    .describe("Past entries, each { kind: feed | diaper | sleep | weight | jaundice | bath, ...the same fields as log_feed / log_diaper / log_weight / log_jaundice / log_bath }. occurredAt is required; sleeps need endedAt."),
   atomic: z.boolean().default(true).describe("true (default): if any row is invalid, nothing is imported. false: import the valid rows and report the invalid ones."),
   dryRun: z.boolean().default(false).describe("Validate and return what would be stored without writing anything."),
 };
@@ -1038,7 +1077,7 @@ function undoImport(ctx: ToolContext, target: { seq: number; entityId: string; s
 }
 
 const listEvents: ReadTool<{
-  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight"; jaundice: "jaundice" }>>;
+  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight"; jaundice: "jaundice"; bath: "bath" }>>;
   from: z.ZodOptional<z.ZodString>;
   to: z.ZodOptional<z.ZodString>;
   limit: z.ZodDefault<z.ZodNumber>;
@@ -1083,9 +1122,9 @@ const listEvents: ReadTool<{
 const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodOptional<z.ZodNumber> }> = {
   kind: "read",
   name: "summarize",
-  title: "Summarize feeds, diapers, sleep, growth and jaundice",
+  title: "Summarize feeds, diapers, sleep, baths, growth and jaundice",
   description:
-    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed and diaper, growth (latest weight and change since birth weight) and jaundice (latest bilirubin, change since the previous reading, age in hours). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed, diaper and bath, growth (latest weight and change since birth weight) and jaundice (latest bilirubin, change since the previous reading, age in hours). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -1116,14 +1155,14 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       .filter((r) => r.kind === "sleep")
       .reduce((sum, s) => sum + (Math.min((s.endedAt ?? ctx.now).getTime(), to.getTime()) - s.occurredAt.getTime()), 0);
 
-    const latest = async (kind: "feed" | "diaper" | "weight") =>
+    const latest = async (kind: "feed" | "diaper" | "weight" | "bath") =>
       ctx.db
         .select()
         .from(feedingEvent)
         .where(and(eq(feedingEvent.spaceId, ctx.space.id), eq(feedingEvent.kind, kind), isNull(feedingEvent.deletedAt), lte(feedingEvent.occurredAt, ctx.now)))
         .orderBy(desc(feedingEvent.occurredAt))
         .get();
-    const [lastFeed, lastDiaper, open, lastWeight] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight")]);
+    const [lastFeed, lastDiaper, open, lastWeight, lastBath] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight"), latest("bath")]);
     const since = (e: Event | undefined) =>
       e
         ? {
@@ -1146,8 +1185,10 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
         minutes: Math.round(Math.max(0, sleepMs) / 60_000),
         sleepingNow: open ? { since: formatSpaceTime(open.occurredAt, tz) } : null,
       },
+      baths: { count: rows.filter((r) => r.kind === "bath").length },
       lastFeed: since(lastFeed),
       lastDiaper: since(lastDiaper),
+      lastBath: since(lastBath),
       growth: growthSummary(ctx, lastWeight),
       jaundice: await jaundiceSummary(ctx),
     };
@@ -1220,15 +1261,15 @@ export const feedingSpace = defineSpaceType({
   id: "feeding",
   displayName: { en: "Baby feeding log", "zh-CN": "宝宝喂养记录" },
   description: {
-    en: "A shared log of feeds, diaper changes, sleep, growth and jaundice for one baby.",
-    "zh-CN": "一个宝宝的共享记录：喂奶、换尿布、睡眠、生长和黄疸。",
+    en: "A shared log of feeds, diaper changes, sleep, baths, growth and jaundice for one baby.",
+    "zh-CN": "一个宝宝的共享记录：喂奶、换尿布、睡眠、洗澡、生长和黄疸。",
   },
   uiMessages: feedingUiMessages,
   webViews: ["trends", "growth"],
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
-    "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end.",
+    "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end; 'gave her a bath' / '洗澡了' → log_bath (+durationMin if they say how long).",
     "After every write, repeat the stored entry back to the user. If they say it is wrong, call update_event, or undo_last for their latest change.",
     "Moving from another app: convert its export to import_events rows (dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
     "Diapers: 'wet normal, a little poop' → log_diaper diaper=both wetAmount=normal dirtyAmount=small.",
@@ -1241,7 +1282,7 @@ export const feedingSpace = defineSpaceType({
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools, ...customTools],
+  tools: [logFeed, logDiaper, logSleep, logWeight, logJaundice, logBath, setBirthInfo, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools, ...customTools],
   reminders: feedingReminders,
   reminderKinds: FEEDING_REMINDER_KINDS,
   deleteSpaceData: (env, spaceId) => [
