@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.4.3",
+    date: "2026-11-26",
+    notes: {
+      en: [
+        "Trends: two new cards. Diaper changes per day shows wet (pee) and dirty (poop) side by side with each one's daily average; sleep per day shows hours slept. Averages leave out today, which isn't over yet.",
+      ],
+      "zh-CN": [
+        "趋势页新增两张卡片：「每日换尿布」并排显示每天尿和便的次数及各自的日均值；「每日睡眠」显示每天睡了几小时。平均值不含还没过完的今天。",
+      ],
+    },
+  },
+  {
     version: "v0.4.2",
     date: "2026-11-25",
     notes: {
