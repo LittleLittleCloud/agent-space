@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import * as z from "zod/v4";
 
 import { blob, membership } from "../../db/schema";
@@ -17,7 +17,9 @@ import {
   type ToolContext,
   type WritePlan,
   type WriteTool,
+  withImages,
 } from "../../platform/space-type";
+import { MAX_RESULT_IMAGES } from "../../platform/blobs";
 import { AGENDA_BANDS } from "./guide/agenda";
 import { daysBetween, monthAnniversary, monthsOld } from "./guide/age";
 import { feedingPhoto } from "./schema";
@@ -347,7 +349,50 @@ const listPhotos: ReadTool<typeof listPhotosShape> = {
   },
 };
 
-export const photoReadTools = [listPhotos];
+const getPhotoShape = {
+  photoIds: z.array(z.string()).min(1).max(MAX_RESULT_IMAGES).describe(`Ids from list_photos, at most ${MAX_RESULT_IMAGES}`),
+};
+
+const getPhoto: ReadTool<typeof getPhotoShape> = {
+  kind: "read",
+  name: "get_photo",
+  title: "Look at album photos",
+  description: `Returns up to ${MAX_RESULT_IMAGES} album photos as images (display size) with the same metadata as list_photos. Use it when the user wants to see a photo or asks what is in one.`,
+  minRole: "viewer",
+  input: getPhotoShape,
+  async run(ctx, input) {
+    const ids = [...new Set(input.photoIds)];
+    const rows = await ctx.db
+      .select({ photo: feedingPhoto, uploadedBy: membership.displayName })
+      .from(feedingPhoto)
+      .leftJoin(membership, and(eq(membership.spaceId, feedingPhoto.spaceId), eq(membership.userId, feedingPhoto.createdBy)))
+      .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), inArray(feedingPhoto.id, ids)));
+    const byId = new Map(rows.map((r) => [r.photo.id, r]));
+    const missing = ids.filter((id) => !byId.has(id));
+    if (missing.length) throw new SpaceError("not_found", `Photo not found in this space: ${missing.join(", ")}.`);
+    const found = ids.map((id) => byId.get(id)!);
+    return withImages(
+      { photos: found.map((r) => presentPhoto(ctx, r.photo, r.uploadedBy ?? "former member")) },
+      found.map((r) => ({ blobId: r.photo.blobId, variant: "display" as const })),
+    );
+  },
+};
+
+const getUploadPage: ReadTool<Record<string, never>> = {
+  kind: "read",
+  name: "get_upload_page",
+  title: "Link to upload photos",
+  description:
+    "A link to the album's upload page. Give it to the user when they want to add photos from their phone or computer, or when an image is too large to pass to add_photo. They pick the photos there; every family member sees them in the album.",
+  minRole: "member",
+  input: {},
+  async run(ctx) {
+    const url = new URL(`/spaces/${ctx.space.id}/album?upload=1`, ctx.env.APP_URL).toString();
+    return { url, maxPhotosPerUpload: MAX_PHOTOS_PER_CALL };
+  },
+};
+
+export const photoReadTools = [listPhotos, getPhoto, getUploadPage];
 
 // ---------------------------------------------------------------------------
 // Undo (called by undo_last)

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MILESTONE_KEYS } from "../src/spaces/feeding/photos";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
-import { addMember, apiCall, appEnv, BASE, callTool, connectAgent, createFeedingSpace, request, signUp, type TestUser } from "./helpers";
+import { addMember, apiCall, appEnv, BASE, callTool, connectAgent, createFeedingSpace, request, rpc, signUp, type TestUser } from "./helpers";
 
 const JPEG = Uint8Array.from(atob(JPEG_WITH_GPS_BASE64), (c) => c.charCodeAt(0));
 /** Same picture, different bytes: dedup would otherwise hand back the first blob. */
@@ -219,5 +219,42 @@ describe("album photos", () => {
 
     const stranger = await signUp("Stranger");
     expect((await tool(stranger, spaceId, "list_photos")).status).toBe(404);
+  });
+
+  it("shows photos to agents as images with get_photo, at most 4, never deleted ones", async () => {
+    const { mom, spaceId } = await setup();
+    const grandma = await addMember(mom, spaceId, "viewer", "外婆");
+    const [first, second] = await addTwo(mom, spaceId);
+    const agent = await connectAgent(grandma, spaceId);
+
+    const response = await rpc(agent, `/mcp/spaces/${spaceId}`, "tools/call", { name: "get_photo", arguments: { photoIds: [second!.id, first!.id] } });
+    const { result } = await response.json<{ result: { content: { type: string; text?: string; mimeType?: string }[]; isError?: boolean } }>();
+    expect(result.isError ?? false).toBe(false);
+    expect(result.content.map((c) => c.type)).toEqual(["text", "image", "image"]);
+    expect(result.content[1]!.mimeType).toBe("image/webp");
+    const value = JSON.parse(result.content[0]!.text!) as { photos: Photo[] };
+    expect(value.photos.map((p) => p.id)).toEqual([second!.id, first!.id]);
+    expect(value.photos[1]).toMatchObject({ caption: "第一次翻身", milestoneKey: "first_roll" });
+
+    // The web app gets the same metadata without image data.
+    const web = await tool(mom, spaceId, "get_photo", { photoIds: [first!.id] });
+    expect(web.status).toBe(200);
+    expect(web.body.result!.photos[0].urls.display).toContain(first!.blobId);
+    expect((web.body as Record<string, unknown>).images).toBeUndefined();
+
+    await tool(mom, spaceId, "delete_photo", { photoId: first!.id });
+    const gone = await callTool(agent, `/mcp/spaces/${spaceId}`, "get_photo", { photoIds: [first!.id] });
+    expect(gone.value.error.code).toBe("not_found");
+    const tooMany = await tool(mom, spaceId, "get_photo", { photoIds: ["a", "b", "c", "d", "e"] });
+    expect(tooMany.body.error?.code).toBe("invalid_input");
+  });
+
+  it("gives members a link to the upload page; viewers can't upload", async () => {
+    const { mom, spaceId } = await setup();
+    const grandma = await addMember(mom, spaceId, "viewer", "外婆");
+    const link = await tool(mom, spaceId, "get_upload_page");
+    expect(link.status).toBe(200);
+    expect(link.body.result).toEqual({ url: `${new URL(`/spaces/${spaceId}/album?upload=1`, appEnv.APP_URL)}`, maxPhotosPerUpload: 20 });
+    expect((await tool(grandma, spaceId, "get_upload_page")).status).toBe(403);
   });
 });

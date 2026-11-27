@@ -1282,7 +1282,7 @@ export const feedingSpace = defineSpaceType({
     "Growth guide: 'what should we work on this month', 'is it normal that…' → get_milestones (milestones, activities, warning signs, each with sources). Never judge whether development is normal; relay the sources and suggest asking the doctor. Due date for preemies → set_birth_info dueDate. Which sources to show → set_guide_settings (admins).",
     "Growth to-dos: 'what should we do today' → get_agenda; 'we did tummy time', 'she smiled for the first time' → check_agenda_item (key from get_agenda; happenedOn for first_* items). Repeat back what you checked off.",
     "Family to-dos: 'pediatrician visit next Wednesday at 10:30' → add_agenda_item (resolve the date with localNow; read back date and time); 'move it to Thursday' → update_agenda_item; 'we went' → check_agenda_item key custom:<id>.",
-    "Album: photos live in a shared album (list_photos to find them; add_photo for a small image you have as bytes; update_photo / delete_photo; undo_last restores). milestoneKey links a photo to a first time such as first_roll.",
+    "Album: photos live in a shared album (list_photos to find them, get_photo to see up to 4; add_photo for a small image you have as bytes, otherwise get_upload_page gives the user a link to pick photos; update_photo / delete_photo; undo_last restores). milestoneKey links a photo to a first time such as first_roll.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
