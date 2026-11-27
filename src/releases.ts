@@ -18,13 +18,13 @@ export const RELEASES: Release[] = [
     date: "2026-11-26",
     notes: {
       en: [
-        "Family album: a new Album tab where everyone in the family can add photos of the baby, up to 20 at a time. Photos are grouped by the baby's age (first week, first month, 2 months…), show who added them, and open full size with swipe. Location data is removed from every photo. You can edit the caption, time or first-time tag of your own photos (admins can edit anyone's), and delete with Undo.",
+        "Family album: a new Album tab where everyone in the family can add photos of the baby, up to 20 at a time. Photos are grouped by the baby's age (first week, first month, 2 months…), show who added them, and open full size with swipe. The home page shows the latest photos. Location data is removed from every photo. You can edit the caption, time or first-time tag of your own photos (admins can edit anyone's), and delete with Undo.",
         "First times: tag a photo as the first smile, first roll or first steps. The matching to-do on the Growth page shows the photo and counts as done; with no photo yet, Add a photo takes you straight to the upload.",
         "When someone adds photos, the rest of the family gets a notification that opens the album, showing the first photo where the browser supports it.",
         "Agents can see the album too: list_photos finds photos, get_photo shows up to 4 as images, add_photo adds a small photo you send in chat, and get_upload_page gives you a link to pick photos on your phone. update_photo and delete_photo change them, undo_last reverts, and summarize mentions photos added this week.",
       ],
       "zh-CN": [
-        "全家相册：新增「相册」页，家里每个人都可以添加宝宝的照片，一次最多 20 张。照片按宝宝的月龄分组（出生第一周、第一个月、2 个月……），显示是谁添加的，点开可以看大图、左右滑动。所有照片的位置信息都会被去掉。自己添加的照片可以修改说明、时间和「第一次」标签（管理员可以修改所有人的），删除后可以撤销。",
+        "全家相册：新增「相册」页，家里每个人都可以添加宝宝的照片，一次最多 20 张。照片按宝宝的月龄分组（出生第一周、第一个月、2 个月……），显示是谁添加的，点开可以看大图、左右滑动。首页会显示最新照片。所有照片的位置信息都会被去掉。自己添加的照片可以修改说明、时间和「第一次」标签（管理员可以修改所有人的），删除后可以撤销。",
         "第一次：可以把照片标记为第一次笑、第一次翻身或第一次走路。「成长」页上对应的待办会显示这张照片并自动完成；还没有照片时，点「添加照片」直接去上传。",
         "有人添加照片时，其他家人会收到通知，点开就是相册；浏览器支持的话，通知里会显示第一张照片。",
         "agent 也能看相册：list_photos 查照片，get_photo 一次最多看 4 张，add_photo 添加你在对话里发的小图，get_upload_page 给你一个在手机上选照片的链接。update_photo 和 delete_photo 用来修改和删除，undo_last 可以撤销，summarize 会提到这周新加的照片。",

@@ -154,6 +154,7 @@ function renderHome(ctx) {
         : ""
     }
     <section class="card stack-sm" id="f-agenda" hidden></section>
+    <section class="card stack-sm" id="f-photos" hidden></section>
     <div class="cols">
       <section class="card main" id="f-today"></section>
       <section class="card flush side" id="f-recent"></section>
@@ -512,6 +513,31 @@ function renderHome(ctx) {
     renderToday();
     renderRecent();
     renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true, you, timeZone: tz }).catch(() => {});
+    renderPhotos().catch(() => {});
+  }
+
+  // Latest photos: a strip of the newest album photos; tapping one opens it in the album.
+  let shownPhotos = null;
+  async function renderPhotos() {
+    const box = $("#f-photos");
+    const { photos } = await tool(spaceId, "list_photos", { limit: HOME_PHOTOS });
+    const key = photos.map((p) => p.id).join(",");
+    if (key === shownPhotos) return; // unchanged: don't reload the images
+    shownPhotos = key;
+    const album = `/spaces/${encodeURIComponent(spaceId)}/album`;
+    if (!photos.length && !canWrite) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = `<div class="card-head"><h2>${fh("photos.title")}</h2>${photos.length ? `<a class="small" href="${esc(album)}">${fh("agenda.seeAll")}</a>` : ""}</div>
+      ${
+        photos.length
+          ? `<div class="h-photos">${photos
+              .map((p) => `<a href="${esc(`${album}?photo=${encodeURIComponent(p.id)}`)}" aria-label="${esc([p.caption, p.takenAt].filter(Boolean).join(" · "))}"><img src="${esc(p.urls.thumb)}" alt="" loading="lazy" /></a>`)
+              .join("")}</div>`
+          : `<p class="small muted">${fh("photos.empty")}</p><a class="btn sm ghost h-photos-add" href="${esc(`${album}?upload=1`)}">${icon("plus", 16)}${fh("album.upload")}</a>`
+      }`;
   }
 
   return { refresh };
@@ -963,6 +989,9 @@ function renderGrowth(ctx) {
 
   return { refresh };
 }
+
+/** Photos in the home page's latest-photos strip. */
+const HOME_PHOTOS = 6;
 
 export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth, album: renderAlbum };
 

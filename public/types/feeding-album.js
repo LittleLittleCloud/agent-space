@@ -105,6 +105,8 @@ export function renderAlbum(ctx) {
   const isAdmin = RANK[you.role] >= RANK.admin;
   const params = new URLSearchParams(location.search);
   const askedToUpload = params.has("upload");
+  // From the home page's latest photos: open that photo once the grid has loaded.
+  let openPhoto = params.get("photo");
   // From a first-time to-do: show its photos, and link new uploads to it.
   const linkTo = /^first_[a-z_]+$/.test(params.get("milestone") ?? "") ? params.get("milestone") : null;
   const canEdit = (photo) => photo.uploadedByYou || isAdmin;
@@ -381,6 +383,14 @@ export function renderAlbum(ctx) {
       // Don't redraw under an open viewer or an upload in progress.
       if (busy || $("dialog.al-viewer[open]")) return;
       await reload();
+      if (openPhoto) {
+        const index = photos.findIndex((p) => p.id === openPhoto);
+        openPhoto = null;
+        const url = new URL(location.href);
+        url.searchParams.delete("photo");
+        history.replaceState(history.state, "", url);
+        if (index >= 0) openViewer(index);
+      }
     },
   };
 }
