@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { dispatchNotification } from "../src/push/notify";
+import type { PushTarget } from "../src/push/webpush";
 import { MILESTONE_KEYS } from "../src/spaces/feeding/photos";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
 import { addMember, apiCall, appEnv, BASE, callTool, connectAgent, createFeedingSpace, request, rpc, signUp, type TestUser } from "./helpers";
@@ -256,5 +258,64 @@ describe("album photos", () => {
     expect(link.status).toBe(200);
     expect(link.body.result).toEqual({ url: `${new URL(`/spaces/${spaceId}/album?upload=1`, appEnv.APP_URL)}`, maxPhotosPerUpload: 20 });
     expect((await tool(grandma, spaceId, "get_upload_page")).status).toBe(403);
+  });
+
+  it("links first-time photos to the to-dos: the item counts as done and shows them", async () => {
+    const { mom, spaceId } = await setup();
+    // About 10 weeks old, so first_smile is on the agenda.
+    const birthDate = new Date(Date.now() - 70 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
+    expect((await tool(mom, spaceId, "set_birth_info", { birthDate })).status).toBe(200);
+    const smileItem = async () => ((await tool(mom, spaceId, "get_agenda")).body.result!.items as any[]).find((i) => i.key === "first_smile");
+
+    expect(await smileItem()).toMatchObject({ done: false, doneByPhoto: false, photos: [] });
+    const blobId = await upload(mom, spaceId, variant(7));
+    const added = await tool(mom, spaceId, "add_photos", { photos: [{ blobId, milestoneKey: "first_smile" }] });
+    const photoId = added.body.result!.photos[0].id as string;
+
+    const item = await smileItem();
+    expect(item).toMatchObject({ done: true, doneByPhoto: true, checked: null });
+    expect(item.photos).toEqual([{ id: photoId, takenAt: expect.any(String), thumb: `/api/spaces/${spaceId}/blobs/${blobId}/thumb` }]);
+    // Items that are not first times carry no photos field.
+    expect(((await tool(mom, spaceId, "get_agenda")).body.result!.items as any[]).find((i) => i.key === "tummy_time")?.photos).toBeUndefined();
+
+    await tool(mom, spaceId, "delete_photo", { photoId });
+    expect(await smileItem()).toMatchObject({ done: false, photos: [] });
+  });
+
+  it("pushes the first photo's thumbnail and opens the album, unless the upload was undone", async () => {
+    const { mom, spaceId } = await setup();
+    const dad = await addMember(mom, spaceId, "member", "爸爸");
+    expect(
+      (await apiCall(dad, "POST", "/push/subscriptions", { endpoint: `https://push.example.net/${dad.id}`, keys: { p256dh: "B".padEnd(87, "A"), auth: "A".repeat(22) } })).status,
+    ).toBe(201);
+    const env = { ...appEnv, VAPID_PUBLIC_KEY: "test", VAPID_PRIVATE_KEY: "test" };
+    const push = async () => {
+      const { seq } = (await appEnv.DB.prepare("SELECT MAX(seq) AS seq FROM activity WHERE space_id = ? AND tool = 'add_photos'").bind(spaceId).first<{ seq: number }>())!;
+      // The test queue may have handled it already (without push keys): send it again here.
+      await appEnv.DB.prepare("UPDATE activity SET notified_at = NULL WHERE space_id = ? AND seq = ?").bind(spaceId, seq).run();
+      const payloads: any[] = [];
+      await dispatchNotification(env, { spaceId, seq }, async (_target: PushTarget, payload: unknown) => (payloads.push(payload), "sent" as const));
+      return payloads[0];
+    };
+
+    const [first] = await addTwo(mom, spaceId);
+    expect(await push()).toMatchObject({ url: `/spaces/${spaceId}/album`, image: `/api/spaces/${spaceId}/blobs/${first!.blobId}/thumb` });
+
+    const blobId = await upload(mom, spaceId, variant(9));
+    await tool(mom, spaceId, "add_photos", { photos: [{ blobId }] });
+    await tool(mom, spaceId, "undo_last");
+    const undone = await push();
+    expect(undone.url).toBe(`/spaces/${spaceId}/album`);
+    expect(undone.image).toBeUndefined();
+  });
+
+  it("reports photos added in the last 7 days in summarize", async () => {
+    const { mom, spaceId } = await setup();
+    expect((await tool(mom, spaceId, "summarize")).body.result!.photos).toEqual({ addedLast7Days: 0, newest: [] });
+    const photos = await addTwo(mom, spaceId);
+    await appEnv.DB.prepare("UPDATE feeding_photo SET recorded_at = ? WHERE id = ?").bind(Date.now() - 8 * 86_400_000, photos[1]!.id).run();
+    const summary = (await tool(mom, spaceId, "summarize")).body.result!.photos;
+    expect(summary.addedLast7Days).toBe(1);
+    expect(summary.newest).toEqual([{ id: photos[0]!.id, takenAt: photos[0]!.takenAt, caption: "第一次翻身", milestoneKey: "first_roll" }]);
   });
 });

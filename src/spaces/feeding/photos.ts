@@ -13,6 +13,7 @@ import {
   releaseBlobs,
   restoreBlobs,
   type BlobRefTarget,
+  type ReadContext,
   type ReadTool,
   type ToolContext,
   type WritePlan,
@@ -174,7 +175,11 @@ async function addPlan(ctx: ToolContext, items: NewPhoto[]): Promise<WritePlan> 
       entityId: batchId,
       action: "create",
       summary: t(ctx).added(ctx.actor.displayName, photos.length),
-      data: { after: { photoIds: photos.map((p) => p.id) } },
+      data: {
+        after: { photoIds: photos.map((p) => p.id) },
+        // The push shows the first photo and opens the album.
+        push: { imageBlobId: photos[0]!.blobId, path: `/spaces/${ctx.space.id}/album` },
+      },
       notify: true,
     },
   };
@@ -393,6 +398,45 @@ const getUploadPage: ReadTool<Record<string, never>> = {
 };
 
 export const photoReadTools = [listPhotos, getPhoto, getUploadPage];
+
+// ---------------------------------------------------------------------------
+// Used by the to-dos and summarize
+// ---------------------------------------------------------------------------
+
+/** Photos shown on a first-time to-do (newest first). */
+export const PHOTOS_PER_MILESTONE = 3;
+
+/** Album photos linked to each of `keys`, newest first, at most PHOTOS_PER_MILESTONE per key. */
+export async function milestonePhotos(ctx: ReadContext, keys: string[]) {
+  const wanted = keys.filter((k) => MILESTONE_KEYS.includes(k));
+  const byKey = new Map<string, { id: string; takenAt: string; thumb: string }[]>();
+  if (!wanted.length) return byKey;
+  const rows = await ctx.db
+    .select({ id: feedingPhoto.id, blobId: feedingPhoto.blobId, takenAt: feedingPhoto.takenAt, key: feedingPhoto.milestoneKey })
+    .from(feedingPhoto)
+    .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), inArray(feedingPhoto.milestoneKey, wanted)))
+    .orderBy(desc(feedingPhoto.takenAt), desc(feedingPhoto.id));
+  for (const r of rows) {
+    const list = byKey.get(r.key!) ?? [];
+    if (list.length < PHOTOS_PER_MILESTONE) list.push({ id: r.id, takenAt: formatSpaceTime(r.takenAt, ctx.space.timezone), thumb: blobUrl(ctx.space.id, r.blobId, "thumb") });
+    byKey.set(r.key!, list);
+  }
+  return byKey;
+}
+
+/** For summarize: photos added to the album in the last 7 days, with the newest ids for get_photo. */
+export async function recentPhotos(ctx: ReadContext & { now: Date }) {
+  const since = new Date(ctx.now.getTime() - 7 * 24 * 3_600_000);
+  const rows = await ctx.db
+    .select({ id: feedingPhoto.id, takenAt: feedingPhoto.takenAt, caption: feedingPhoto.caption, milestoneKey: feedingPhoto.milestoneKey })
+    .from(feedingPhoto)
+    .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), gte(feedingPhoto.recordedAt, since)))
+    .orderBy(desc(feedingPhoto.recordedAt), desc(feedingPhoto.takenAt));
+  return {
+    addedLast7Days: rows.length,
+    newest: rows.slice(0, MAX_RESULT_IMAGES).map((r) => ({ ...r, takenAt: formatSpaceTime(r.takenAt, ctx.space.timezone) })),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Undo (called by undo_last)

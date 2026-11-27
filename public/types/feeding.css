@@ -112,6 +112,11 @@
 .a-group { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .a-overdue { color: var(--danger, #c0392b); font-weight: 600; }
 [data-add-todo] { align-self: flex-start; }
+/* First-time to-dos: linked album photos, or a link to add one. Own row under the text. */
+.a-photos, .a-photos-add { order: 3; flex-basis: 100%; margin-left: 28px; }
+.a-photos { display: flex; gap: 6px; }
+.a-photos img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--line-soft); }
+.a-photos-add { display: flex; align-items: center; gap: 4px; }
 
 /* Album */
 .al-pick { cursor: pointer; gap: 6px; }
