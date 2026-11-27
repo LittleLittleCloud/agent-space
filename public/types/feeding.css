@@ -148,3 +148,10 @@
 .al-info .btn.danger { background: rgba(255, 255, 255, 0.12); color: #ff8a80; border-color: transparent; gap: 6px; }
 @media (hover: none) { .al-nav { display: none; } }
 .al-info > .chip { align-self: flex-start; }
+
+/* Home: latest photos. One row; on narrow screens it scrolls sideways. */
+.h-photos { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(84px, 160px); gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.h-photos::-webkit-scrollbar { display: none; }
+.h-photos a { display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--line-soft); }
+.h-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.h-photos-add { align-self: flex-start; }
