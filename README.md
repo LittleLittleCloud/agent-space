@@ -13,10 +13,11 @@ agents (Claude, ChatGPT, …)          browser
         └──────────────┬────────────────┘
                platform layer  ── OAuth & connections · membership & roles ·
                                ── executor (minRole, idempotency, seq, activity) · Web Push
+                               ── file storage (blobs: upload, read, references, cleanup)
                        │ ctx (space, actor, db)
                space type layer ── feeding: schema + 12 tools
                        │
-                   D1 (platform tables + type tables, all scoped by space_id)
+         D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
 ```
 
 - **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log and push notifications.
@@ -33,6 +34,7 @@ agents (Claude, ChatGPT, …)          browser
 | Sync | The space is the single source of truth. Every write increments `space.seq` and writes an `activity` row; `get_activity(sinceSeq)` returns what changed. |
 | Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. |
 | Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
+| Files | Platform blobs (`src/platform/blobs.ts`, design in #38). A type declares `blobs: { kinds }`; the web app uploads raw bytes to `POST /api/spaces/:id/blobs` (same-origin, type sniffed from the bytes) and gets a *staged* blob; a write tool's `plan()` calls `claimBlobs` + `attachBlobs` to use it, `releaseBlobs` / `restoreBlobs` on soft delete and undo. Images are re-encoded to WebP `thumb` (400px) and `display` (1600px) by the Images binding, with EXIF and GPS removed; originals are not kept. Reads go through `GET /api/spaces/:id/blobs/:blobId/:variant`, which checks membership. The cron sweep deletes staged blobs after 24 h, released ones after 30 days, and a deleted space's files. 5 GB per space, 200 uploads per user per hour. |
 
 ## Web app
 
@@ -137,16 +139,16 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
-Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview`; production uses `agent-space` / `agent-space-notify`.
+Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview` / `agent-space-blobs-preview`; production uses `agent-space` / `agent-space-notify` / `agent-space-blobs`.
 
 1. Create the resources and paste the IDs into that environment's block in `wrangler.jsonc`:
-   `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`.
+   `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`, `wrangler r2 bucket create <bucket>` (R2 has no ID to paste; the Images binding needs no setup).
 2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
 
 ### One-time setup in GitHub
 
-1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit* and *Account Settings: Read*.
+1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit*, *Workers R2 Storage: Edit* and *Account Settings: Read*.
 2. Add it as the secret `CLOUDFLARE_API_TOKEN` in both GitHub environments (`preview`, `production`).
 3. Set the repository variable `CLOUDFLARE_ACCOUNT_ID`. Deploy jobs are skipped until it exists.
 4. Optional: add required reviewers to the `production` environment for a manual approval gate.

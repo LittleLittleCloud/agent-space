@@ -1,0 +1,500 @@
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, sum } from "drizzle-orm";
+import exifr from "exifr";
+
+import { createDb } from "../db/client";
+import { blob, type BlobKind, blobRef } from "../db/schema";
+import type { Env } from "../env";
+import { concatBytes } from "../lib/crypto";
+import { parseSpaceTime } from "../lib/time";
+import { SpaceError } from "./errors";
+import { hasRole } from "./roles";
+import type { Actor, SpaceRecord, ToolContext } from "./space-type";
+
+/**
+ * Platform file storage. A blob is an immutable file in a space: uploaded
+ * first (staged), then used by a record through a write tool (attached), and
+ * released when that record is soft-deleted. The cron sweep deletes staged
+ * blobs nobody used, released ones after 30 days, and every file of a deleted
+ * space.
+ *
+ * Invariant: every R2 object has a `blob` row. Rows are written before their
+ * objects and deleted after them, so a failure leaves at worst a row whose
+ * objects are missing, which the sweep cleans up.
+ */
+
+type Bytes = Uint8Array<ArrayBuffer>;
+
+const MB = 1024 * 1024;
+const HOUR = 60 * 60 * 1000;
+
+export const BLOB_LIMITS = {
+  imageBytes: 20 * MB,
+  audioBytes: 10 * MB,
+  /** Sum of stored variants per space. */
+  spaceQuotaBytes: 5 * 1024 * MB,
+  /** Per user, across spaces. */
+  uploadsPerHour: 200,
+  /** Re-uploading the same bytes within this window returns the earlier blob. */
+  dedupWindowMs: 24 * HOUR,
+  stagedTtlMs: 24 * HOUR,
+  releasedTtlMs: 30 * 24 * HOUR,
+};
+
+/** Long edge in pixels of each stored image variant. Both are WebP. */
+export const IMAGE_VARIANTS = { thumb: 400, display: 1600 } as const;
+
+export type BlobVariant = keyof typeof IMAGE_VARIANTS | "orig";
+
+export function variantsOf(kind: BlobKind): BlobVariant[] {
+  return kind === "image" ? ["thumb", "display"] : ["orig"];
+}
+
+export const blobKey = (spaceId: string, blobId: string, variant: BlobVariant) => `spaces/${spaceId}/${blobId}/${variant}`;
+const spacePrefix = (spaceId: string) => `spaces/${spaceId}/`;
+
+/** What clients see of a blob. URLs are same-origin paths that check membership. */
+export type BlobView = {
+  blobId: string;
+  kind: BlobKind;
+  mime: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  takenAt: string | null;
+  urls: Partial<Record<BlobVariant, string>>;
+};
+
+type BlobRow = typeof blob.$inferSelect;
+
+function toView(row: BlobRow): BlobView {
+  return {
+    blobId: row.id,
+    kind: row.kind,
+    mime: row.mime,
+    bytes: row.bytes,
+    width: row.width,
+    height: row.height,
+    durationMs: row.durationMs,
+    takenAt: row.takenAt?.toISOString() ?? null,
+    urls: Object.fromEntries(variantsOf(row.kind).map((v) => [v, `/api/spaces/${row.spaceId}/blobs/${row.id}/${v}`])),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Content sniffing: the bytes decide the type, never the client's header.
+// ---------------------------------------------------------------------------
+
+const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
+const MP4_AUDIO_BRANDS = new Set(["M4A ", "M4B ", "mp42", "isom", "iso5", "iso6", "dash"]);
+
+export function sniff(bytes: Uint8Array): { kind: BlobKind; mime: string } | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (bytes.length < 12) return null;
+  if (starts(0xff, 0xd8, 0xff)) return { kind: "image", mime: "image/jpeg" };
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { kind: "image", mime: "image/png" };
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { kind: "image", mime: "image/webp" };
+  if (ascii(4, 8) === "ftyp") {
+    const boxSize = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+    const end = Math.min(boxSize, bytes.length, 256);
+    const brands = [ascii(8, 12)];
+    for (let o = 16; o + 4 <= end; o += 4) brands.push(ascii(o, o + 4));
+    if (brands.some((b) => HEIC_BRANDS.has(b))) return { kind: "image", mime: "image/heic" };
+    if (brands.some((b) => MP4_AUDIO_BRANDS.has(b))) return { kind: "audio", mime: "audio/mp4" };
+    return null;
+  }
+  if (ascii(0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0)) return { kind: "audio", mime: "audio/mpeg" };
+  if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { kind: "audio", mime: "audio/webm" };
+  if (ascii(0, 4) === "OggS") return { kind: "audio", mime: "audio/ogg" };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Image processing
+// ---------------------------------------------------------------------------
+
+/**
+ * Removes the EXIF and XMP chunks from a WebP file and clears their VP8X
+ * flags. The Images binding keeps GPS and camera metadata in its output
+ * (tested 2026-11-26, the `metadata` option has no effect), so the platform
+ * strips it itself.
+ */
+export function stripWebpMetadata(input: Bytes): Bytes {
+  const dv = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  const tag = (o: number) => String.fromCharCode(input[o]!, input[o + 1]!, input[o + 2]!, input[o + 3]!);
+  if (input.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WEBP") throw new Error("Not a WebP file");
+  const keep: Uint8Array[] = [input.subarray(0, 12)];
+  for (let o = 12; o + 8 <= input.length; ) {
+    const type = tag(o);
+    const size = dv.getUint32(o + 4, true);
+    const end = Math.min(o + 8 + size + (size & 1), input.length);
+    if (type !== "EXIF" && type !== "XMP ") {
+      const chunk = input.slice(o, end);
+      if (type === "VP8X") chunk[8]! &= ~(0x08 | 0x04); // EXIF and XMP present flags
+      keep.push(chunk);
+    }
+    o = end;
+  }
+  const out = concatBytes(...keep);
+  new DataView(out.buffer).setUint32(4, out.length - 8, true);
+  return out;
+}
+
+/** When the photo was taken, from EXIF. A time without an offset is wall time in the space's zone. */
+async function readTakenAt(bytes: Bytes, timeZone: string): Promise<Date | null> {
+  try {
+    const tags = (await exifr.parse(bytes, {
+      pick: ["DateTimeOriginal", "OffsetTimeOriginal"],
+      translateValues: false,
+      reviveValues: false,
+    })) as { DateTimeOriginal?: unknown; OffsetTimeOriginal?: unknown } | undefined;
+    const m = typeof tags?.DateTimeOriginal === "string" ? /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(tags.DateTimeOriginal) : null;
+    if (!m) return null;
+    const local = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`;
+    const offset = typeof tags?.OffsetTimeOriginal === "string" && /^[+-]\d{2}:\d{2}$/.test(tags.OffsetTimeOriginal) ? tags.OffsetTimeOriginal : "";
+    return parseSpaceTime(local + offset, timeZone);
+  } catch {
+    return null;
+  }
+}
+
+async function encodeVariant(env: Env, bytes: Bytes, longEdge: number): Promise<Bytes> {
+  const result = await env.IMAGES.input(new Blob([bytes]).stream())
+    .transform({ width: longEdge, height: longEdge, fit: "scale-down" })
+    .output({ format: "image/webp", quality: 85 });
+  return stripWebpMetadata(new Uint8Array(await result.response().arrayBuffer()));
+}
+
+async function processImage(env: Env, bytes: Bytes) {
+  try {
+    const [thumb, display] = await Promise.all([encodeVariant(env, bytes, IMAGE_VARIANTS.thumb), encodeVariant(env, bytes, IMAGE_VARIANTS.display)]);
+    const info = await env.IMAGES.info(new Blob([display]).stream());
+    const size = "width" in info ? { width: info.width, height: info.height } : { width: null, height: null };
+    return { variants: { thumb, display } as Partial<Record<BlobVariant, Bytes>>, ...size };
+  } catch (error) {
+    const code = (error as { code?: number }).code;
+    if (code === 9412) throw new SpaceError("unsupported_media_type", "The file could not be read as an image.");
+    if (code === 9422) throw new SpaceError("quota_exceeded", "Image processing is unavailable this month (quota used up). Try again later.");
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Upload
+// ---------------------------------------------------------------------------
+
+async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Bytes> {
+  if (!body) throw new SpaceError("invalid_input", "The request has no file.");
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
+    }
+    chunks.push(value);
+  }
+  if (!total) throw new SpaceError("invalid_input", "The file is empty.");
+  return concatBytes(...chunks);
+}
+
+async function sha256Hex(bytes: Bytes): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Stores one uploaded file as a staged blob. `accepts` is what the space type
+ * declared (SpaceType.blobs.kinds). Writes no activity and does not bump seq:
+ * a file is not a change to the space until a record uses it.
+ */
+export async function uploadBlob(
+  env: Env,
+  space: SpaceRecord,
+  actor: Actor,
+  accepts: readonly BlobKind[],
+  input: { body: ReadableStream<Uint8Array> | null; contentLength: number | null },
+  now = new Date(),
+): Promise<BlobView> {
+  if (!hasRole(actor.role, "member")) throw new SpaceError("forbidden", `Uploading files requires the member role; you are ${actor.role}.`);
+  if (!accepts.length) throw new SpaceError("forbidden", "This space does not store files.");
+  const max = Math.max(...accepts.map((k) => (k === "image" ? BLOB_LIMITS.imageBytes : BLOB_LIMITS.audioBytes)));
+  if (input.contentLength !== null && input.contentLength > max) throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
+  const bytes = await readCapped(input.body, max);
+
+  const sniffed = sniff(bytes);
+  if (!sniffed) throw new SpaceError("unsupported_media_type", "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg.");
+  if (!accepts.includes(sniffed.kind)) throw new SpaceError("unsupported_media_type", `This space does not accept ${sniffed.kind} files.`);
+  if (sniffed.kind === "audio" && bytes.length > BLOB_LIMITS.audioBytes) {
+    throw new SpaceError("payload_too_large", `Audio files may be at most ${BLOB_LIMITS.audioBytes / MB} MB.`);
+  }
+
+  const db = createDb(env);
+  const sha256 = await sha256Hex(bytes);
+  // A retry of an upload not yet used by a record gets the same blob back.
+  const earlier = await db
+    .select({ blob })
+    .from(blob)
+    .leftJoin(blobRef, eq(blobRef.blobId, blob.id))
+    .where(
+      and(
+        eq(blob.spaceId, space.id),
+        eq(blob.sha256, sha256),
+        eq(blob.uploadedBy, actor.userId),
+        isNotNull(blob.readyAt),
+        isNull(blobRef.blobId),
+        gt(blob.createdAt, new Date(now.getTime() - BLOB_LIMITS.dedupWindowMs)),
+      ),
+    )
+    .get();
+  if (earlier) return toView(earlier.blob);
+
+  const recent = await db
+    .select({ n: count() })
+    .from(blob)
+    .where(and(eq(blob.uploadedBy, actor.userId), gt(blob.createdAt, new Date(now.getTime() - HOUR))))
+    .get();
+  if ((recent?.n ?? 0) >= BLOB_LIMITS.uploadsPerHour) {
+    throw new SpaceError("rate_limited", `At most ${BLOB_LIMITS.uploadsPerHour} uploads an hour. Try again later.`);
+  }
+
+  const usedBytes = async () => Number((await db.select({ total: sum(blob.bytes) }).from(blob).where(eq(blob.spaceId, space.id)).get())?.total ?? 0);
+  const quotaError = () => new SpaceError("quota_exceeded", `This space has used its ${BLOB_LIMITS.spaceQuotaBytes / (1024 * MB)} GB of file storage.`);
+  // Checked before processing too, so a full space spends no image transformations.
+  if ((await usedBytes()) >= BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+
+  const processed =
+    sniffed.kind === "image"
+      ? { mime: "image/webp", ...(await processImage(env, bytes)), takenAt: await readTakenAt(bytes, space.timezone) }
+      : { mime: sniffed.mime, variants: { orig: bytes } as Partial<Record<BlobVariant, Bytes>>, width: null, height: null, takenAt: null };
+  const stored = Object.entries(processed.variants) as [BlobVariant, Bytes][];
+  const size = stored.reduce((n, [, data]) => n + data.length, 0);
+
+  if ((await usedBytes()) + size > BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+
+  const row: BlobRow = {
+    id: crypto.randomUUID(),
+    spaceId: space.id,
+    kind: sniffed.kind,
+    mime: processed.mime,
+    bytes: size,
+    width: processed.width,
+    height: processed.height,
+    durationMs: null,
+    takenAt: processed.takenAt,
+    sha256,
+    uploadedBy: actor.userId,
+    uploadedVia: actor.via,
+    createdAt: now,
+    readyAt: null,
+  };
+  await db.insert(blob).values(row);
+  await Promise.all(stored.map(([variant, data]) => env.BLOBS.put(blobKey(space.id, row.id, variant), data, { httpMetadata: { contentType: row.mime } })));
+  row.readyAt = new Date();
+  await db.update(blob).set({ readyAt: row.readyAt }).where(eq(blob.id, row.id));
+  return toView(row);
+}
+
+// ---------------------------------------------------------------------------
+// Read
+// ---------------------------------------------------------------------------
+
+/**
+ * One stored variant, for a member of the space. A blob in use by a record is
+ * visible to every member; a staged or released one only to its uploader.
+ * Everything else is not_found, so ids from other spaces reveal nothing.
+ */
+export async function findReadableBlob(env: Env, spaceId: string, actor: Actor, blobId: string, variant: string) {
+  const found = await createDb(env)
+    .select({ blob, ref: blobRef })
+    .from(blob)
+    .leftJoin(blobRef, eq(blobRef.blobId, blob.id))
+    .where(and(eq(blob.id, blobId), eq(blob.spaceId, spaceId), isNotNull(blob.readyAt)))
+    .get();
+  const visible = found && ((found.ref && !found.ref.releasedAt) || found.blob.uploadedBy === actor.userId);
+  if (!found || !visible || !(variantsOf(found.blob.kind) as string[]).includes(variant)) throw new SpaceError("not_found", "File not found");
+  return { key: blobKey(spaceId, blobId, variant as BlobVariant), mime: found.blob.mime, etag: `"${blobId}.${variant}"` };
+}
+
+// ---------------------------------------------------------------------------
+// References: what a write tool's plan() calls
+// ---------------------------------------------------------------------------
+
+/** The record that uses a blob, e.g. { type: "feeding.photo", id: photoId }. */
+export type BlobRefTarget = { type: string; id: string };
+
+/**
+ * Checks that the caller may attach these blobs: each is in this space, fully
+ * uploaded, not used by any record, uploaded by the caller, and of an allowed
+ * kind. Read-only; call it in plan() before attachBlobs().
+ */
+export async function claimBlobs(
+  ctx: ToolContext,
+  blobIds: readonly string[],
+  options: { kinds: readonly BlobKind[]; max: number },
+): Promise<BlobView[]> {
+  if (new Set(blobIds).size !== blobIds.length) throw new SpaceError("invalid_input", "The same file is listed twice.");
+  if (blobIds.length > options.max) throw new SpaceError("invalid_input", `At most ${options.max} files at a time.`);
+  if (!blobIds.length) return [];
+  const rows = await ctx.db
+    .select({ blob, refId: blobRef.blobId })
+    .from(blob)
+    .leftJoin(blobRef, eq(blobRef.blobId, blob.id))
+    .where(and(inArray(blob.id, [...blobIds]), eq(blob.spaceId, ctx.space.id)))
+    .all();
+  const byId = new Map(rows.map((r) => [r.blob.id, r]));
+  return blobIds.map((id) => {
+    const row = byId.get(id);
+    if (!row || !row.blob.readyAt) throw new SpaceError("invalid_input", `File ${id} not found in this space. Upload it first.`);
+    if (row.refId) throw new SpaceError("invalid_input", `File ${id} is already used by another record.`);
+    if (row.blob.uploadedBy !== ctx.actor.userId) throw new SpaceError("invalid_input", `File ${id} was uploaded by someone else.`);
+    if (!options.kinds.includes(row.blob.kind)) throw new SpaceError("invalid_input", `File ${id} is ${row.blob.kind}; expected ${options.kinds.join(" or ")}.`);
+    return toView(row.blob);
+  });
+}
+
+/**
+ * Statements that attach blobs to a record; add them to plan.statements. A blob
+ * can be attached once: a second attach fails the whole batch (blob_ref's
+ * primary key), which the executor reports as a conflict.
+ */
+export function attachBlobs(ctx: ToolContext, blobIds: readonly string[], ref: BlobRefTarget): D1PreparedStatement[] {
+  return blobIds.map((id) =>
+    ctx.env.DB.prepare(
+      `INSERT INTO blob_ref (blob_id, space_id, ref_type, ref_id, attached_at)
+       SELECT id, space_id, ?, ?, ? FROM blob WHERE id = ? AND space_id = ? AND ready_at IS NOT NULL`,
+    ).bind(ref.type, ref.id, ctx.now.getTime(), id, ctx.space.id),
+  );
+}
+
+/** Statement for a soft delete: the record's blobs are purged 30 days later unless restored. */
+export function releaseBlobs(ctx: ToolContext, ref: BlobRefTarget): D1PreparedStatement[] {
+  return [
+    ctx.env.DB.prepare("UPDATE blob_ref SET released_at = ? WHERE space_id = ? AND ref_type = ? AND ref_id = ? AND released_at IS NULL").bind(
+      ctx.now.getTime(),
+      ctx.space.id,
+      ref.type,
+      ref.id,
+    ),
+  ];
+}
+
+/** Statement for undo of a soft delete. Blobs already purged stay gone. */
+export function restoreBlobs(ctx: ToolContext, ref: BlobRefTarget): D1PreparedStatement[] {
+  return [
+    ctx.env.DB.prepare(
+      `UPDATE blob_ref SET released_at = NULL WHERE space_id = ? AND ref_type = ? AND ref_id = ?
+       AND blob_id IN (SELECT id FROM blob WHERE ready_at IS NOT NULL)`,
+    ).bind(ctx.space.id, ref.type, ref.id),
+  ];
+}
+
+/** The blobs a record uses, oldest attachment first. */
+export async function blobViews(ctx: Pick<ToolContext, "db" | "space">, ref: BlobRefTarget): Promise<BlobView[]> {
+  const rows = await ctx.db
+    .select({ blob })
+    .from(blobRef)
+    .innerJoin(blob, eq(blob.id, blobRef.blobId))
+    .where(and(eq(blobRef.spaceId, ctx.space.id), eq(blobRef.refType, ref.type), eq(blobRef.refId, ref.id), isNotNull(blob.readyAt)))
+    .orderBy(asc(blobRef.attachedAt), asc(blob.createdAt))
+    .all();
+  return rows.map((r) => toView(r.blob));
+}
+
+// ---------------------------------------------------------------------------
+// Cleanup
+// ---------------------------------------------------------------------------
+
+/** deleteSpace's part: drop the rows and leave a tombstone so the R2 objects get purged. */
+export function deleteSpaceBlobStatements(env: Env, spaceId: string, now: Date): D1PreparedStatement[] {
+  return [
+    env.DB.prepare(
+      "INSERT INTO blob_purge (space_id, requested_at) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM blob WHERE space_id = ?) ON CONFLICT DO NOTHING",
+    ).bind(spaceId, now.getTime(), spaceId),
+    env.DB.prepare("DELETE FROM blob_ref WHERE space_id = ?").bind(spaceId),
+    env.DB.prepare("DELETE FROM blob WHERE space_id = ?").bind(spaceId),
+  ];
+}
+
+/** Deletes up to 1000 of a deleted space's objects; returns true once none are left (and drops the tombstone). */
+export async function purgeSpaceBlobs(env: Env, spaceId: string): Promise<boolean> {
+  const listed = await env.BLOBS.list({ prefix: spacePrefix(spaceId), limit: 1000 });
+  if (listed.objects.length) await env.BLOBS.delete(listed.objects.map((o) => o.key));
+  if (listed.truncated) return false;
+  await env.DB.prepare("DELETE FROM blob_purge WHERE space_id = ?").bind(spaceId).run();
+  return true;
+}
+
+/** Queue consumer for { kind: "purge_space" }: purge right away; the cron sweep finishes what is left. */
+export async function purgeSpace(env: Env, spaceId: string, maxRounds = 10) {
+  for (let round = 0; round < maxRounds; round++) {
+    if (await purgeSpaceBlobs(env, spaceId)) return;
+  }
+}
+
+type Doomed = { id: string; space_id: string; kind: BlobKind };
+
+/**
+ * Deletes the given blobs: first make them unusable (ready_at = NULL, so they
+ * can no longer be claimed, restored or served), then delete the objects, then
+ * the rows. `stillEligible` is re-checked in the first step so a blob restored
+ * or attached since it was listed is left alone.
+ */
+async function deleteBlobs(env: Env, candidates: Doomed[], stillEligible: string, bind: unknown[]): Promise<number> {
+  // D1 binds at most 100 parameters per statement.
+  let deleted = 0;
+  for (let i = 0; i < candidates.length; i += 50) deleted += await deleteBlobChunk(env, candidates.slice(i, i + 50), stillEligible, bind);
+  return deleted;
+}
+
+async function deleteBlobChunk(env: Env, candidates: Doomed[], stillEligible: string, bind: unknown[]) {
+  if (!candidates.length) return 0;
+  const ids = candidates.map((c) => c.id);
+  const marks = ids.map(() => "?").join(", ");
+  const marked = await env.DB.prepare(`UPDATE blob SET ready_at = NULL WHERE id IN (${marks}) AND ${stillEligible} RETURNING id`)
+    .bind(...ids, ...bind)
+    .all<{ id: string }>();
+  const doomed = new Set(marked.results.map((r) => r.id));
+  const rows = candidates.filter((c) => doomed.has(c.id));
+  if (!rows.length) return 0;
+  await env.BLOBS.delete(rows.flatMap((r) => variantsOf(r.kind).map((v) => blobKey(r.space_id, r.id, v))));
+  await env.DB.prepare(`DELETE FROM blob WHERE id IN (${rows.map(() => "?").join(", ")})`)
+    .bind(...rows.map((r) => r.id))
+    .run();
+  return rows.length;
+}
+
+/** Cron: staged blobs nobody used, released blobs past retention, deleted spaces' files. Bounded per run. */
+export async function sweepBlobs(env: Env, now = new Date(), limit = 100) {
+  const stagedBefore = now.getTime() - BLOB_LIMITS.stagedTtlMs;
+  const releasedBefore = now.getTime() - BLOB_LIMITS.releasedTtlMs;
+
+  const staged = await env.DB.prepare(
+    "SELECT b.id, b.space_id, b.kind FROM blob b WHERE b.created_at < ? AND NOT EXISTS (SELECT 1 FROM blob_ref r WHERE r.blob_id = b.id) LIMIT ?",
+  )
+    .bind(stagedBefore, limit)
+    .all<Doomed>();
+  const stagedDeleted = await deleteBlobs(env, staged.results, "NOT EXISTS (SELECT 1 FROM blob_ref r WHERE r.blob_id = blob.id)", []);
+
+  const released = await env.DB.prepare(
+    "SELECT b.id, b.space_id, b.kind FROM blob b JOIN blob_ref r ON r.blob_id = b.id WHERE r.released_at IS NOT NULL AND r.released_at < ? LIMIT ?",
+  )
+    .bind(releasedBefore, limit)
+    .all<Doomed>();
+  const releasedDeleted = await deleteBlobs(
+    env,
+    released.results,
+    "EXISTS (SELECT 1 FROM blob_ref r WHERE r.blob_id = blob.id AND r.released_at IS NOT NULL AND r.released_at < ?)",
+    [releasedBefore],
+  );
+
+  const tombstones = await env.DB.prepare("SELECT space_id FROM blob_purge ORDER BY requested_at LIMIT 10").all<{ space_id: string }>();
+  for (const { space_id } of tombstones.results) await purgeSpaceBlobs(env, space_id);
+
+  return { stagedDeleted, releasedDeleted, spacesPurged: tombstones.results.length };
+}

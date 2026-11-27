@@ -8,6 +8,7 @@ import { pushSubscription } from "../db/schema";
 import { invitationEmail, sendEmail } from "../email";
 import { localeFromHeaders } from "../i18n";
 import type { Env } from "../env";
+import { findReadableBlob, uploadBlob } from "../platform/blobs";
 import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
@@ -46,13 +47,18 @@ api.onError((error, c) => {
   return c.json({ error: { code: "internal_error", message: "Internal server error" } }, 500);
 });
 
+const UPLOAD_PATH = /^\/api\/spaces\/[^/]+\/blobs$/;
+
 // Session required; state-changing requests must be same-origin JSON (no form-based CSRF).
+// File uploads cannot be JSON, so they must carry a matching Origin instead.
 api.use("*", async (c, next) => {
   if (c.req.method !== "GET" && c.req.method !== "HEAD") {
     const origin = c.req.header("origin");
+    const sameOrigin = origin === new URL(c.env.APP_URL).origin;
+    const upload = c.req.method === "POST" && UPLOAD_PATH.test(c.req.path);
     const json = c.req.header("content-type")?.startsWith("application/json");
-    if (!json || (origin && origin !== new URL(c.env.APP_URL).origin)) {
-      return c.json({ error: { code: "forbidden", message: "Same-origin JSON requests only" } }, 403);
+    if (upload ? !sameOrigin : !json || (origin && !sameOrigin)) {
+      return c.json({ error: { code: "forbidden", message: upload ? "Same-origin uploads only" : "Same-origin JSON requests only" } }, 403);
     }
   }
   const user = await getSessionUser(c.env, c.req.raw.headers);
@@ -157,6 +163,36 @@ api.post("/spaces/:spaceId/tools/:tool", async (c) => {
     typeof input.clientRequestId === "string" ? input.clientRequestId : undefined,
   );
   return c.json(outcome);
+});
+
+// Files --------------------------------------------------------------------------
+
+/** Raw bytes in, a staged blob out. A write tool then attaches it to a record. */
+api.post("/spaces/:spaceId/blobs", async (c) => {
+  const { space, actor } = await member(c);
+  const length = c.req.header("content-length");
+  const view = await uploadBlob(c.env, space, actor, requireSpaceType(space.type).blobs?.kinds ?? [], {
+    body: c.req.raw.body,
+    contentLength: length === undefined ? null : Number(length),
+  });
+  return c.json(view, 201);
+});
+
+api.get("/spaces/:spaceId/blobs/:blobId/:variant", async (c) => {
+  const { space, actor } = await member(c);
+  const found = await findReadableBlob(c.env, space.id, actor, c.req.param("blobId"), c.req.param("variant"));
+  // A blob never changes, so only the viewer's own browser may cache it, for good.
+  const headers = new Headers({
+    "content-type": found.mime,
+    "cache-control": "private, max-age=31536000, immutable",
+    etag: found.etag,
+    "content-disposition": "inline",
+  });
+  if (c.req.header("if-none-match") === found.etag) return new Response(null, { status: 304, headers });
+  const object = await c.env.BLOBS.get(found.key);
+  if (!object) throw new SpaceError("not_found", "File not found");
+  headers.set("content-length", String(object.size));
+  return new Response(object.body, { headers });
 });
 
 // Members and invitations -----------------------------------------------------

@@ -1,6 +1,7 @@
 import type * as z from "zod/v4";
 
 import type { Database } from "../db/client";
+import type { BlobKind } from "../db/schema";
 import type { Env } from "../env";
 import type { Locale, Localized } from "../i18n";
 import type { Role } from "./roles";
@@ -126,6 +127,11 @@ export type SpaceType = {
    * public/types/<id>.js.
    */
   webViews?: readonly string[];
+  /**
+   * Files members may upload to this space (see src/platform/blobs.ts).
+   * Leave out for a type that stores no files: uploads are then refused.
+   */
+  blobs?: { kinds: readonly BlobKind[] };
   /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
   agentGuide: string;
   settingsSchema: z.ZodObject<z.ZodRawShape>;

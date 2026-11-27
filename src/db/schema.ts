@@ -253,4 +253,69 @@ export const reminder = sqliteTable(
   (t) => [primaryKey({ columns: [t.spaceId, t.key] }), index("reminder_outbox_idx").on(t.sentAt, t.dueAt)],
 );
 
+// ---------------------------------------------------------------------------
+// Blob storage (files in R2; see src/platform/blobs.ts)
+// ---------------------------------------------------------------------------
+
+export const BLOB_KINDS = ["image", "audio"] as const;
+export type BlobKind = (typeof BLOB_KINDS)[number];
+
+/**
+ * One immutable file in a space. Every R2 object under spaces/<space>/<id>/ has
+ * a row here: the row is written before the objects and deleted after them.
+ * A blob with no blob_ref row is staged (uploaded, not yet used by a record).
+ */
+export const blob = sqliteTable(
+  "blob",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: BLOB_KINDS }).notNull(),
+    /** MIME type of what is stored: image/webp for images, the original type for audio. */
+    mime: text("mime").notNull(),
+    /** Sum of every stored variant, the unit the space quota counts. */
+    bytes: integer("bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    durationMs: integer("duration_ms"),
+    /** When the photo was taken (EXIF), if known. */
+    takenAt: integer("taken_at", { mode: "timestamp_ms" }),
+    /** Of the uploaded bytes, for de-duplicating retries. */
+    sha256: text("sha256").notNull(),
+    uploadedBy: text("uploaded_by").notNull(),
+    /** Agent client name or "Web". */
+    uploadedVia: text("uploaded_via").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** Set once every variant is in R2; until then nothing may use or serve it. */
+    readyAt: integer("ready_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    index("blob_space_created_idx").on(t.spaceId, t.createdAt),
+    index("blob_space_sha_idx").on(t.spaceId, t.sha256),
+    index("blob_uploader_created_idx").on(t.uploadedBy, t.createdAt),
+  ],
+);
+
+/** Which record uses a blob. The primary key is the blob, so a blob belongs to at most one record. */
+export const blobRef = sqliteTable(
+  "blob_ref",
+  {
+    blobId: text("blob_id").primaryKey().references(() => blob.id, { onDelete: "cascade" }),
+    spaceId: text("space_id").notNull(),
+    /** "<type>.<entity>", e.g. "feeding.photo". */
+    refType: text("ref_type").notNull(),
+    refId: text("ref_id").notNull(),
+    attachedAt: integer("attached_at", { mode: "timestamp_ms" }).notNull(),
+    /** Set when the record is soft-deleted; cleared by undo. Purged 30 days later. */
+    releasedAt: integer("released_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("blob_ref_record_idx").on(t.spaceId, t.refType, t.refId), index("blob_ref_released_idx").on(t.releasedAt)],
+);
+
+/** Tombstone for a deleted space whose R2 objects still need deleting. */
+export const blobPurge = sqliteTable("blob_purge", {
+  spaceId: text("space_id").primaryKey(),
+  requestedAt: integer("requested_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export * from "../spaces/feeding/schema";

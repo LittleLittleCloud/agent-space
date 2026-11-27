@@ -29,6 +29,9 @@
     "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
     "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
   },
+  // Uploaded files (see src/platform/blobs.ts). Local dev and tests use a local bucket.
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-local" }],
+  "images": { "binding": "IMAGES" },
   "send_email": [
     {
       "name": "EMAIL",
@@ -45,7 +48,7 @@
     "VAPID_PUBLIC_KEY": ""
   },
   "triggers": {
-    // Outbox sweep: re-enqueue activity whose notification was never dispatched.
+    // Outbox and reminder sweeps, and blob cleanup (staged, released, deleted spaces).
     "crons": ["*/5 * * * *"]
   },
   "observability": { "enabled": true },
@@ -75,6 +78,8 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }],
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
       },
+      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
+      "images": { "binding": "IMAGES" },
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
@@ -107,6 +112,8 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
+      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs" }],
+      "images": { "binding": "IMAGES" },
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
