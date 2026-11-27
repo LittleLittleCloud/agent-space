@@ -103,7 +103,10 @@ export function renderAlbum(ctx) {
   const { spaceId, you, root, space } = ctx;
   const canWrite = RANK[you.role] >= RANK.member;
   const isAdmin = RANK[you.role] >= RANK.admin;
-  const askedToUpload = new URLSearchParams(location.search).has("upload");
+  const params = new URLSearchParams(location.search);
+  const askedToUpload = params.has("upload");
+  // From a first-time to-do: show its photos, and link new uploads to it.
+  const linkTo = /^first_[a-z_]+$/.test(params.get("milestone") ?? "") ? params.get("milestone") : null;
   const canEdit = (photo) => photo.uploadedByYou || isAdmin;
 
   const picker = (cls, label) =>
@@ -111,7 +114,7 @@ export function renderAlbum(ctx) {
   root.innerHTML = `<div class="stack">
     <div class="page-head"><div><h1>${fh("view.album")}</h1><p class="sub">${fh("album.subtitle")}</p></div>
       ${canWrite ? picker("", f("album.upload")) : ""}</div>
-    ${canWrite && askedToUpload ? `<section class="card stack-sm al-hint"><p>${fh("album.uploadHint")}</p>${picker("lg block", f("album.upload"))}</section>` : ""}
+    ${canWrite && askedToUpload ? `<section class="card stack-sm al-hint"><p>${linkTo ? fh("album.uploadHintMilestone", { what: milestoneName(linkTo) }) : fh("album.uploadHint")}</p>${picker("lg block", f("album.upload"))}</section>` : ""}
     <p class="status al-progress" role="status" hidden></p>
     <div class="al-filter" id="al-filter" role="radiogroup" aria-label="${fh("album.milestone")}"></div>
     <div id="al-grid" class="stack"><div class="skeleton" style="height:240px"></div></div>
@@ -120,7 +123,7 @@ export function renderAlbum(ctx) {
 
   let photos = [];
   let cursor = null;
-  let filter = null;
+  let filter = linkTo;
   let milestoneKeys = [];
   let busy = false;
 
@@ -220,8 +223,9 @@ export function renderAlbum(ctx) {
       const failed = results.filter((r) => r.error);
       if (ok.length) {
         progress(f("album.saving"));
-        await tool(spaceId, "add_photos", { photos: ok });
-        filter = null;
+        const tagged = askedToUpload && linkTo && $(".al-hint");
+        await tool(spaceId, "add_photos", { photos: tagged ? ok.map((p) => ({ ...p, milestoneKey: linkTo })) : ok });
+        filter = tagged ? linkTo : null;
         drawFilter();
         await reload();
       }

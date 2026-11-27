@@ -793,15 +793,24 @@ async function renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }) 
   }
   const canEdit = (i) => canWrite && i.custom && (i.custom.addedById === you?.userId || RANK[you?.role] >= RANK.admin);
   const row = (i) => {
-    const who = i.checked ? f("agenda.doneBy", { who: i.checked.by }) : i.doneByData ? f("agenda.doneByLog") : "";
-    const disabled = !canWrite || (i.doneByData && !i.checked);
+    const who = i.checked ? f("agenda.doneBy", { who: i.checked.by }) : i.doneByData ? f("agenda.doneByLog") : i.doneByPhoto ? f("agenda.doneByPhoto") : "";
+    const disabled = !canWrite || ((i.doneByData || i.doneByPhoto) && !i.checked);
+    const album = `/spaces/${encodeURIComponent(spaceId)}/album?milestone=${encodeURIComponent(i.key)}`;
+    // First times: the album photos linked to it, or a link to add one.
+    const photos = !Array.isArray(i.photos)
+      ? ""
+      : i.photos.length
+        ? `<a class="a-photos" href="${esc(album)}" aria-label="${fh("agenda.seePhotos")}">${i.photos.map((p) => `<img src="${esc(p.thumb)}" alt="" loading="lazy" />`).join("")}</a>`
+        : canWrite
+          ? `<a class="a-photos-add small" href="${esc(`${album}&upload=1`)}">${icon("plus", 14)}${fh("agenda.addPhoto")}</a>`
+          : "";
     const tag = i.custom
       ? `<span class="chip src-chip" title="${fh("agenda.addedBy", { who: i.custom.addedBy })}">${fh("agenda.family")}</span>`
       : sourceChips(i.sources, a.sources);
     const when = i.custom && i.custom.repeat === "none" ? `<span class="small ${i.custom.overdue ? "a-overdue" : "muted"}"> · ${esc(customWhen(i.custom))}${i.custom.overdue ? ` · ${fh("agenda.overdue")}` : ""}</span>` : "";
     return `<li class="${i.done ? "done" : ""}"><label class="a-item">
         <input type="checkbox" data-key="${esc(i.key)}" ${i.done ? "checked" : ""} ${disabled ? "disabled" : ""} />
-        <span class="a-text">${esc(i.text)}${when}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>
+        <span class="a-text">${esc(i.text)}${when}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>${photos}
         <span class="g-src">${tag}${canEdit(i) ? `<button type="button" class="icon-btn plain sm" data-edit="${esc(i.key)}" aria-label="${fh("agenda.edit")}">${icon("more", 16)}</button>` : ""}</span></li>`;
   };
   const group = (cadence) => {

@@ -7,6 +7,7 @@ import { parseSpaceTime } from "../../../lib/time";
 import { SpaceError } from "../../../platform/errors";
 import { hasRole } from "../../../platform/roles";
 import type { ReadContext, ReadTool, ToolContext, WriteTool } from "../../../platform/space-type";
+import { MILESTONE_KEYS, milestonePhotos } from "../photos";
 import { feedingAgendaCheck, feedingEvent } from "../schema";
 import { addDays, babyAge, localDate, type BabyAge } from "./age";
 import { customCandidates, isOverdue, presentCustom } from "./custom";
@@ -24,6 +25,10 @@ export type AgendaEntry = {
   /** Ticked by someone (null when only the log marked it done, or not done). */
   checked: { by: string; via: string; at: string; note: string | null; happenedOn: string | null } | null;
   doneByData: boolean;
+  /** First-time items: an album photo is linked to it, which counts as done. */
+  doneByPhoto?: boolean;
+  /** First-time items: the newest linked album photos (thumbnail URLs); empty when there are none yet. */
+  photos?: { id: string; takenAt: string; thumb: string }[];
   /** Present on to-dos the family added (sources is empty for them: they come from the family). */
   custom?: ReturnType<typeof presentCustom> & { overdue: boolean };
 };
@@ -82,11 +87,17 @@ export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): P
     return c ? { by: c.name ?? "former member", via: c.check.via, at: c.check.at.toISOString(), note: c.check.note, happenedOn: c.check.happenedOn } : null;
   };
   const fromData = await dataDone(ctx, date, templates);
+  const photos = await milestonePhotos(ctx, templates.map((t) => t.key));
   const entries = templates.map((t): AgendaEntry => {
     const period = periodOf(t.cadence, date);
     const checked = checkedOf(t.key, period);
     const doneByData = fromData.has(t.key);
-    return { key: t.key, cadence: t.cadence, period, text: t.text[lang], sources: t.sources.filter((s) => enabled.includes(s)), done: !!checked || doneByData, checked, doneByData };
+    const entry: AgendaEntry = { key: t.key, cadence: t.cadence, period, text: t.text[lang], sources: t.sources.filter((s) => enabled.includes(s)), done: !!checked || doneByData, checked, doneByData };
+    if (MILESTONE_KEYS.includes(t.key)) {
+      const linked = photos.get(t.key) ?? [];
+      Object.assign(entry, { photos: linked, doneByPhoto: linked.length > 0, done: entry.done || linked.length > 0 });
+    }
+    return entry;
   });
   for (const c of custom) {
     const checked = checkedOf(c.key, c.period);
@@ -119,7 +130,7 @@ const getAgenda: ReadTool<{ date: typeof dateInput; lang: typeof langInput }> = 
   name: "get_agenda",
   title: "Today's to-dos",
   description:
-    "The to-dos for a day (default today): the growth guide's daily, weekly and one-off items for the baby's age (skin-to-skin, tummy time, check-ups, milestone self-checks, first times), each with its sources, plus the family's own to-dos (custom: {...}, overdue ones included), and whether someone already did each. Use it for 'what should we do today'. The guide's items need a birth date and the guide turned on; the family's own to-dos always show.",
+    "The to-dos for a day (default today): the growth guide's daily, weekly and one-off items for the baby's age (skin-to-skin, tummy time, check-ups, milestone self-checks, first times; a first time with album photos counts as done and lists them), each with its sources, plus the family's own to-dos (custom: {...}, overdue ones included), and whether someone already did each. Use it for 'what should we do today'. The guide's items need a birth date and the guide turned on; the family's own to-dos always show.",
   minRole: "viewer",
   input: { date: dateInput, lang: langInput },
   async run(ctx, input) {

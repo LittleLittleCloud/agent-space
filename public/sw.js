@@ -13,6 +13,8 @@ self.addEventListener("push", (event) => {
       renotify: Boolean(data.tag),
       icon: "/icon.svg",
       badge: "/icon.svg",
+      // A photo's thumbnail (same-origin, sent with the session cookie). Browsers without image support ignore it.
+      ...(data.image ? { image: new URL(data.image, self.location.origin).href } : {}),
       data: { url: data.url ?? "/spaces" },
     }),
   );

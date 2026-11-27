@@ -74,7 +74,13 @@ export type ActivityRecord = {
   action: string;
   /** One line a person can read, e.g. "Dad logged a 120 ml formula bottle at 03:00". */
   summary: string;
-  data?: { before?: unknown; after?: unknown; undoesSeq?: number };
+  data?: {
+    before?: unknown;
+    after?: unknown;
+    undoesSeq?: number;
+    /** With notify: an image blob shown in the notification (thumbnail) and the page it opens. */
+    push?: { imageBlobId?: string; path?: string };
+  };
   /** Send a push notification to the other members. */
   notify?: boolean;
 };

@@ -17,7 +17,7 @@ import { agendaTools } from "./guide/agenda-tools";
 import { customTools } from "./guide/custom";
 import { FEEDING_REMINDER_KINDS, feedingReminders } from "./guide/reminders";
 import { guideTools } from "./guide/tools";
-import { deletePhotoRows, PHOTO_BATCH_ENTITY, PHOTO_ENTITY, photoReadTools, photoWriteTools, undoPhotoChange } from "./photos";
+import { deletePhotoRows, PHOTO_BATCH_ENTITY, PHOTO_ENTITY, photoReadTools, photoWriteTools, recentPhotos, undoPhotoChange } from "./photos";
 import { feedingUiMessages } from "./ui-messages";
 import { BILIRUBIN_METHODS, DIAPER_AMOUNTS, DIAPER_KINDS, FEED_METHODS, FEEDING_KINDS, feedingEvent } from "./schema";
 
@@ -1126,7 +1126,7 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
   name: "summarize",
   title: "Summarize feeds, diapers, sleep, baths, growth and jaundice",
   description:
-    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed, diaper and bath, growth (latest weight and change since birth weight) and jaundice (latest bilirubin, change since the previous reading, age in hours). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+    "Totals for a local calendar day (date, default today) or the last N hours, plus time since the last feed, diaper and bath, growth (latest weight and change since birth weight), jaundice (latest bilirubin, change since the previous reading, age in hours) and album photos added in the last 7 days (newest ids for get_photo). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -1193,6 +1193,7 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       lastBath: since(lastBath),
       growth: growthSummary(ctx, lastWeight),
       jaundice: await jaundiceSummary(ctx),
+      photos: await recentPhotos(ctx),
     };
   },
 };
