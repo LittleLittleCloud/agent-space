@@ -86,6 +86,7 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `update_agenda_item` / `delete_agenda_item` | member (own) / admin | change or delete a family to-do |
 | `add_photo` | member | one small photo inline as base64 (≤ 5 MB) into the family album, with caption, time and milestone |
 | `add_photos` | member | up to 20 photos the caller uploaded in the web app, as one activity row |
+| `list_photos` | viewer | album photos newest first (metadata, no images), by date range or milestone, paged |
 | `update_photo` / `delete_photo` | member (own) / admin | change a photo's caption, time or milestone (`first_*` guide items); soft delete releases the file, `undo_last` restores it within 30 days |
 
 ### Growth guide and reminders

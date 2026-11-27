@@ -21,7 +21,7 @@ describe("web shell", () => {
     expect(home.html).toContain(`href="/spaces/${spaceId}/settings"`);
     expect(home.html).toContain("Trends");
 
-    for (const view of ["trends", "activity", "settings"]) {
+    for (const view of ["trends", "album", "activity", "settings"]) {
       const res = await page(`/spaces/${spaceId}/${view}`, mom.cookie);
       expect(res.status, view).toBe(200);
       expect(res.html).toMatch(new RegExp(`href="/spaces/${spaceId}/${view}"[^>]*aria-current="page"|aria-current="page"[^>]*href="/spaces/${spaceId}/${view}"`));
@@ -35,6 +35,7 @@ describe("web shell", () => {
     const { html } = await page(`/spaces/${spaceId}`, mom.cookie, "zh-CN");
     expect(html).toContain("家人与设置");
     expect(html).toContain("趋势");
+    expect(html).toContain("相册");
     expect(html).toContain("切换空间");
   });
 

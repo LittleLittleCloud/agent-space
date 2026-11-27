@@ -4,6 +4,7 @@ import {
   $, $$, DAY, LOCALE, MINUTE, ago, choiceGroup, clock, confirmDialog, dateOf, dayLabel, duration, esc, icon, localMs, openSheet, shortDate, spaceNow, t, th,
   toLocalInput, toast, toastError, tool,
 } from "../lib.js";
+import { renderAlbum } from "./feeding-album.js";
 
 const f = (key, vars) => t(`types.feeding.${key}`, vars);
 /** f() with a singular key for n = 1 ("1 day old", not "1 days old"). */
@@ -954,7 +955,7 @@ function renderGrowth(ctx) {
   return { refresh };
 }
 
-export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth };
+export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth, album: renderAlbum };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId, timeZone) {

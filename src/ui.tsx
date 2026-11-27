@@ -31,6 +31,7 @@ const ICON_PATHS: Record<string, string> = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   trends: '<path d="M3 17l5-5 4 3 8-8M15 7h5v5"/>',
   growth: '<path d="M12 21v-9M12 12c0-4-3-7-8-7 0 5 3 7 8 7zM12 12c0-3 2.5-6 7-6 0 4.5-2.5 6-7 6z"/>',
+  album: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-5-5L6 19"/>',
   activity: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   family: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
   spaces: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
@@ -75,7 +76,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
     id: view,
     href: `${base}/${view}`,
     label: type?.uiMessages?.[locale]?.[`view.${view}`] ?? view,
-    icon: view === "trends" || view === "growth" ? view : "activity",
+    icon: view in ICON_PATHS ? view : "activity",
   }));
   return [
     { id: "home", href: base, label: m.home, icon: "home" },
