@@ -87,6 +87,8 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `add_photo` | member | one small photo inline as base64 (≤ 5 MB) into the family album, with caption, time and milestone |
 | `add_photos` | member | up to 20 photos the caller uploaded in the web app, as one activity row |
 | `list_photos` | viewer | album photos newest first (metadata, no images), by date range or milestone, paged |
+| `get_photo` | viewer | up to 4 album photos as images (display size) plus their metadata |
+| `get_upload_page` | member | link to the album upload page, for photos too large to pass inline |
 | `update_photo` / `delete_photo` | member (own) / admin | change a photo's caption, time or milestone (`first_*` guide items); soft delete releases the file, `undo_last` restores it within 30 days |
 
 ### Growth guide and reminders
