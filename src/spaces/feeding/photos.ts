@@ -1,7 +1,7 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import * as z from "zod/v4";
 
-import { blob } from "../../db/schema";
+import { blob, membership } from "../../db/schema";
 import { formatSpaceTime, parseSpaceTime } from "../../lib/time";
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
@@ -13,6 +13,7 @@ import {
   releaseBlobs,
   restoreBlobs,
   type BlobRefTarget,
+  type ReadTool,
   type ToolContext,
   type WritePlan,
   type WriteTool,
@@ -90,6 +91,7 @@ export function presentPhoto(ctx: ToolContext, photo: Photo, uploadedBy?: string
     caption: photo.caption,
     milestoneKey: photo.milestoneKey,
     uploadedBy: uploadedBy ?? (photo.createdBy === ctx.actor.userId ? ctx.actor.displayName : null),
+    uploadedByYou: photo.createdBy === ctx.actor.userId,
     uploadedVia: photo.createdVia,
     urls: { thumb: blobUrl(ctx.space.id, photo.blobId, "thumb"), display: blobUrl(ctx.space.id, photo.blobId, "display") },
     deleted: photo.deletedAt !== null,
@@ -285,6 +287,67 @@ const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
 };
 
 export const photoWriteTools = [addPhoto, addPhotos, updatePhoto, deletePhoto];
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+/** Cursor for the next page: the last photo's time and id, newest-first order. */
+const encodeCursor = (p: Photo) => `${p.takenAt.getTime()}_${p.id}`;
+function decodeCursor(cursor: string) {
+  const match = /^(\d+)_([\w-]+)$/.exec(cursor);
+  if (!match) throw new SpaceError("invalid_input", "cursor is not one list_photos returned.");
+  return { at: new Date(Number(match[1])), id: match[2]! };
+}
+
+function boundary(ctx: ToolContext, value: string, field: string): Date {
+  const parsed = parseSpaceTime(value.length === 10 ? `${value}T00:00` : value, ctx.space.timezone);
+  if (!parsed) throw new SpaceError("invalid_input", `${field} must be a date (YYYY-MM-DD) or ISO 8601 time.`);
+  return parsed;
+}
+
+const listPhotosShape = {
+  from: z.string().optional().describe("Earliest takenAt, inclusive: YYYY-MM-DD or local ISO time"),
+  to: z.string().optional().describe("Latest takenAt, exclusive: YYYY-MM-DD or local ISO time"),
+  milestoneKey: z.string().optional().describe(`Only photos of this first time: ${MILESTONE_KEYS.join(", ")}`),
+  limit: z.number().int().min(1).max(100).default(30),
+  cursor: z.string().optional().describe("nextCursor from the previous page"),
+};
+
+const listPhotos: ReadTool<typeof listPhotosShape> = {
+  kind: "read",
+  name: "list_photos",
+  title: "List album photos",
+  description:
+    "Album photos newest first (by when they were taken), with caption, milestone, who added them and the baby's age then. Metadata only, no images. Filter by date range or milestoneKey; page with nextCursor.",
+  minRole: "viewer",
+  input: listPhotosShape,
+  async run(ctx, input) {
+    const conditions = [eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt)];
+    if (input.from) conditions.push(gte(feedingPhoto.takenAt, boundary(ctx, input.from, "from")));
+    if (input.to) conditions.push(lt(feedingPhoto.takenAt, boundary(ctx, input.to, "to")));
+    if (input.milestoneKey) conditions.push(eq(feedingPhoto.milestoneKey, milestone(input.milestoneKey)!));
+    if (input.cursor) {
+      const { at, id } = decodeCursor(input.cursor);
+      conditions.push(or(lt(feedingPhoto.takenAt, at), and(eq(feedingPhoto.takenAt, at), lt(feedingPhoto.id, id)))!);
+    }
+    const rows = await ctx.db
+      .select({ photo: feedingPhoto, uploadedBy: membership.displayName })
+      .from(feedingPhoto)
+      .leftJoin(membership, and(eq(membership.spaceId, feedingPhoto.spaceId), eq(membership.userId, feedingPhoto.createdBy)))
+      .where(and(...conditions))
+      .orderBy(desc(feedingPhoto.takenAt), desc(feedingPhoto.id))
+      .limit(input.limit + 1);
+    const page = rows.slice(0, input.limit);
+    return {
+      photos: page.map((r) => presentPhoto(ctx, r.photo, r.uploadedBy ?? "former member")),
+      nextCursor: rows.length > input.limit ? encodeCursor(page[page.length - 1]!.photo) : null,
+      milestoneKeys: MILESTONE_KEYS,
+    };
+  },
+};
+
+export const photoReadTools = [listPhotos];
 
 // ---------------------------------------------------------------------------
 // Undo (called by undo_last)

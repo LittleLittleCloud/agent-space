@@ -184,4 +184,40 @@ describe("album photos", () => {
     const left = await appEnv.DB.prepare("SELECT COUNT(*) AS n FROM feeding_photo WHERE space_id = ?").bind(spaceId).first<{ n: number }>();
     expect(left!.n).toBe(0);
   });
+
+  it("lists photos newest first with filters and pages, to every member", async () => {
+    const { mom, spaceId } = await setup();
+    const viewer = await addMember(mom, spaceId, "viewer", "外婆");
+    const blobIds = await Promise.all([3, 4, 5, 6].map((n) => upload(mom, spaceId, variant(n))));
+    await tool(mom, spaceId, "add_photos", {
+      photos: [
+        { blobId: blobIds[0], takenAt: "2026-10-01T08:00" },
+        { blobId: blobIds[1], takenAt: "2026-10-15T08:00", milestoneKey: "first_smile" },
+        { blobId: blobIds[2], takenAt: "2026-11-02T08:00" },
+        { blobId: blobIds[3], takenAt: "2026-11-10T08:00" },
+      ],
+    });
+    const [, deleteMe] = (await tool(mom, spaceId, "list_photos")).body.result!.photos as Photo[];
+    await tool(mom, spaceId, "delete_photo", { photoId: deleteMe!.id });
+
+    const all = await tool(viewer, spaceId, "list_photos");
+    const listed = all.body.result!.photos as (Photo & { uploadedByYou: boolean })[];
+    expect(listed.map((p) => p.takenAt)).toEqual(["2026-11-10 08:00", "2026-10-15 08:00", "2026-10-01 08:00"]);
+    expect(listed[0]).toMatchObject({ uploadedBy: "妈妈", uploadedByYou: false });
+    expect(all.body.result!.milestoneKeys).toContain("first_roll");
+
+    const smiles = await tool(viewer, spaceId, "list_photos", { milestoneKey: "first_smile" });
+    expect((smiles.body.result!.photos as Photo[]).map((p) => p.takenAt)).toEqual(["2026-10-15 08:00"]);
+    const october = await tool(viewer, spaceId, "list_photos", { from: "2026-10-01", to: "2026-10-15" });
+    expect((october.body.result!.photos as Photo[]).map((p) => p.takenAt)).toEqual(["2026-10-01 08:00"]);
+
+    const first = await tool(viewer, spaceId, "list_photos", { limit: 2 });
+    expect(first.body.result!.photos).toHaveLength(2);
+    const second = await tool(viewer, spaceId, "list_photos", { limit: 2, cursor: first.body.result!.nextCursor });
+    expect((second.body.result!.photos as Photo[]).map((p) => p.takenAt)).toEqual(["2026-10-01 08:00"]);
+    expect(second.body.result!.nextCursor).toBeNull();
+
+    const stranger = await signUp("Stranger");
+    expect((await tool(stranger, spaceId, "list_photos")).status).toBe(404);
+  });
 });
