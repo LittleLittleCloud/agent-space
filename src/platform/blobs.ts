@@ -53,6 +53,9 @@ export function variantsOf(kind: BlobKind): BlobVariant[] {
 export const blobKey = (spaceId: string, blobId: string, variant: BlobVariant) => `spaces/${spaceId}/${blobId}/${variant}`;
 const spacePrefix = (spaceId: string) => `spaces/${spaceId}/`;
 
+/** Same-origin read URL of one variant; the route checks membership. */
+export const blobUrl = (spaceId: string, blobId: string, variant: BlobVariant) => `/api/spaces/${spaceId}/blobs/${blobId}/${variant}`;
+
 /** What clients see of a blob. URLs are same-origin paths that check membership. */
 export type BlobView = {
   blobId: string;
@@ -78,7 +81,7 @@ function toView(row: BlobRow): BlobView {
     height: row.height,
     durationMs: row.durationMs,
     takenAt: row.takenAt?.toISOString() ?? null,
-    urls: Object.fromEntries(variantsOf(row.kind).map((v) => [v, `/api/spaces/${row.spaceId}/blobs/${row.id}/${v}`])),
+    urls: Object.fromEntries(variantsOf(row.kind).map((v) => [v, blobUrl(row.spaceId, row.id, v)])),
   };
 }
 
