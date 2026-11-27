@@ -1,5 +1,6 @@
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, sum } from "drizzle-orm";
 import exifr from "exifr";
+import * as z from "zod/v4";
 
 import { createDb } from "../db/client";
 import { blob, type BlobKind, blobRef } from "../db/schema";
@@ -8,7 +9,7 @@ import { concatBytes } from "../lib/crypto";
 import { parseSpaceTime } from "../lib/time";
 import { SpaceError } from "./errors";
 import { hasRole } from "./roles";
-import type { Actor, SpaceRecord, ToolContext } from "./space-type";
+import type { Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
 
 /**
  * Platform file storage. A blob is an immutable file in a space: uploaded
@@ -208,10 +209,14 @@ async function sha256Hex(bytes: Bytes): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function checkUploader(actor: Actor, accepts: readonly BlobKind[]) {
+  if (!hasRole(actor.role, "member")) throw new SpaceError("forbidden", `Uploading files requires the member role; you are ${actor.role}.`);
+  if (!accepts.length) throw new SpaceError("forbidden", "This space does not store files.");
+}
+
 /**
- * Stores one uploaded file as a staged blob. `accepts` is what the space type
- * declared (SpaceType.blobs.kinds). Writes no activity and does not bump seq:
- * a file is not a change to the space until a record uses it.
+ * Web upload: reads the request body (capped) and stores it as a staged blob.
+ * `accepts` is what the space type declared (SpaceType.blobs.kinds).
  */
 export async function uploadBlob(
   env: Env,
@@ -221,15 +226,34 @@ export async function uploadBlob(
   input: { body: ReadableStream<Uint8Array> | null; contentLength: number | null },
   now = new Date(),
 ): Promise<BlobView> {
-  if (!hasRole(actor.role, "member")) throw new SpaceError("forbidden", `Uploading files requires the member role; you are ${actor.role}.`);
-  if (!accepts.length) throw new SpaceError("forbidden", "This space does not store files.");
+  checkUploader(actor, accepts);
   const max = Math.max(...accepts.map((k) => (k === "image" ? BLOB_LIMITS.imageBytes : BLOB_LIMITS.audioBytes)));
   if (input.contentLength !== null && input.contentLength > max) throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
-  const bytes = await readCapped(input.body, max);
+  return storeBlob(env, space, actor, accepts, await readCapped(input.body, max), now);
+}
 
+/**
+ * Stores bytes as a staged blob: sniff, dedup, limits, re-encode, write. Used
+ * by the web upload and by blobInput() fields in agent tool calls. Writes no
+ * activity and does not bump seq: a file is not a change to the space until a
+ * record uses it.
+ */
+export async function storeBlob(
+  env: Env,
+  space: SpaceRecord,
+  actor: Actor,
+  accepts: readonly BlobKind[],
+  bytes: Bytes,
+  now = new Date(),
+): Promise<BlobView> {
+  checkUploader(actor, accepts);
+  if (!bytes.length) throw new SpaceError("invalid_input", "The file is empty.");
   const sniffed = sniff(bytes);
   if (!sniffed) throw new SpaceError("unsupported_media_type", "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg.");
   if (!accepts.includes(sniffed.kind)) throw new SpaceError("unsupported_media_type", `This space does not accept ${sniffed.kind} files.`);
+  if (sniffed.kind === "image" && bytes.length > BLOB_LIMITS.imageBytes) {
+    throw new SpaceError("payload_too_large", `Images may be at most ${BLOB_LIMITS.imageBytes / MB} MB.`);
+  }
   if (sniffed.kind === "audio" && bytes.length > BLOB_LIMITS.audioBytes) {
     throw new SpaceError("payload_too_large", `Audio files may be at most ${BLOB_LIMITS.audioBytes / MB} MB.`);
   }
@@ -319,6 +343,150 @@ export async function findReadableBlob(env: Env, spaceId: string, actor: Actor, 
   const visible = found && ((found.ref && !found.ref.releasedAt) || found.blob.uploadedBy === actor.userId);
   if (!found || !visible || !(variantsOf(found.blob.kind) as string[]).includes(variant)) throw new SpaceError("not_found", "File not found");
   return { key: blobKey(spaceId, blobId, variant as BlobVariant), mime: found.blob.mime, etag: `"${blobId}.${variant}"` };
+}
+
+// ---------------------------------------------------------------------------
+// Agents: files in tool arguments, images in tool results
+// ---------------------------------------------------------------------------
+
+/** Largest file an agent may pass inline as base64 (decoded size). */
+export const AGENT_BLOB_MAX_BYTES = 5 * MB;
+
+/** What an agent sends for a blobInput() field. */
+export type BlobInputWire = { data: string; mimeType: string };
+
+const blobInputKinds = new WeakMap<z.ZodType, readonly BlobKind[]>();
+
+/**
+ * A tool parameter that takes a file inline: the agent sends
+ * `{ data: <base64>, mimeType }`, the executor stores it as a staged blob
+ * before plan() runs, and plan() receives the blob id (a string). Then
+ * claimBlobs() and attachBlobs() it like any other upload. Wrap in
+ * `.optional()` or `z.array()` as needed.
+ *
+ * Most MCP clients cannot pass an image the user sent in chat as an argument,
+ * so this suits small files an agent produced or fetched itself.
+ */
+export function blobInput(options: { kinds: readonly BlobKind[] }): z.ZodType<string, BlobInputWire> {
+  const schema = z
+    .object({
+      data: z.string().min(1).describe(`The file, base64-encoded (at most ${AGENT_BLOB_MAX_BYTES / MB} MB decoded).`),
+      mimeType: z.string().describe(`MIME type, e.g. ${options.kinds.includes("image") ? "image/jpeg" : "audio/mp4"}. The server checks the bytes.`),
+    })
+    .strict()
+    .describe(`A ${options.kinds.join(" or ")} file passed inline.`);
+  blobInputKinds.set(schema, options.kinds);
+  // plan() sees the blob id the executor puts in its place.
+  return schema as unknown as z.ZodType<string, BlobInputWire>;
+}
+
+type BlobField = { key: string; kinds: readonly BlobKind[]; shape: "one" | "many" };
+
+/** The blobInput() fields of a tool, found by unwrapping optional/nullable/array. */
+function blobFields(tool: SpaceTool): BlobField[] {
+  const fields: BlobField[] = [];
+  for (const [key, field] of Object.entries(tool.input as z.ZodRawShape)) {
+    let schema = field as z.ZodType;
+    let shape: BlobField["shape"] = "one";
+    for (;;) {
+      if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) schema = schema.unwrap() as z.ZodType;
+      else if (schema instanceof z.ZodArray && shape === "one") {
+        schema = schema.element as z.ZodType;
+        shape = "many";
+      } else break;
+    }
+    const kinds = blobInputKinds.get(schema);
+    if (kinds) fields.push({ key, kinds, shape });
+  }
+  return fields;
+}
+
+function decodeBase64(data: string): Bytes {
+  const clean = data.replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+  if (Math.floor((clean.length * 3) / 4) > AGENT_BLOB_MAX_BYTES + 3) {
+    throw new SpaceError("payload_too_large", `Inline files may be at most ${AGENT_BLOB_MAX_BYTES / MB} MB. Use the space's upload page for larger files.`);
+  }
+  let binary: string;
+  try {
+    binary = atob(clean.replaceAll("-", "+").replaceAll("_", "/"));
+  } catch {
+    throw new SpaceError("invalid_input", "data is not valid base64.");
+  }
+  if (binary.length > AGENT_BLOB_MAX_BYTES) {
+    throw new SpaceError("payload_too_large", `Inline files may be at most ${AGENT_BLOB_MAX_BYTES / MB} MB. Use the space's upload page for larger files.`);
+  }
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+/**
+ * Executor step between parsing and plan(): store every blobInput() field as a
+ * staged blob and replace it with the blob id. A plan() that then fails leaves
+ * staged blobs the sweep deletes after 24 hours; a retry of the same bytes
+ * reuses them.
+ */
+export async function ingestBlobInputs(env: Env, space: SpaceRecord, actor: Actor, tool: SpaceTool, args: Record<string, unknown>, now: Date) {
+  for (const field of blobFields(tool)) {
+    const value = args[field.key];
+    if (value === undefined || value === null) continue;
+    const store = async (wire: BlobInputWire) => (await storeBlob(env, space, actor, field.kinds, decodeBase64(wire.data), now)).blobId;
+    args[field.key] = field.shape === "many" ? await Promise.all((value as BlobInputWire[]).map(store)) : await store(value as BlobInputWire);
+  }
+  return args;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** Images a read tool returns alongside its JSON result (MCP image content blocks). */
+export const MAX_RESULT_IMAGES = 4;
+
+export type ResultImage = { blobId: string; variant?: "display" | "thumb" };
+
+const resultImages = Symbol("resultImages");
+
+export type WithImages<R> = { [resultImages]: ResultImage[]; result: R };
+
+/**
+ * Wraps a read tool's result so MCP clients also get the images, as image
+ * content blocks after the JSON text (display size by default, at most 4).
+ * The web app gets the plain result and loads images by URL.
+ */
+export function withImages<R>(result: R, images: ResultImage[]): WithImages<R> {
+  if (images.length > MAX_RESULT_IMAGES) throw new Error(`withImages: at most ${MAX_RESULT_IMAGES} images per result`);
+  return { [resultImages]: images, result };
+}
+
+/** Splits a tool's return value into the JSON result and the images it asked for. */
+export function splitImages(value: unknown): { result: unknown; images: ResultImage[] } {
+  if (value && typeof value === "object" && resultImages in value) {
+    const wrapped = value as WithImages<unknown>;
+    return { result: wrapped.result, images: wrapped[resultImages] };
+  }
+  return { result: value, images: [] };
+}
+
+/**
+ * Loads result images as MCP content blocks. Each goes through the same
+ * visibility check as the web read route; one the caller may not see, or an
+ * audio blob, is skipped rather than failing the whole result.
+ */
+export async function imageContent(env: Env, spaceId: string, actor: Actor, images: ResultImage[]) {
+  const blocks: { type: "image"; data: string; mimeType: string }[] = [];
+  for (const image of images.slice(0, MAX_RESULT_IMAGES)) {
+    try {
+      const found = await findReadableBlob(env, spaceId, actor, image.blobId, image.variant ?? "display");
+      if (!found.mime.startsWith("image/")) continue;
+      const object = await env.BLOBS.get(found.key);
+      if (!object) continue;
+      blocks.push({ type: "image", data: toBase64(new Uint8Array(await object.arrayBuffer())), mimeType: found.mime });
+    } catch (error) {
+      if (!(error instanceof SpaceError)) throw error;
+    }
+  }
+  return blocks;
 }
 
 // ---------------------------------------------------------------------------

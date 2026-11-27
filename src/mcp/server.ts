@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 
 import type { Env } from "../env";
 import { formatSpaceTime } from "../lib/time";
+import { imageContent } from "../platform/blobs";
 import { checkConnection, type McpAuthProps } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { clientRequestIdSchema, executeTool } from "../platform/executor";
@@ -22,11 +23,21 @@ import { spaceTypes } from "../spaces/registry";
 
 type Target = { space: SpaceRecord; actor: Actor };
 
-const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
+type ImageBlock = { type: "image"; data: string; mimeType: string };
+
+const json = (value: unknown, images: ImageBlock[] = []) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value) }, ...images],
+});
 
 async function respond(run: () => Promise<unknown>) {
+  return respondWithImages(async () => ({ value: await run() }));
+}
+
+/** Like respond(), plus image content blocks after the JSON text (see withImages). */
+async function respondWithImages(run: () => Promise<{ value: unknown; images?: ImageBlock[] }>) {
   try {
-    return json(await run());
+    const { value, images } = await run();
+    return json(value, images);
   } catch (error) {
     if (error instanceof SpaceError) return { isError: true, ...json(error.toJSON()) };
     throw error;
@@ -193,7 +204,7 @@ export async function handleMcpRequest(
           },
         },
         async (raw: Record<string, unknown>) =>
-          respond(async () => {
+          respondWithImages(async () => {
             const { spaceId, clientRequestId, ...input } = raw as { spaceId?: string; clientRequestId?: string };
             const { space, actor } = await target(type.id, spaceId);
             if (space.type !== type.id) {
@@ -201,10 +212,13 @@ export async function handleMcpRequest(
             }
             const outcome = await executeTool(env, space, actor, tool, input, clientRequestId);
             return {
-              space: { id: space.id, name: space.name },
-              ...(outcome.result as object),
-              ...(outcome.seq !== undefined ? { seq: outcome.seq } : {}),
-              ...(outcome.replayed ? { replayed: true } : {}),
+              value: {
+                space: { id: space.id, name: space.name },
+                ...(outcome.result as object),
+                ...(outcome.seq !== undefined ? { seq: outcome.seq } : {}),
+                ...(outcome.replayed ? { replayed: true } : {}),
+              },
+              images: outcome.images?.length ? await imageContent(env, space.id, actor, outcome.images) : [],
             };
           }),
       );

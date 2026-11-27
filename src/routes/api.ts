@@ -162,7 +162,9 @@ api.post("/spaces/:spaceId/tools/:tool", async (c) => {
     input.input ?? {},
     typeof input.clientRequestId === "string" ? input.clientRequestId : undefined,
   );
-  return c.json(outcome);
+  // The web app loads images by URL; withImages() is for MCP clients.
+  const { images: _images, ...rest } = outcome;
+  return c.json(rest);
 });
 
 // Files --------------------------------------------------------------------------

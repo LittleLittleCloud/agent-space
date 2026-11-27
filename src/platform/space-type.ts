@@ -6,6 +6,18 @@ import type { Env } from "../env";
 import type { Locale, Localized } from "../i18n";
 import type { Role } from "./roles";
 
+export {
+  attachBlobs,
+  blobInput,
+  blobViews,
+  claimBlobs,
+  releaseBlobs,
+  restoreBlobs,
+  withImages,
+  type BlobRefTarget,
+  type BlobView,
+} from "./blobs";
+
 /** The space a tool runs against, with parsed settings. */
 export type SpaceRecord = {
   id: string;
