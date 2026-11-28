@@ -37,6 +37,7 @@ export async function start() {
 
   let current;
   const typeModule = await import(`./types/${detail.space.type}.js`).catch(() => null);
+  ctx.typeModule = typeModule;
   typeModule?.setup?.(ctx);
   if (view === "activity") current = renderActivity(ctx);
   else if (view === "settings") current = renderSettings(ctx);
@@ -96,8 +97,11 @@ function renderActivity(ctx) {
 function renderSettings(ctx) {
   const { space, you } = ctx;
   const isAdmin = atLeast(you.role, "admin");
+  // A type can add its own rows (its settings) through settingsSection(ctx) → { html, wire(root) }.
+  let typeSection = null;
   const render = (detail) => {
     const { members, invitations, notifications, mcp } = detail;
+    typeSection = ctx.typeModule?.settingsSection?.(ctx) || null;
     const canManage = (m) => isAdmin && m.userId !== you.userId && m.role !== "owner" && (you.role === "owner" || !atLeast(m.role, "admin"));
     const assignable = ["member", "viewer", ...(you.role === "owner" ? ["admin"] : [])];
     const memberRows = members
@@ -176,6 +180,8 @@ function renderSettings(ctx) {
               )
               .join("")}
           </section>
+
+          ${typeSection?.html ?? ""}
 
           <h2 class="group-title">${th("family.space")}</h2>
           <section class="card flush">
@@ -299,6 +305,7 @@ function renderSettings(ctx) {
         toastError(error);
       }
     });
+    typeSection?.wire?.(root);
     loadMyAgents();
   };
 

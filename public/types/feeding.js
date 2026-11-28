@@ -51,7 +51,7 @@ const side = (method) => f(method === "breast_left" ? "sideL" : "sideR");
 
 function dot(e, cls = "") {
   if (isBreast(e)) return `<span class="dot k-feed ${cls}" aria-hidden="true">${esc(side(e.method))}</span>`;
-  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"] };
+  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"], outdoor: ["k-outdoor", "tree"] };
   const [k, name] = map[e.kind] ?? ["", "plus"];
   return `<span class="dot ${k} ${cls}" aria-hidden="true">${icon(name, 18)}</span>`;
 }
@@ -80,6 +80,8 @@ function title(e) {
       return f("jaundiceTitle", { value: e.bilirubin, method: f(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`) });
     case "bath":
       return e.endedAt ? f("bathTitleFor", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("bathTitle");
+    case "outdoor":
+      return f("outdoorTitle", { d: duration(e.endedAt ? minutesBetween(e.occurredAt, e.endedAt) : 0) });
     default:
       return e.kind;
   }
@@ -88,9 +90,9 @@ const meta = (e) => f("recordedBy", { who: e.recordedBy ?? "—", via: e.recorde
 
 // Time choice used by every sheet ---------------------------------------------------
 
-function whenField(tz) {
+function whenField(tz, label = fh("when")) {
   const now = spaceNow(tz).replace(" ", "T");
-  return `<div class="stack-sm"><span class="field-label">${fh("when")}</span>
+  return `<div class="stack-sm"><span class="field-label">${label}</span>
     <div class="choices" style="--n:4" data-group="when">
       <button type="button" class="choice-btn" data-value="0" aria-pressed="true">${fh("now")}</button>
       <button type="button" class="choice-btn" data-value="15" aria-pressed="false">${fh("minAgo", { n: 15 })}</button>
@@ -316,6 +318,29 @@ function renderHome(ctx) {
       onSubmit: (form) => form.submitHandler(),
     });
 
+  const outdoorSheet = () =>
+    openSheet({
+      title: f("outdoor"),
+      submitLabel: f("save"),
+      body: `<div class="stack-sm"><span class="field-label">${fh("outdoorDuration")}</span>
+          <div class="choices" style="--n:4" data-group="duration">${[15, 30, 60, 90]
+            .map((n) => `<button type="button" class="choice-btn" data-value="${n}" aria-pressed="false">${esc(duration(n))}</button>`)
+            .join("")}</div></div>
+        ${whenField(tz, fh("outdoorBack"))}`,
+      onMount: (dialog, form) => {
+        const getDuration = choiceGroup($('[data-group="duration"]', form));
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const minutes = Number(getDuration());
+          if (!minutes) throw new Error(f("outdoorPickDuration"));
+          // Logged after coming back: the time picked is the end, the outing started `minutes` before.
+          const back = localMs(getWhen() ?? spaceNow(tz));
+          await write("log_outdoor", { durationMin: minutes, occurredAt: toLocalInput(back - minutes * MINUTE) }, f("loggedOutdoor", { d: duration(minutes) }));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+
   const moreSheet = () => {
     const option = (action, dotHtml, label) => `<button type="button" class="list-row" data-more="${action}" style="border-radius:12px">${dotHtml}<span class="text"><span class="title">${label}</span></span>${icon("chevronRight", 18)}</button>`;
     openSheet({
@@ -324,6 +349,7 @@ function renderHome(ctx) {
         ${option("weight", `<span class="dot k-weight">${icon("scale", 18)}</span>`, fh("weight"))}
         ${option("jaundice", `<span class="dot k-jaundice">${icon("sun", 18)}</span>`, fh("jaundice"))}
         ${option("bath", `<span class="dot k-bath">${icon("bath", 18)}</span>`, fh("bath"))}
+        ${option("outdoor", `<span class="dot k-outdoor">${icon("tree", 18)}</span>`, fh("outdoor"))}
         ${option("solid", `<span class="dot k-feed">${icon("spoon", 18)}</span>`, fh("solidTitle"))}
         ${option("undo", `<span class="dot">${icon("undo", 18)}</span>`, fh("undoLast"))}
       </div>`,
@@ -334,6 +360,7 @@ function renderHome(ctx) {
             const action = b.dataset.more;
             if (action === "weight" || action === "jaundice") measureSheet(action);
             else if (action === "bath") bathSheet();
+            else if (action === "outdoor") outdoorSheet();
             else if (action === "solid") quick("log_feed", { method: "solid" }, f("loggedSolid"));
             else undo();
           }),
@@ -617,6 +644,7 @@ function renderTrends(ctx) {
   const { spaceId, space, root } = ctx;
   const tz = space.timezone;
   const settings = space.settings ?? {};
+  const showOutdoor = settings.showOutdoorTime !== false;
   let range = 7;
   root.innerHTML = `<div class="stack">
     <div class="page-head">
@@ -635,6 +663,7 @@ function renderTrends(ctx) {
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-diapers"><div class="skeleton" style="height:200px"></div></section>
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-sleep"><div class="skeleton" style="height:200px"></div></section>
     </div>
+    ${showOutdoor ? `<section class="card stack-sm" id="t-outdoor"><div class="skeleton" style="height:200px"></div></section>` : ""}
     <section class="card flush" id="t-table"></section>
   </div>`;
   choiceGroup($("#t-seg"), {
@@ -722,6 +751,15 @@ function renderTrends(ctx) {
       ${barChart({ bars: sleepBars, cls: "sleep", format: (v) => String(v), aria: f("sleepAria", { list: sleepBars.map((b) => b.parts[0].value).join(", ") }) })}
       <p class="small muted">${fh("sleepNote")}</p>`;
 
+    // Time outdoors per day, in minutes (when the space shows it).
+    if (showOutdoor) {
+      const outdoorBars = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: d.outdoor?.minutes ?? 0 }] }));
+      const outdoorAvg = avgOf(done(daily).map((d) => d.outdoor?.minutes ?? 0));
+      $("#t-outdoor").innerHTML = `${header(fh("outdoorPerDay"), outdoorAvg === null ? "—" : duration(Math.round(outdoorAvg)))}
+        ${barChart({ bars: outdoorBars, cls: "outdoor", aria: f("outdoorAria", { list: outdoorBars.map((b) => b.parts[0].value).join(", ") }) })}
+        <p class="small muted">${fh("outdoorNote")}</p>`;
+    }
+
     // Daily table
     const weightOn = (day) => weights.events.find((e) => dateOf(e.occurredAt) === day)?.weight ?? "—";
     const rows = days
@@ -735,13 +773,14 @@ function renderTrends(ctx) {
           <td class="r">${esc(d.feeds.total)}</td>
           <td class="r">${d.diapers.wet} / ${d.diapers.dirty}</td>
           <td class="r">${esc(duration(d.sleep.minutes ?? 0))}</td>
+          ${showOutdoor ? `<td class="r">${esc(duration(d.outdoor?.minutes ?? 0))}</td>` : ""}
           <td class="r">${esc(weightOn(day))}</td></tr>`,
       )
       .join("");
     $("#t-table").innerHTML = `<div class="card-head"><h2>${fh("dailyTable")}</h2></div>
       <div class="table-wrap"><table class="table" style="min-width:600px">
         <thead><tr><th>${fh("colDate")}</th><th class="r">${fh("colFeeds")}</th><th class="r">${fh("colNursing")}</th><th class="r">${fh("colVolume")}</th>
-          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th><th class="r">${fh("colWeight")}</th></tr></thead>
+          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th>${showOutdoor ? `<th class="r">${fh("colOutdoor")}</th>` : ""}<th class="r">${fh("colWeight")}</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
 
@@ -992,6 +1031,40 @@ function renderGrowth(ctx) {
 
 /** Photos in the home page's latest-photos strip. */
 const HOME_PHOTOS = 6;
+
+/**
+ * The type's rows on the platform's family & settings page (admins only): what the web app
+ * shows. Saved through set_display_settings, like an agent would.
+ */
+export function settingsSection(ctx) {
+  const { spaceId, space, you } = ctx;
+  if (RANK[you.role] < RANK.admin) return "";
+  const on = (space.settings ?? {}).showOutdoorTime !== false;
+  return {
+    html: `<h2 class="group-title">${fh("settings.display")}</h2>
+      <section class="card flush">
+        <div class="setting-row">
+          <span class="text"><span class="title">${fh("settings.showOutdoor")}</span><span class="meta">${fh("settings.showOutdoorHint")}</span></span>
+          <button type="button" class="switch" role="switch" id="f-show-outdoor" aria-checked="${on}" aria-label="${fh("settings.showOutdoor")}"></button>
+        </div>
+      </section>`,
+    wire(root) {
+      const sw = $("#f-show-outdoor", root);
+      sw?.addEventListener("click", async () => {
+        const next = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", String(next));
+        try {
+          await tool(spaceId, "set_display_settings", { showOutdoorTime: next });
+          space.settings = { ...(space.settings ?? {}), showOutdoorTime: next };
+          toast(t("common.saved"), { timeout: 2500 });
+        } catch (error) {
+          sw.setAttribute("aria-checked", String(!next));
+          toastError(error);
+        }
+      });
+    },
+  };
+}
 
 export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth, album: renderAlbum };
 
