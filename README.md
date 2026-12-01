@@ -46,7 +46,7 @@ Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step
 | `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
 | `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
 
-A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
+A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list) and `settingsSection(ctx)` → `{ html, wire(root) }` (its own rows on the family & settings page). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
 
 ## Languages (i18n)
 
@@ -71,14 +71,16 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `log_jaundice` | member | bilirubin reading in mg/dL or μmol/L, skin meter (TcB) or blood test (TSB) |
 | `log_weight` | member | weight (g / kg / lb / oz), optional length and head circumference |
 | `log_bath` | member | bath time, optional duration in minutes |
+| `log_outdoor` | member | time outdoors: start and duration in minutes |
 | `set_birth_info` | admin | birth date, time and weight (stored in space settings) |
 | `import_events` | member | bulk-import up to 1000 past entries; duplicates skipped, atomic or per-row, `dryRun`; one undo reverts it |
 | `update_event` | member (own) / admin (anyone's) | correct an entry |
 | `delete_event` | member (own) / admin | soft delete |
 | `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
-| `summarize` | viewer | day or last N hours: totals, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
+| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
 | `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
+| `set_display_settings` | admin | what the web app shows: `showOutdoorTime` (outdoor card and column on the trends page) |
 | `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
 | `get_agenda` | viewer | a day's growth to-dos (daily, weekly, this stage) and who did them; first times list their album photos, which count as done |
 | `check_agenda_item` / `uncheck_agenda_item` | member (own) / admin | tick a to-do off (or back on); first-time items take `happenedOn` |

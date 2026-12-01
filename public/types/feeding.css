@@ -88,6 +88,8 @@
 .chart.bars rect.dirty.current { fill: var(--feed-soft); stroke: var(--feed-mark); }
 .chart.sleep rect { fill: var(--sleep-mark); }
 .chart.sleep rect.current { fill: var(--sleep-soft); stroke: var(--sleep-mark); }
+.chart.outdoor rect { fill: var(--outdoor-mark); }
+.chart.outdoor rect.current { fill: var(--outdoor-soft); stroke: var(--outdoor-mark); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }

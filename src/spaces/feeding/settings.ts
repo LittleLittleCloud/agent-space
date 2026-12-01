@@ -25,5 +25,7 @@ export const feedingSettings = z.object({
   guideEnabled: z.boolean().default(true),
   /** Which sources the guide shows; an item appears when at least one of its sources is on. */
   guideSources: z.array(z.enum(SOURCE_IDS)).min(1).default([...SOURCE_IDS]),
+  /** Whether the trends page shows time spent outdoors. */
+  showOutdoorTime: z.boolean().default(true),
 });
 export type FeedingSettings = z.infer<typeof feedingSettings>;
