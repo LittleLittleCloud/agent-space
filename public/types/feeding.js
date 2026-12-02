@@ -51,7 +51,7 @@ const side = (method) => f(method === "breast_left" ? "sideL" : "sideR");
 
 function dot(e, cls = "") {
   if (isBreast(e)) return `<span class="dot k-feed ${cls}" aria-hidden="true">${esc(side(e.method))}</span>`;
-  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"], outdoor: ["k-outdoor", "tree"] };
+  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], height: ["k-height", "ruler"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"], outdoor: ["k-outdoor", "tree"] };
   const [k, name] = map[e.kind] ?? ["", "plus"];
   return `<span class="dot ${k} ${cls}" aria-hidden="true">${icon(name, 18)}</span>`;
 }
@@ -76,6 +76,8 @@ function title(e) {
       return e.endedAt ? f("sleptTitle", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("sleepingTitle");
     case "weight":
       return f("weightTitle", { value: e.weight });
+    case "height":
+      return f("heightTitle", { value: e.length });
     case "jaundice":
       return f("jaundiceTitle", { value: e.bilirubin, method: f(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`) });
     case "bath":
@@ -266,29 +268,34 @@ function renderHome(ctx) {
     });
 
   const measureSheet = (kind) => {
-    const isWeight = kind === "weight";
-    const unitLabel = isWeight ? settings.weightUnit ?? "g" : settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL";
+    const isJaundice = kind === "jaundice";
+    const unitLabel = {
+      weight: settings.weightUnit ?? "g",
+      height: settings.lengthUnit ?? "cm",
+      jaundice: settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL",
+    }[kind];
     openSheet({
-      title: f(isWeight ? "weight" : "jaundice"),
+      title: f(kind),
       submitLabel: f("save"),
       body: `${
-        isWeight
+        !isJaundice
           ? ""
           : `<div class="seg block" role="radiogroup" aria-label="${fh("bilirubinMethod")}" data-group="method">
               <button type="button" role="radio" data-value="transcutaneous" aria-checked="true">${fh("bilirubin.transcutaneous")}</button>
               <button type="button" role="radio" data-value="serum" aria-checked="false">${fh("bilirubin.serum")}</button></div>`
       }
-        <label class="field">${fh(isWeight ? "weightValue" : "bilirubinValue", { unit: unitLabel })}
+        <label class="field">${fh({ weight: "weightValue", height: "heightValue", jaundice: "bilirubinValue" }[kind], { unit: unitLabel })}
           <input name="value" type="number" inputmode="decimal" min="0" step="any" required /></label>
         ${whenField(tz)}`,
       onMount: (dialog, form) => {
-        const getMethod = isWeight ? null : choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" });
+        const getMethod = isJaundice ? choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" }) : null;
         const getWhen = wireWhen(form, tz);
         setTimeout(() => form.elements.value.focus(), 50);
         form.submitHandler = async () => {
           const value = Number(form.elements.value.value);
           if (!(value > 0)) throw new Error(f("valueRequired"));
-          if (isWeight) await write("log_weight", { weight: value, occurredAt: getWhen() }, f("loggedWeight", { value: `${value} ${unitLabel}` }));
+          if (kind === "weight") await write("log_weight", { weight: value, occurredAt: getWhen() }, f("loggedWeight", { value: `${value} ${unitLabel}` }));
+          else if (kind === "height") await write("log_height", { height: value, occurredAt: getWhen() }, f("loggedHeight", { value: `${value} ${unitLabel}` }));
           else await write("log_jaundice", { value, method: getMethod(), occurredAt: getWhen() }, f("loggedJaundice", { value: `${value} ${unitLabel}` }));
         };
       },
@@ -347,6 +354,7 @@ function renderHome(ctx) {
       title: f("more"),
       body: `<div class="list">
         ${option("weight", `<span class="dot k-weight">${icon("scale", 18)}</span>`, fh("weight"))}
+        ${option("height", `<span class="dot k-height">${icon("ruler", 18)}</span>`, fh("height"))}
         ${option("jaundice", `<span class="dot k-jaundice">${icon("sun", 18)}</span>`, fh("jaundice"))}
         ${option("bath", `<span class="dot k-bath">${icon("bath", 18)}</span>`, fh("bath"))}
         ${option("outdoor", `<span class="dot k-outdoor">${icon("tree", 18)}</span>`, fh("outdoor"))}
@@ -358,7 +366,7 @@ function renderHome(ctx) {
           b.addEventListener("click", () => {
             dialog.close();
             const action = b.dataset.more;
-            if (action === "weight" || action === "jaundice") measureSheet(action);
+            if (action === "weight" || action === "height" || action === "jaundice") measureSheet(action);
             else if (action === "bath") bathSheet();
             else if (action === "outdoor") outdoorSheet();
             else if (action === "solid") quick("log_feed", { method: "solid" }, f("loggedSolid"));
@@ -656,6 +664,7 @@ function renderTrends(ctx) {
     </div>
     <div class="cols">
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-weight"><div class="skeleton" style="height:220px"></div></section>
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-height"><div class="skeleton" style="height:220px"></div></section>
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-jaundice"><div class="skeleton" style="height:220px"></div></section>
     </div>
     <section class="card stack-sm" id="t-feeds"><div class="skeleton" style="height:200px"></div></section>
@@ -684,9 +693,10 @@ function renderTrends(ctx) {
     const today = dateOf(spaceNow(tz));
     const days = Array.from({ length: range }, (_, i) => local(localMs(`${today} 00:00`) - (range - 1 - i) * DAY).slice(0, 10));
     $("#t-range").textContent = `${shortDate(days[0])} – ${shortDate(today)}`;
-    const [s, weights, bilirubin, ...daily] = await Promise.all([
+    const [s, weights, heights, bilirubin, ...daily] = await Promise.all([
       tool(spaceId, "summarize"),
       tool(spaceId, "list_events", { kind: "weight", limit: 100 }),
+      tool(spaceId, "list_events", { kind: "height", limit: 100 }),
       tool(spaceId, "list_events", { kind: "jaundice", limit: 100 }),
       ...days.map((date) => tool(spaceId, "summarize", { date })),
     ]);
@@ -704,6 +714,13 @@ function renderTrends(ctx) {
     $("#t-weight").innerHTML = `${header(fh("weight"), g?.latest?.weight ?? "—", wBadge)}
       ${lineChart({ points: wPoints, baseline: birth ? { value: birth, label: f("birthLine", { value: `${birth} ${wUnit}` }) } : null, cls: "weight", aria: f("weightAria", { n: wPoints.length }), format: (v) => `${v} ${wUnit}` })}
       ${!wPoints.length ? "" : `<p class="small muted">${fh("weightNote")}</p>`}`;
+
+    // Height: height entries plus weigh-ins that recorded a length. Newest first.
+    const measured = [...heights.events, ...weights.events].filter((e) => e.length).sort((a, b) => localMs(b.occurredAt) - localMs(a.occurredAt));
+    const hPoints = measured.map((e) => ({ ms: localMs(e.occurredAt), value: num(e.length), label: dateOf(e.occurredAt) })).reverse();
+    const hUnit = settings.lengthUnit ?? "cm";
+    $("#t-height").innerHTML = `${header(fh("height"), g?.latestHeight?.height ?? "—")}
+      ${lineChart({ points: hPoints, cls: "height", aria: f("heightAria", { n: hPoints.length }), format: (v) => `${v} ${hUnit}` })}`;
 
     // Jaundice
     const jPoints = bilirubin.events
@@ -762,6 +779,7 @@ function renderTrends(ctx) {
 
     // Daily table
     const weightOn = (day) => weights.events.find((e) => dateOf(e.occurredAt) === day)?.weight ?? "—";
+    const heightOn = (day) => measured.find((e) => dateOf(e.occurredAt) === day)?.length ?? "—";
     const rows = days
       .map((day, i) => ({ day, d: daily[i] }))
       .reverse()
@@ -774,13 +792,14 @@ function renderTrends(ctx) {
           <td class="r">${d.diapers.wet} / ${d.diapers.dirty}</td>
           <td class="r">${esc(duration(d.sleep.minutes ?? 0))}</td>
           ${showOutdoor ? `<td class="r">${esc(duration(d.outdoor?.minutes ?? 0))}</td>` : ""}
-          <td class="r">${esc(weightOn(day))}</td></tr>`,
+          <td class="r">${esc(weightOn(day))}</td>
+          <td class="r">${esc(heightOn(day))}</td></tr>`,
       )
       .join("");
     $("#t-table").innerHTML = `<div class="card-head"><h2>${fh("dailyTable")}</h2></div>
-      <div class="table-wrap"><table class="table" style="min-width:600px">
+      <div class="table-wrap"><table class="table" style="min-width:660px">
         <thead><tr><th>${fh("colDate")}</th><th class="r">${fh("colFeeds")}</th><th class="r">${fh("colNursing")}</th><th class="r">${fh("colVolume")}</th>
-          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th>${showOutdoor ? `<th class="r">${fh("colOutdoor")}</th>` : ""}<th class="r">${fh("colWeight")}</th></tr></thead>
+          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th>${showOutdoor ? `<th class="r">${fh("colOutdoor")}</th>` : ""}<th class="r">${fh("colWeight")}</th><th class="r">${fh("colHeight")}</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
 

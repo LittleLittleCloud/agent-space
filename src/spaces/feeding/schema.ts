@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const FEEDING_KINDS = ["feed", "diaper", "sleep", "weight", "jaundice", "bath", "outdoor"] as const;
+export const FEEDING_KINDS = ["feed", "diaper", "sleep", "weight", "height", "jaundice", "bath", "outdoor"] as const;
 export const FEED_METHODS = ["breast_left", "breast_right", "bottle_breastmilk", "bottle_formula", "solid"] as const;
 export const DIAPER_KINDS = ["wet", "dirty", "both"] as const;
 export const DIAPER_AMOUNTS = ["small", "normal", "large"] as const;
@@ -25,7 +25,7 @@ export const feedingEvent = sqliteTable(
     diaper: text("diaper", { enum: DIAPER_KINDS }),
     wetAmount: text("wet_amount", { enum: DIAPER_AMOUNTS }),
     dirtyAmount: text("dirty_amount", { enum: DIAPER_AMOUNTS }),
-    // Growth measurements (kind = "weight"), stored in metric.
+    // Growth measurements (kind = "weight", or "height" without a weight), stored in metric.
     weightG: real("weight_g"),
     lengthCm: real("length_cm"),
     headCm: real("head_cm"),

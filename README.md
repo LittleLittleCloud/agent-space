@@ -71,6 +71,7 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `log_jaundice` | member | bilirubin reading in mg/dL or μmol/L, skin meter (TcB) or blood test (TSB) |
 | `log_weight` | member | weight (g / kg / lb / oz), optional length and head circumference |
 | `log_bath` | member | bath time, optional duration in minutes |
+| `log_height` | member | height (cm / in), optional head circumference |
 | `log_outdoor` | member | time outdoors: start and duration in minutes |
 | `set_birth_info` | admin | birth date, time and weight (stored in space settings) |
 | `import_events` | member | bulk-import up to 1000 past entries; duplicates skipped, atomic or per-row, `dryRun`; one undo reverts it |
@@ -78,7 +79,7 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `delete_event` | member (own) / admin | soft delete |
 | `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
-| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
+| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest height, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
 | `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
 | `set_display_settings` | admin | what the web app shows: `showOutdoorTime` (outdoor card and column on the trends page) |
 | `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |

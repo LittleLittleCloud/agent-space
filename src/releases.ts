@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.6.0",
+    date: "2026-12-01",
+    notes: {
+      en: [
+        "Height log: record your baby's height from More → Height or by telling your agent (\"she is 60 cm\"). Trends shows a height chart and a Height column, including lengths already saved with a weigh-in. New agent tool: log_height; summarize reports the latest height.",
+        "Time outdoors: record a walk or time in the sun and how long it lasted, from More → Outdoors or by telling your agent. Trends shows minutes outdoors per day; admins can hide it on the Family & settings page. New agent tools: log_outdoor and set_display_settings.",
+      ],
+      "zh-CN": [
+        "身高记录：点「更多 → 身高」，或者告诉 agent「身高 60 厘米」。趋势页新增身高曲线和表格列，之前称体重时一起记的身长也会显示。新增 agent 工具 log_height；summarize 会返回最近一次身高。",
+        "户外活动：可以记录散步、晒太阳的时间和时长，点「更多 → 户外活动」或者告诉 agent。趋势页显示每日户外时长，管理员可以在家庭与设置页关闭显示。新增 agent 工具 log_outdoor 和 set_display_settings。",
+      ],
+    },
+  },
+  {
     version: "v0.5.0",
     date: "2026-11-26",
     notes: {
