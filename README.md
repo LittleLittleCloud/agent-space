@@ -113,10 +113,12 @@ Double-entry underneath (`src/spaces/ledger`, design in #57): `ledger_account` (
 | `list_accounts` / `get_balances` | viewer | chart with balances; net worth and period income / spending |
 | `create_account` | member | account or category, optional opening balance |
 | `update_account` | admin | rename, move, archive |
-| `add_attachment` / `remove_attachment` | member (own) / admin | receipts on an existing transaction |
+| `add_attachment` / `remove_attachment` | member (own) / admin | receipt photos or invoice PDFs on an existing transaction |
 | `get_attachment` / `get_upload_page` | viewer / member | up to 4 receipt images; a link to upload large ones |
 | `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
 | `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
+| `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
+| `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
 
 Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries.
 

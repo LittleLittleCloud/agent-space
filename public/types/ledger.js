@@ -1,6 +1,7 @@
 // Ledger space type: home (this month, top categories, recent), transactions, accounts and the
 // "record one" sheet. Loaded by public/space.js; strings come from src/spaces/ledger/ui-messages.ts.
 // Every write goes through the same tools agents use.
+import { toImportRows as mapRows } from "./ledger-csv.js";
 import { $, $$, LOCALE, choiceGroup, confirmDialog, dayLabel, esc, icon, openSheet, spaceNow, t, th, toast, toastError, tool } from "../lib.js";
 
 const L = (key, vars) => t(`types.ledger.${key}`, vars);
@@ -83,7 +84,7 @@ function signedAmount(x) {
 }
 
 function thumb(x) {
-  const first = x.attachments?.[0];
+  const first = x.attachments?.find((a) => a.kind !== "document");
   if (first?.urls?.thumb) return `<img class="lg-thumb" src="${esc(first.urls.thumb)}" alt="${Lh("receiptThumb")}" loading="lazy">`;
   const initialChar = [...(titleOf(x) || "?")][0];
   return `<span class="dot lg-dot ${KIND_TONE[x.kind]}" aria-hidden="true">${esc(initialChar)}</span>`;
@@ -192,7 +193,7 @@ async function entrySheet(ctx, { existing = null, onDone } = {}) {
       <label class="field">${Lh("note")}<input name="note" maxlength="500" value="${esc(existing?.note ?? "")}"></label>
     </div>
     ${!existing ? `<div class="row" style="gap:8px">
-      <label class="btn secondary sm lg-photo">${icon("plus", 16)} ${Lh("snapReceipt")}<input type="file" accept="image/*" capture="environment" multiple hidden data-photo></label>
+      <label class="btn secondary sm lg-photo">${icon("plus", 16)} ${Lh("snapReceipt")}<input type="file" accept="image/*,application/pdf" multiple hidden data-photo></label>
       ${shortcut ? `<button type="button" class="btn secondary sm" data-split-toggle>${Lh("splitLines")}</button>` : ""}
       <span class="small muted" data-photo-status></span>
     </div>
@@ -330,7 +331,9 @@ async function detailSheet(ctx, id, { onDone, upload = false } = {}) {
       <span class="num">${esc(money(l.amount, l.currency, { sign: num(l.amount) > 0 }))}${l.baseAmount ? ` <span class="small muted">(${esc(money(l.baseAmount, base))})</span>` : ""}</span></div>`)
     .join("");
   const photos = (x.attachments ?? [])
-    .map((a) => `<span class="lg-att"><a href="${esc(a.urls.display)}" target="_blank" rel="noopener"><img src="${esc(a.urls.thumb)}" alt="${Lh("receiptThumb")}"></a>
+    .map((a) => `<span class="lg-att">${a.kind === "document"
+      ? `<a class="lg-pdf" href="${esc(a.urls.orig)}" target="_blank" rel="noopener">${icon("link", 22)}<span>PDF</span></a>`
+      : `<a href="${esc(a.urls.display)}" target="_blank" rel="noopener"><img src="${esc(a.urls.thumb)}" alt="${Lh("receiptThumb")}"></a>`}
       ${canEdit ? `<button type="button" class="icon-btn sm" data-remove-att="${esc(a.blobId)}" aria-label="${Lh("removeAttachment")}">${icon("close", 14)}</button>` : ""}</span>`)
     .join("");
   const dialog = openSheet({
@@ -340,7 +343,7 @@ async function detailSheet(ctx, id, { onDone, upload = false } = {}) {
         ${x.tags.length ? `<span class="row">${x.tags.map((tag) => `<span class="chip">#${esc(tag)}</span>`).join("")}</span>` : ""}</div>
       <section class="stack-sm"><h3 class="section-title">${Lh("lines")}</h3>${lines}</section>
       <section class="stack-sm"><div class="row spread"><h3 class="section-title">${Lh("attachments", { n: x.attachments?.length ?? 0 })}</h3>
-        ${canEdit ? `<label class="link-btn">${icon("plus", 16)} ${Lh("addAttachment")}<input type="file" accept="image/*" multiple hidden data-add-att></label>` : ""}</div>
+        ${canEdit ? `<label class="link-btn">${icon("plus", 16)} ${Lh("addAttachment")}<input type="file" accept="image/*,application/pdf" multiple hidden data-add-att></label>` : ""}</div>
         <div class="lg-atts">${photos || `<span class="small muted">${Lh("noAttachments")}</span>`}</div></section>
       ${x.note ? `<p>${esc(x.note)}</p>` : ""}
       <p class="small muted">${esc(L("recordedLine", { who: x.recordedBy ?? "?", via: x.recordedVia }))}</p>
@@ -463,7 +466,8 @@ function renderTransactions(ctx) {
   const state = { month: params.get("month") ?? monthOf(today), account: params.get("account") ?? "", query: "", tag: params.get("tag") ?? "" };
   let accounts = [];
   root.innerHTML = `<div class="stack" style="max-width:820px">
-    <div class="page-head"><div><h1>${Lh("view.transactions")}</h1><p class="sub" id="lg-month-sub"></p></div></div>
+    <div class="page-head"><div><h1>${Lh("view.transactions")}</h1><p class="sub" id="lg-month-sub"></p></div>
+      ${atLeast(ctx.you.role, "member") ? `<button type="button" class="btn secondary sm" id="lg-import">${Lh("import.title")}</button>` : ""}</div>
     <div class="lg-filters">
       <input type="month" class="input" id="lg-month" value="${esc(state.month)}" aria-label="${Lh("month")}">
       <select class="input" id="lg-account" aria-label="${Lh("account")}"><option value="">${Lh("allAccounts")}</option></select>
@@ -515,9 +519,84 @@ function renderTransactions(ctx) {
     }, 300);
   });
   wireRows(ctx, root, () => refresh());
+  $("#lg-import")?.addEventListener("click", () => importSheet(ctx, () => refresh()).catch(toastError));
   const upload = params.get("upload");
   if (upload) detailSheet(ctx, upload, { onDone: () => refresh(), upload: true }).catch(toastError);
   return { refresh };
+}
+
+// Import ---------------------------------------------------------------------------------
+
+const toImportRows = (text, options) => mapRows(text, options, { noHeader: L("import.noHeader") });
+
+async function readText(file) {
+  const buffer = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    // Alipay exports are GBK.
+    return new TextDecoder("gbk").decode(buffer);
+  }
+}
+
+async function importSheet(ctx, onDone) {
+  const { spaceId } = ctx;
+  const { accounts } = await loadAccounts(spaceId);
+  const find = (type, name) => accounts.find((a) => a.type === type && a.name === name)?.id;
+  let parsed = null;
+  let text = null;
+  const options = () => ({
+    funding: $("[name=funding]", dialog).value,
+    expenseCategory: $("[name=expenseCategory]", dialog).value,
+    incomeCategory: $("[name=incomeCategory]", dialog).value,
+  });
+  const dialog = openSheet({
+    title: L("import.title"),
+    submitLabel: L("import.submit"),
+    body: `<p class="small muted">${Lh("import.hint")}</p>
+      <label class="field">${Lh("import.file")}<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <div class="form-grid two">
+        <label class="field">${Lh("import.funding")}<select class="input" name="funding">${accountOptions(accounts, HOLDERS)}</select></label>
+        <label class="field">${Lh("import.expenseCategory")}<select class="input" name="expenseCategory">${accountOptions(accounts, ["expense"], find("expense", "其他支出") ?? find("expense", "Other expenses"))}</select></label>
+        <label class="field">${Lh("import.incomeCategory")}<select class="input" name="incomeCategory">${accountOptions(accounts, ["income"], find("income", "其他收入") ?? find("income", "Other income"))}</select></label>
+      </div>
+      <p class="small" data-preview></p>`,
+    onMount(d, form) {
+      const preview = async () => {
+        const file = $("[name=file]", form).files[0];
+        if (!file) return;
+        const out = $("[data-preview]", form);
+        try {
+          const first = text === null;
+          text = await readText(file);
+          if (first) {
+            const source = text.includes("交易单号") ? "wechat" : text.includes("交易订单号") ? "alipay" : "csv";
+            const wallet = source === "wechat" ? find("asset", "微信") ?? find("asset", "WeChat Pay") : source === "alipay" ? find("asset", "支付宝") ?? find("asset", "Alipay") : null;
+            if (wallet) $("[name=funding]", form).value = wallet;
+          }
+          parsed = toImportRows(text, options());
+          if (!parsed.rows.length) throw new Error(L("import.empty"));
+          const r = await tool(spaceId, "import_transactions", { transactions: parsed.rows.slice(0, 1000), atomic: false, dryRun: true });
+          out.classList.remove("lg-bad");
+          out.textContent = L("import.preview", { source: L(`import.source.${parsed.source}`), n: r.wouldImport, dup: r.duplicates, bad: r.invalid });
+        } catch (error) {
+          parsed = null;
+          text = null;
+          out.classList.add("lg-bad");
+          out.textContent = error.message;
+        }
+      };
+      form.addEventListener("change", () => preview());
+    },
+    async onSubmit() {
+      if (!parsed) throw new Error(L("import.pickFile"));
+      // Re-map with the account and categories chosen last.
+      const rows = toImportRows(text, options()).rows;
+      const r = await tool(spaceId, "import_transactions", { transactions: rows.slice(0, 1000), atomic: false });
+      undoable(ctx, L("import.done", { n: r.imported, dup: r.duplicates }), onDone);
+      onDone?.();
+    },
+  });
 }
 
 // Accounts -------------------------------------------------------------------------------
