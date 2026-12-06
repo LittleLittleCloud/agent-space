@@ -129,3 +129,24 @@ export const ledgerRecurring = sqliteTable(
   },
   (t) => [index("ledger_recurring_space_next_idx").on(t.spaceId, t.nextDate)],
 );
+
+/**
+ * A balance assertion (对账): "this account held X at the end of that day",
+ * typed from a bank app or statement. Checked again on every read, so a
+ * later edit that breaks it shows up.
+ */
+export const ledgerAssertion = sqliteTable(
+  "ledger_assertion",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    accountId: text("account_id").notNull(),
+    date: text("date").notNull(),
+    /** As people read it (what you hold, or owe), in the account's minor units. */
+    amount: integer("amount").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("ledger_assertion_account_idx").on(t.spaceId, t.accountId, t.date)],
+);

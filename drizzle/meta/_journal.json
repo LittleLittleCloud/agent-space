@@ -78,6 +78,13 @@
       "when": 1796525822508,
       "tag": "0010_ledger_budgets_bills",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796526086711,
+      "tag": "0011_ledger_assertions",
+      "breakpoints": true
     }
   ]
 }
