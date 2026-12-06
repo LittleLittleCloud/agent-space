@@ -257,7 +257,7 @@ export const reminder = sqliteTable(
 // Blob storage (files in R2; see src/platform/blobs.ts)
 // ---------------------------------------------------------------------------
 
-export const BLOB_KINDS = ["image", "audio"] as const;
+export const BLOB_KINDS = ["image", "audio", "document"] as const;
 export type BlobKind = (typeof BLOB_KINDS)[number];
 
 /**
