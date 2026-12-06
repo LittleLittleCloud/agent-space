@@ -78,6 +78,7 @@ export const ledgerSpace = defineSpaceType({
     "zh-CN": "家庭共用的账本：购物后把小票发给 agent 就记好了，按分类拆开。底层是复式记账，余额、净资产和报表都对得上。",
   },
   uiMessages: ledgerUiMessages,
+  webViews: ["transactions", "accounts"],
   blobs: { kinds: ["image"] },
   agentGuide: [
     "One space is one shared ledger, mostly for spending. Every member records through their own agent; everyone sees the same books.",

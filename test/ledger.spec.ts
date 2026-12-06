@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addMember, apiCall, callTool, connectAgent, createLedgerSpace, listTools, signUp, type TestUser } from "./helpers";
+import { addMember, apiCall, callTool, connectAgent, createLedgerSpace, listTools, request, signUp, type TestUser } from "./helpers";
 
 type ToolResponse = { status: number; body: { result: any; error?: { code: string; message: string; reason?: string; candidates?: { path: string }[]; differences?: Record<string, string> } } };
 
@@ -286,5 +286,20 @@ describe("ledger: agents", () => {
     expect(res.value.transaction).toMatchObject({ recordedBy: "妈妈", recordedVia: "Claude" });
     const space = await callTool(token, "/mcp", "get_space", { spaceId });
     expect(JSON.stringify(space.value)).toContain("items");
+  });
+});
+
+describe("ledger: web", () => {
+  it("serves its views, module and strings", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createLedgerSpace(mom);
+    for (const view of ["", "/transactions", "/accounts"]) {
+      const page = await request(`/spaces/${spaceId}${view}`, { headers: { cookie: mom.cookie } });
+      expect(page.status, view).toBe(200);
+      expect(await page.text()).toContain("types.ledger.view.transactions");
+    }
+    expect((await request(`/spaces/${spaceId}/trends`, { headers: { cookie: mom.cookie } })).status).toBe(404);
+    const list = await request("/spaces", { headers: { cookie: mom.cookie } });
+    expect(await list.text()).toContain("Household ledger");
   });
 });

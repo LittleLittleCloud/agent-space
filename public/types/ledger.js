@@ -1,0 +1,661 @@
+// Ledger space type: home (this month, top categories, recent), transactions, accounts and the
+// "record one" sheet. Loaded by public/space.js; strings come from src/spaces/ledger/ui-messages.ts.
+// Every write goes through the same tools agents use.
+import { $, $$, LOCALE, choiceGroup, confirmDialog, dayLabel, esc, icon, openSheet, spaceNow, t, th, toast, toastError, tool } from "../lib.js";
+
+const L = (key, vars) => t(`types.ledger.${key}`, vars);
+const Lh = (key, vars) => th(`types.ledger.${key}`, vars);
+const RANK = { viewer: 0, member: 1, admin: 2, owner: 3 };
+const atLeast = (role, min) => RANK[role] >= RANK[min];
+const SYMBOLS = { CNY: "¥", USD: "$", EUR: "€", GBP: "£", JPY: "JP¥", HKD: "HK$", TWD: "NT$", SGD: "S$", AUD: "A$", CAD: "C$" };
+const HOLDERS = ["asset", "liability"];
+
+function ensureStyles() {
+  if ($("link[data-ledger-css]")) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "/types/ledger.css";
+  link.dataset.ledgerCss = "";
+  document.head.append(link);
+}
+
+export function setup(ctx) {
+  ensureStyles();
+  const base = ctx.space.settings?.baseCurrency ?? "CNY";
+  ctx.setSubtitle(L("subtitle", { n: ctx.detail.members?.length ?? 1, currency: base }));
+}
+
+// Money -----------------------------------------------------------------------------
+
+/** "-1234.5" → "−¥1,234.50" (people); decimals kept as the server sent them. */
+export function money(value, currency, { sign = false } = {}) {
+  const text = String(value ?? "0");
+  const negative = text.startsWith("-");
+  const [whole, fraction] = text.replace(/^[-+]/, "").split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const number = fraction === undefined ? grouped : `${grouped}.${fraction}`;
+  const symbol = SYMBOLS[currency];
+  const body = symbol ? `${symbol}${number}` : `${number} ${currency}`;
+  return `${negative ? "−" : sign ? "+" : ""}${body}`;
+}
+const num = (value) => Number.parseFloat(String(value ?? "0"));
+/** Whole units for headline numbers: "¥13,157". */
+const round = (value, currency) => money(String(Math.round(num(value))), currency);
+const monthOf = (day) => day.slice(0, 7);
+const firstOf = (day) => `${monthOf(day)}-01`;
+function shiftMonth(day, months) {
+  const [y, m, d] = day.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${target.toISOString().slice(0, 7)}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+const monthLabel = (day) => new Date(`${firstOf(day)}T00:00:00Z`).toLocaleDateString(LOCALE, { timeZone: "UTC", year: "numeric", month: "long" });
+
+// Shared pieces ------------------------------------------------------------------------
+
+const KIND_TONE = { expense: "out", income: "in", transfer: "move", journal: "move", opening: "move" };
+
+/** What a transaction is about: the payee, else its categories, else its description. */
+function titleOf(x) {
+  if (x.payee) return x.payee;
+  if (x.kind === "transfer") {
+    const from = x.lines.find((l) => num(l.amount) < 0);
+    const to = x.lines.find((l) => num(l.amount) > 0);
+    return `${leaf(from?.account.path)} → ${leaf(to?.account.path)}`;
+  }
+  const cats = categories(x);
+  return cats.length ? cats.join(L("listSep")) : x.description ?? L(`kind.${x.kind}`);
+}
+const leaf = (path) => String(path ?? "?").split(":").slice(1).join(":") || String(path ?? "?");
+function categories(x) {
+  const type = x.kind === "income" ? "income" : "expense";
+  return [...new Set(x.lines.filter((l) => l.account.type === type).map((l) => leaf(l.account.path)))];
+}
+function fundingOf(x) {
+  const sign = x.kind === "income" ? 1 : -1;
+  const line = x.lines.find((l) => HOLDERS.includes(l.account.type) && Math.sign(num(l.amount)) === sign);
+  return line ? leaf(line.account.path) : "";
+}
+function signedAmount(x) {
+  if (x.kind === "expense") return `-${x.amount}`;
+  if (x.kind === "income") return x.amount;
+  return x.amount;
+}
+
+function thumb(x) {
+  const first = x.attachments?.[0];
+  if (first?.urls?.thumb) return `<img class="lg-thumb" src="${esc(first.urls.thumb)}" alt="${Lh("receiptThumb")}" loading="lazy">`;
+  const initialChar = [...(titleOf(x) || "?")][0];
+  return `<span class="dot lg-dot ${KIND_TONE[x.kind]}" aria-hidden="true">${esc(initialChar)}</span>`;
+}
+
+function txnRow(x, { showDate = false } = {}) {
+  const meta = [x.kind === "expense" || x.kind === "income" ? [categories(x).join(L("listSep")), fundingOf(x)].filter(Boolean).join(" · ") : L(`kind.${x.kind}`)];
+  if (showDate) meta.push(x.date.slice(5));
+  if (x.recordedBy) meta.push(x.recordedVia && x.recordedVia !== "Web" ? L("byVia", { who: x.recordedBy, via: x.recordedVia }) : x.recordedBy);
+  return `<button type="button" class="list-row lg-row" data-txn="${esc(x.id)}">
+    ${thumb(x)}
+    <span class="text"><span class="title">${esc(titleOf(x))}</span><span class="meta">${esc(meta.filter(Boolean).join(" · "))}</span></span>
+    <span class="lg-amount ${KIND_TONE[x.kind]}">${esc(money(signedAmount(x), x.currency, { sign: x.kind === "income" }))}</span>
+  </button>`;
+}
+
+async function loadAccounts(spaceId, includeArchived = false) {
+  return tool(spaceId, "list_accounts", { includeArchived });
+}
+
+/** <option>s of accounts of some types, labelled by path below the type. */
+function accountOptions(accounts, types, selected) {
+  const base = accounts.find((a) => a.type === "expense")?.currency;
+  return accounts
+    .filter((a) => types.includes(a.type) && !a.archived)
+    .map((a) => `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${" ".repeat(a.depth)}${esc(a.name)}${HOLDERS.includes(a.type) && a.currency !== base ? ` (${esc(a.currency)})` : ""}</option>`)
+    .join("");
+}
+
+async function uploadBlob(spaceId, file) {
+  const res = await fetch(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error?.message ?? t("common.requestFailed", { status: res.status }));
+  return data.blobId;
+}
+
+function undoable(ctx, message, after) {
+  toast(message, {
+    action: t("common.undo"),
+    onAction: async () => {
+      try {
+        await tool(ctx.spaceId, "undo_last");
+        toast(t("common.undone"), { timeout: 2500 });
+        after?.();
+      } catch (error) {
+        toastError(error);
+      }
+    },
+  });
+}
+
+// Record one: the sheet -------------------------------------------------------------------
+
+/**
+ * Add or edit a transaction. Shortcut forms only (expense / income / transfer, optionally split);
+ * journal entries can be edited for their details, their lines through an agent.
+ */
+async function entrySheet(ctx, { existing = null, onDone } = {}) {
+  const { spaceId, space, you } = ctx;
+  const today = spaceNow(space.timezone).slice(0, 10);
+  const { accounts } = await loadAccounts(spaceId);
+  const defaults = space.settings?.defaultAccounts ?? {};
+  const shortcut = !existing || ["expense", "income", "transfer"].includes(existing.kind);
+  let kind = existing?.kind && shortcut ? existing.kind : "expense";
+  const recent = await tool(spaceId, "list_transactions", { limit: 50 }).catch(() => ({ transactions: [] }));
+  const usage = new Map();
+  for (const x of recent.transactions) for (const l of x.lines) usage.set(l.account.id, (usage.get(l.account.id) ?? 0) + 1);
+
+  const existingItems = existing && shortcut && kind !== "transfer" ? existing.lines.filter((l) => l.account.type === (kind === "income" ? "income" : "expense")) : [];
+  const existingFunding = existing ? existing.lines.find((l) => HOLDERS.includes(l.account.type) && (kind === "income" ? num(l.amount) > 0 : num(l.amount) < 0)) : null;
+  const existingTo = existing?.kind === "transfer" ? existing.lines.find((l) => num(l.amount) > 0) : null;
+  let split = existingItems.length > 1;
+  let category = existingItems[0]?.account.id ?? null;
+  const pending = [];
+
+  const catButtons = (type) => {
+    const list = accounts.filter((a) => a.type === type && !a.archived);
+    list.sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) || a.path.localeCompare(b.path));
+    return list.map((a) => `<button type="button" class="choice-btn lg-cat" data-value="${esc(a.id)}" aria-pressed="${a.id === category}">${esc(leaf(a.path))}</button>`).join("");
+  };
+  const itemRow = (type, item = {}) => `<div class="lg-item">
+      <select class="input" data-item-account aria-label="${Lh("category")}">${accountOptions(accounts, [type], item.account?.id)}</select>
+      <input class="input" data-item-amount inputmode="decimal" value="${esc(item.amount ?? "")}" placeholder="0.00" aria-label="${Lh("amount")}">
+      <input class="input" data-item-memo value="${esc(item.memo ?? "")}" placeholder="${Lh("memo")}" aria-label="${Lh("memo")}">
+      <button type="button" class="icon-btn" data-item-remove aria-label="${Lh("removeLine")}">${icon("close", 16)}</button>
+    </div>`;
+
+  const body = `
+    ${shortcut ? `<div class="seg block" role="radiogroup" aria-label="${Lh("kindLabel")}" data-group="kind">
+      ${["expense", "income", "transfer"].map((k) => `<button type="button" role="radio" data-value="${k}" aria-checked="${k === kind}">${Lh(`kind.${k}`)}</button>`).join("")}
+    </div>` : `<p class="small muted">${Lh("journalEditHint")}</p>`}
+    ${shortcut ? `<label class="field">${Lh("amount")}
+      <span class="lg-amount-input"><span aria-hidden="true">${esc(SYMBOLS[space.settings?.baseCurrency ?? "CNY"] ?? "")}</span>
+      <input name="amount" inputmode="decimal" required value="${esc(existing?.amount ?? "")}" placeholder="0.00" autocomplete="off"></span></label>` : ""}
+    <div data-cats></div>
+    <div class="stack-sm" data-split hidden>
+      <div class="lg-items" data-items></div>
+      <div class="row spread"><button type="button" class="link-btn" data-add-item>${icon("plus", 16)} ${Lh("addLine")}</button><span class="small" data-split-sum></span></div>
+    </div>
+    <div class="form-grid two">
+      ${shortcut ? `<label class="field" data-funding-label>${Lh("paidWith")}<select class="input" name="funding"></select></label>
+      <label class="field" data-to hidden>${Lh("transferTo")}<select class="input" name="to">${accountOptions(accounts, HOLDERS, existingTo?.account.id)}</select></label>` : ""}
+      <label class="field">${Lh("date")}<input type="date" name="date" value="${esc(existing?.date ?? today)}" max="9999-12-31"></label>
+      <label class="field">${Lh("payee")}<input name="payee" maxlength="100" value="${esc(existing?.payee ?? "")}" placeholder="${Lh("payeePlaceholder")}"></label>
+      <label class="field">${Lh("tags")}<input name="tags" value="${esc((existing?.tags ?? []).join(" "))}" placeholder="${Lh("tagsPlaceholder")}"></label>
+      <label class="field">${Lh("note")}<input name="note" maxlength="500" value="${esc(existing?.note ?? "")}"></label>
+    </div>
+    ${!existing ? `<div class="row" style="gap:8px">
+      <label class="btn secondary sm lg-photo">${icon("plus", 16)} ${Lh("snapReceipt")}<input type="file" accept="image/*" capture="environment" multiple hidden data-photo></label>
+      ${shortcut ? `<button type="button" class="btn secondary sm" data-split-toggle>${Lh("splitLines")}</button>` : ""}
+      <span class="small muted" data-photo-status></span>
+    </div>
+    <p class="small muted">${Lh("webPhotoHint")}</p>` : shortcut ? `<button type="button" class="link-btn" data-split-toggle>${Lh("splitLines")}</button>` : ""}`;
+
+  openSheet({
+    title: existing ? L("editTitle") : L("addTitle"),
+    submitLabel: L("save"),
+    body,
+    onMount(dialog, form) {
+      const cats = $("[data-cats]", form);
+      const items = $("[data-items]", form);
+      const funding = $("[name=funding]", form);
+      const renderKind = () => {
+        if (!shortcut) return;
+        const type = kind === "income" ? "income" : "expense";
+        $("[data-to]", form).hidden = kind !== "transfer";
+        $("[data-funding-label]", form).firstChild.textContent = kind === "income" ? L("receivedIn") : kind === "transfer" ? L("transferFrom") : L("paidWith");
+        const fallback = existingFunding?.account.id ?? defaults[you.userId];
+        funding.innerHTML = accountOptions(accounts, HOLDERS, fallback);
+        const toggle = $("[data-split-toggle]", form);
+        toggle?.toggleAttribute("hidden", kind === "transfer");
+        if (toggle) toggle.textContent = L(split ? "oneLine" : "splitLines");
+        $("[data-split]", form).hidden = !split || kind === "transfer";
+        if (kind === "transfer") {
+          cats.innerHTML = "";
+          return;
+        }
+        if (split) {
+          cats.innerHTML = "";
+          if (!items.children.length) items.innerHTML = (existingItems.length ? existingItems : [{}, {}]).map((item) => itemRow(type, item)).join("");
+          updateSum();
+        } else {
+          cats.innerHTML = `<div class="field"><span>${Lh(type === "income" ? "source" : "category")}</span><div class="lg-chips">${catButtons(type)}</div></div>`;
+          choiceGroup(cats, { onChange: (v) => (category = v) });
+        }
+      };
+      const updateSum = () => {
+        const sum = $$("[data-item-amount]", items).reduce((n, el) => n + (num(el.value) || 0), 0);
+        const total = num($("[name=amount]", form)?.value);
+        const out = $("[data-split-sum]", form);
+        out.textContent = L("splitSum", { sum: sum.toFixed(2), total: Number.isFinite(total) ? total.toFixed(2) : "—" });
+        out.classList.toggle("lg-bad", Number.isFinite(total) && Math.abs(sum - total) > 0.001);
+      };
+      if (shortcut) {
+        choiceGroup($("[data-group=kind]", form), {
+          attr: "aria-checked",
+          onChange: (v) => {
+            kind = v;
+            items.innerHTML = "";
+            category = null;
+            renderKind();
+          },
+        });
+      }
+      form.addEventListener("input", (e) => e.target.matches("[data-item-amount], [name=amount]") && split && updateSum());
+      form.addEventListener("click", (e) => {
+        if (e.target.closest("[data-split-toggle]")) {
+          split = !split;
+          renderKind();
+        } else if (e.target.closest("[data-add-item]")) {
+          items.insertAdjacentHTML("beforeend", itemRow(kind === "income" ? "income" : "expense"));
+        } else if (e.target.closest("[data-item-remove]")) {
+          e.target.closest(".lg-item").remove();
+          updateSum();
+        }
+      });
+      $("[data-photo]", form)?.addEventListener("change", async (e) => {
+        const status = $("[data-photo-status]", form);
+        const files = [...e.target.files];
+        for (const file of files) {
+          status.textContent = L("uploading");
+          try {
+            pending.push(await uploadBlob(spaceId, file));
+            status.textContent = L("photosReady", { n: pending.length });
+          } catch (error) {
+            status.textContent = error.message;
+          }
+        }
+      });
+      renderKind();
+      // onMount runs before showModal(); focus once the dialog is open.
+      setTimeout(() => $("[name=amount]", form)?.focus());
+    },
+    async onSubmit(form) {
+      const data = new FormData(form);
+      const tags = String(data.get("tags") ?? "").split(/[\s,，]+/).map((s) => s.replace(/^#/, "")).filter(Boolean);
+      const input = {
+        date: data.get("date") || today,
+        tags,
+        ...(existing
+          ? { payee: data.get("payee") || null, note: data.get("note") || null }
+          : { ...(data.get("payee") ? { payee: data.get("payee") } : {}), ...(data.get("note") ? { note: data.get("note") } : {}) }),
+      };
+      if (shortcut) {
+        Object.assign(input, { kind, amount: String(data.get("amount")).trim(), fundingAccount: data.get("funding") });
+        if (kind === "transfer") input.account = data.get("to");
+        else if (split) {
+          input.items = $$(".lg-item", form)
+            .map((row) => ({ account: $("[data-item-account]", row).value, amount: $("[data-item-amount]", row).value.trim(), memo: $("[data-item-memo]", row).value.trim() || undefined }))
+            .filter((i) => i.amount);
+        } else {
+          if (!category) throw new Error(L(kind === "income" ? "pickSource" : "pickCategory"));
+          input.account = category;
+        }
+      }
+      if (existing) {
+        await tool(spaceId, "update_transaction", { transactionId: existing.id, ...input });
+        undoable(ctx, L("updated"), onDone);
+      } else {
+        if (pending.length) input.attachmentBlobIds = pending;
+        try {
+          await tool(spaceId, "add_transaction", input);
+        } catch (error) {
+          if (error.code !== "conflict" || !/receipt/i.test(error.message)) throw error;
+          if (!(await confirmDialog({ title: L("duplicateTitle"), body: error.message, confirmLabel: L("recordAnyway") }))) return;
+          await tool(spaceId, "add_transaction", { ...input, allowDuplicate: true });
+        }
+        undoable(ctx, L("recorded"), onDone);
+      }
+      onDone?.();
+    },
+  });
+}
+
+// Detail ---------------------------------------------------------------------------------
+
+async function detailSheet(ctx, id, { onDone, upload = false } = {}) {
+  const { spaceId, you } = ctx;
+  const { transaction: x } = await tool(spaceId, "get_transaction", { transactionId: id });
+  const canEdit = !x.deleted && (x.recordedById === you.userId ? atLeast(you.role, "member") : atLeast(you.role, "admin"));
+  const base = ctx.space.settings?.baseCurrency ?? "CNY";
+  const lines = x.lines
+    .map((l) => `<div class="row spread lg-line"><span><span>${esc(l.account.path)}</span>${l.memo ? `<span class="small muted lg-memo">${esc(l.memo)}</span>` : ""}</span>
+      <span class="num">${esc(money(l.amount, l.currency, { sign: num(l.amount) > 0 }))}${l.baseAmount ? ` <span class="small muted">(${esc(money(l.baseAmount, base))})</span>` : ""}</span></div>`)
+    .join("");
+  const photos = (x.attachments ?? [])
+    .map((a) => `<span class="lg-att"><a href="${esc(a.urls.display)}" target="_blank" rel="noopener"><img src="${esc(a.urls.thumb)}" alt="${Lh("receiptThumb")}"></a>
+      ${canEdit ? `<button type="button" class="icon-btn sm" data-remove-att="${esc(a.blobId)}" aria-label="${Lh("removeAttachment")}">${icon("close", 14)}</button>` : ""}</span>`)
+    .join("");
+  const dialog = openSheet({
+    title: titleOf(x),
+    body: `<div class="lg-detail-head"><span class="lg-big ${KIND_TONE[x.kind]}">${esc(money(signedAmount(x), x.currency, { sign: x.kind === "income" }))}</span>
+        <span class="small muted">${esc(L(`kind.${x.kind}`))} · ${esc(x.date)}${x.time ? ` ${esc(x.time)}` : ""}</span>
+        ${x.tags.length ? `<span class="row">${x.tags.map((tag) => `<span class="chip">#${esc(tag)}</span>`).join("")}</span>` : ""}</div>
+      <section class="stack-sm"><h3 class="section-title">${Lh("lines")}</h3>${lines}</section>
+      <section class="stack-sm"><div class="row spread"><h3 class="section-title">${Lh("attachments", { n: x.attachments?.length ?? 0 })}</h3>
+        ${canEdit ? `<label class="link-btn">${icon("plus", 16)} ${Lh("addAttachment")}<input type="file" accept="image/*" multiple hidden data-add-att></label>` : ""}</div>
+        <div class="lg-atts">${photos || `<span class="small muted">${Lh("noAttachments")}</span>`}</div></section>
+      ${x.note ? `<p>${esc(x.note)}</p>` : ""}
+      <p class="small muted">${esc(L("recordedLine", { who: x.recordedBy ?? "?", via: x.recordedVia }))}</p>
+      ${canEdit ? `<div class="form-actions"><button type="button" class="btn secondary" data-edit>${Lh("edit")}</button><button type="button" class="btn danger" data-delete>${icon("trash", 16)} ${Lh("delete")}</button></div>` : ""}`,
+    onMount(d) {
+      $("[data-edit]", d)?.addEventListener("click", () => {
+        d.close();
+        entrySheet(ctx, { existing: x, onDone });
+      });
+      $("[data-delete]", d)?.addEventListener("click", async () => {
+        try {
+          await tool(spaceId, "delete_transaction", { transactionId: x.id });
+          d.close();
+          undoable(ctx, L("deleted"), onDone);
+          onDone?.();
+        } catch (error) {
+          toastError(error);
+        }
+      });
+      for (const button of $$("[data-remove-att]", d)) {
+        button.addEventListener("click", async () => {
+          try {
+            await tool(spaceId, "remove_attachment", { transactionId: x.id, blobId: button.dataset.removeAtt });
+            d.close();
+            undoable(ctx, L("attachmentRemoved"), onDone);
+            detailSheet(ctx, id, { onDone });
+          } catch (error) {
+            toastError(error);
+          }
+        });
+      }
+      const input = $("[data-add-att]", d);
+      input?.addEventListener("change", async () => {
+        try {
+          const ids = [];
+          for (const file of input.files) ids.push(await uploadBlob(spaceId, file));
+          await tool(spaceId, "add_attachment", { transactionId: x.id, attachmentBlobIds: ids, allowDuplicate: true });
+          d.close();
+          toast(L("attachmentAdded"), { timeout: 2500 });
+          onDone?.();
+          detailSheet(ctx, id, { onDone });
+        } catch (error) {
+          toastError(error);
+        }
+      });
+      if (upload) input?.click();
+    },
+  });
+  return dialog;
+}
+
+function wireRows(ctx, root, refresh) {
+  root.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-txn]");
+    if (row) detailSheet(ctx, row.dataset.txn, { onDone: refresh }).catch(toastError);
+  });
+}
+
+function fab(ctx, refresh) {
+  if (!atLeast(ctx.you.role, "member")) return "";
+  setTimeout(() => $("[data-fab]")?.addEventListener("click", () => entrySheet(ctx, { onDone: refresh }).catch(toastError)));
+  return `<button type="button" class="btn lg-fab" data-fab>${icon("plus", 20)} ${Lh("addOne")}</button>`;
+}
+
+// Home -----------------------------------------------------------------------------------
+
+function renderHome(ctx) {
+  const { spaceId, space, root } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const refresh = async () => {
+    const today = spaceNow(space.timezone).slice(0, 10);
+    const [now, last, recent] = await Promise.all([
+      tool(spaceId, "get_balances", { asOf: today }),
+      tool(spaceId, "get_balances", { from: firstOf(shiftMonth(today, -1)), asOf: shiftMonth(today, -1) }),
+      tool(spaceId, "list_transactions", { limit: 10 }),
+    ]);
+    const spent = num(now.totals.expenses);
+    const diff = spent - num(last.totals.expenses);
+    const top = now.categories.filter((c) => c.type === "expense" && c.depth === 0 && num(c.balance) > 0).sort((a, b) => num(b.balance) - num(a.balance)).slice(0, 5);
+    const max = Math.max(1, ...top.map((c) => num(c.balance)));
+    $("#lg-summary").innerHTML = `<div class="row spread"><h2 class="section-title">${Lh("monthSpent", { month: monthLabel(today) })}</h2>
+        <span class="small muted">${esc(diff === 0 ? "" : L(diff < 0 ? "lessThanLast" : "moreThanLast", { amount: round(String(Math.abs(diff)), base) }))}</span></div>
+      <div class="lg-hero">${esc(money(now.totals.expenses, base))}</div>
+      <div class="lg-facts">
+        <div><span class="label">${Lh("income")}</span><span class="value in">${esc(round(now.totals.income, base))}</span></div>
+        <div><span class="label">${Lh("net")}</span><span class="value">${esc(round(now.totals.net, base))}</span></div>
+        <div><span class="label">${Lh("netWorth")}</span><span class="value">${esc(round(now.totals.netWorth, base))}</span></div>
+      </div>`;
+    $("#lg-top").innerHTML = `<h2 class="section-title">${Lh("topCategories")}</h2>${
+      top.length
+        ? `<div class="lg-bars">${top
+            .map((c) => `<a class="lg-bar" href="/spaces/${spaceId}/transactions?account=${encodeURIComponent(c.id)}&month=${monthOf(today)}"><span>${esc(c.name)}</span>
+              <span class="track"><span style="width:${Math.round((num(c.balance) / max) * 100)}%"></span></span><span class="num">${esc(round(c.balance, base))}</span></a>`)
+            .join("")}</div>`
+        : `<p class="small muted">${Lh("nothingYet")}</p>`
+    }`;
+    $("#lg-recent").innerHTML = `<div class="card-head"><h2>${Lh("recent")}</h2><a class="small" href="/spaces/${spaceId}/transactions">${Lh("allTransactions")}</a></div>
+      <div class="list">${recent.transactions.map((x) => txnRow(x, { showDate: true })).join("") || `<div class="list-empty">${Lh("emptyHint")}</div>`}</div>`;
+  };
+  root.innerHTML = `<div class="stack lg-home">
+    <section class="card stack-sm" id="lg-summary"><div class="skeleton" style="height:120px"></div></section>
+    <div class="cols">
+      <section class="card stack-sm main" id="lg-top"></section>
+      <section class="card flush side" id="lg-recent"></section>
+    </div>
+    ${fab(ctx, () => refresh())}
+  </div>`;
+  wireRows(ctx, root, () => refresh());
+  if (new URLSearchParams(location.search).get("add") && atLeast(ctx.you.role, "member")) entrySheet(ctx, { onDone: () => refresh() }).catch(toastError);
+  return { refresh };
+}
+
+// Transactions ---------------------------------------------------------------------------
+
+function renderTransactions(ctx) {
+  const { spaceId, space, root } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const params = new URLSearchParams(location.search);
+  const today = spaceNow(space.timezone).slice(0, 10);
+  const state = { month: params.get("month") ?? monthOf(today), account: params.get("account") ?? "", query: "", tag: params.get("tag") ?? "" };
+  let accounts = [];
+  root.innerHTML = `<div class="stack" style="max-width:820px">
+    <div class="page-head"><div><h1>${Lh("view.transactions")}</h1><p class="sub" id="lg-month-sub"></p></div></div>
+    <div class="lg-filters">
+      <input type="month" class="input" id="lg-month" value="${esc(state.month)}" aria-label="${Lh("month")}">
+      <select class="input" id="lg-account" aria-label="${Lh("account")}"><option value="">${Lh("allAccounts")}</option></select>
+      <input type="search" class="input" id="lg-query" placeholder="${Lh("search")}" aria-label="${Lh("search")}">
+    </div>
+    <section class="card flush"><div class="list" id="lg-list"><div class="list-empty">${th("common.loading")}</div></div></section>
+    ${fab(ctx, () => refresh())}
+  </div>`;
+  const refresh = async () => {
+    if (!accounts.length) {
+      accounts = (await loadAccounts(spaceId)).accounts;
+      $("#lg-account").insertAdjacentHTML("beforeend", accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === state.account ? "selected" : ""}>${esc(a.path)}</option>`).join(""));
+    }
+    const [y, m] = state.month.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const input = { from: `${state.month}-01`, to: `${state.month}-${String(last).padStart(2, "0")}`, limit: 200 };
+    if (state.account) input.account = state.account;
+    if (state.query) input.query = state.query;
+    if (state.tag) input.tag = state.tag;
+    const { transactions } = await tool(spaceId, "list_transactions", input);
+    const spent = transactions.filter((x) => x.kind === "expense").reduce((n, x) => n + num(x.baseAmount), 0);
+    $("#lg-month-sub").textContent = L("monthSummary", { n: transactions.length, amount: money(spent.toFixed(2), base) });
+    const rows = [];
+    let day = null;
+    for (const x of transactions) {
+      if (x.date !== day) {
+        day = x.date;
+        const dayOut = transactions.filter((y) => y.date === day && y.kind === "expense").reduce((n, y) => n + num(y.baseAmount), 0);
+        rows.push(`<div class="list-group row spread"><span>${esc(dayLabel(day, today))}</span><span>${dayOut ? esc(money(`-${dayOut.toFixed(2)}`, base)) : ""}</span></div>`);
+      }
+      rows.push(txnRow(x));
+    }
+    $("#lg-list").innerHTML = rows.join("") || `<div class="list-empty">${Lh("noMatches")}</div>`;
+  };
+  $("#lg-month").addEventListener("change", (e) => {
+    state.month = e.target.value || monthOf(today);
+    refresh().catch(toastError);
+  });
+  $("#lg-account").addEventListener("change", (e) => {
+    state.account = e.target.value;
+    refresh().catch(toastError);
+  });
+  let timer;
+  $("#lg-query").addEventListener("input", (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      state.query = e.target.value.trim();
+      refresh().catch(toastError);
+    }, 300);
+  });
+  wireRows(ctx, root, () => refresh());
+  const upload = params.get("upload");
+  if (upload) detailSheet(ctx, upload, { onDone: () => refresh(), upload: true }).catch(toastError);
+  return { refresh };
+}
+
+// Accounts -------------------------------------------------------------------------------
+
+function renderAccounts(ctx) {
+  const { spaceId, space, root, you } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const isAdmin = atLeast(you.role, "admin");
+  root.innerHTML = `<div class="stack" style="max-width:820px">
+    <div class="page-head"><div><h1>${Lh("view.accounts")}</h1></div>
+      ${atLeast(you.role, "member") ? `<button type="button" class="btn sm" id="lg-new-account">${icon("plus", 16)} ${Lh("newAccount")}</button>` : ""}</div>
+    <section class="card lg-facts" id="lg-worth"></section>
+    <div class="stack" id="lg-groups"></div>
+  </div>`;
+  const refresh = async () => {
+    const today = spaceNow(space.timezone).slice(0, 10);
+    const [balances, listed] = await Promise.all([tool(spaceId, "get_balances", { asOf: today }), loadAccounts(spaceId, isAdmin)]);
+    $("#lg-worth").innerHTML = `<div><span class="label">${Lh("assets")}</span><span class="value">${esc(round(balances.totals.assets, base))}</span></div>
+      <div><span class="label">${Lh("liabilities")}</span><span class="value">${esc(round(balances.totals.liabilities, base))}</span></div>
+      <div><span class="label">${Lh("netWorth")}</span><span class="value strong">${esc(round(balances.totals.netWorth, base))}</span></div>`;
+    const groups = ["asset", "liability", "expense", "income", "equity"].map((type) => {
+      const rows = listed.accounts.filter((a) => a.type === type);
+      if (!rows.length) return "";
+      return `<section class="card flush"><div class="card-head"><h2>${Lh(`type.${type}`)}</h2>${type === "expense" || type === "income" ? `<span class="small muted">${Lh("thisMonthNote")}</span>` : ""}</div>
+        <div class="list">${rows
+          .map((a) => {
+            const shown = type === "expense" || type === "income" ? balances.categories.find((c) => c.id === a.id)?.balance ?? "0" : a.balance;
+            return `<div class="list-row divided lg-acct${a.archived ? " archived" : ""}">
+              <a class="text" style="padding-left:${a.depth * 16}px" href="/spaces/${spaceId}/transactions?account=${encodeURIComponent(a.id)}"><span class="title">${esc(a.name)}${a.archived ? ` <span class="chip">${Lh("archived")}</span>` : ""}</span></a>
+              <span class="num ${a.depth ? "muted" : ""}">${esc(money(shown, a.currency))}</span>
+              ${isAdmin ? `<button type="button" class="icon-btn" data-edit-account="${esc(a.id)}" aria-label="${Lh("editAccount", { name: a.name })}">${icon("more", 18)}</button>` : ""}
+            </div>`;
+          })
+          .join("")}</div></section>`;
+    });
+    $("#lg-groups").innerHTML = groups.join("");
+    for (const button of $$("[data-edit-account]", root)) {
+      button.addEventListener("click", () => accountSheet(ctx, listed.accounts.find((a) => a.id === button.dataset.editAccount), listed.accounts, refresh));
+    }
+  };
+  $("#lg-new-account")?.addEventListener("click", async () => accountSheet(ctx, null, (await loadAccounts(spaceId)).accounts, refresh));
+  return { refresh };
+}
+
+function accountSheet(ctx, account, accounts, onDone) {
+  const { spaceId } = ctx;
+  const type = account?.type ?? "expense";
+  const parents = (t) => `<option value="">${Lh("topLevel")}</option>${accountOptions(accounts.filter((a) => a.id !== account?.id), [t], account?.parentId)}`;
+  openSheet({
+    title: account ? account.path : L("newAccount"),
+    submitLabel: L("save"),
+    body: `<div class="form-grid two">
+      <label class="field">${Lh("accountName")}<input name="name" required maxlength="40" value="${esc(account?.name ?? "")}"></label>
+      ${account ? "" : `<label class="field">${Lh("accountType")}<select class="input" name="type">${["expense", "income", "asset", "liability"].map((t) => `<option value="${t}">${Lh(`type.${t}`)}</option>`).join("")}</select></label>`}
+      <label class="field">${Lh("parent")}<select class="input" name="parent">${parents(type)}</select></label>
+      ${account ? "" : `<label class="field" data-holder hidden>${Lh("openingBalance")}<input name="openingBalance" inputmode="decimal" placeholder="0.00"></label>`}
+    </div>
+    ${account ? `<label class="row"><input type="checkbox" name="archived" ${account.archived ? "checked" : ""}> ${Lh("archiveAccount")}</label>` : ""}`,
+    onMount(d, form) {
+      const typeSelect = $("[name=type]", form);
+      typeSelect?.addEventListener("change", () => {
+        $("[name=parent]", form).innerHTML = parents(typeSelect.value);
+        $("[data-holder]", form).hidden = !HOLDERS.includes(typeSelect.value);
+      });
+    },
+    async onSubmit(form) {
+      const data = new FormData(form);
+      if (account) {
+        await tool(spaceId, "update_account", { account: account.id, name: data.get("name"), parent: data.get("parent") || null, archived: data.get("archived") === "on" });
+        undoable(ctx, L("accountSaved"), onDone);
+      } else {
+        const input = { name: data.get("name"), type: data.get("type") };
+        if (data.get("parent")) input.parent = data.get("parent");
+        if (data.get("openingBalance")) input.openingBalance = String(data.get("openingBalance")).trim();
+        await tool(spaceId, "create_account", input);
+        undoable(ctx, L("accountSaved"), onDone);
+      }
+      onDone();
+    },
+  });
+}
+
+// Settings & spaces list --------------------------------------------------------------------
+
+export function settingsSection(ctx) {
+  const { spaceId, space, you } = ctx;
+  if (!atLeast(you.role, "member")) return "";
+  const s = space.settings ?? {};
+  const isAdmin = atLeast(you.role, "admin");
+  return {
+    html: `<h2 class="group-title">${Lh("settings.title")}</h2>
+      <section class="card flush">
+        <div class="setting-row"><span class="text"><span class="title">${Lh("settings.defaultAccount")}</span><span class="meta">${Lh("settings.defaultAccountHint")}</span></span>
+          <select class="input sm" id="lg-default"><option value="">—</option></select></div>
+        <div class="setting-row"><span class="text"><span class="title">${Lh("settings.baseCurrency")}</span><span class="meta">${Lh("settings.baseCurrencyHint")}</span></span><span>${esc(s.baseCurrency ?? "CNY")}</span></div>
+        ${
+          isAdmin
+            ? `<div class="setting-row"><span class="text"><span class="title">${Lh("settings.daily")}</span><span class="meta">${Lh("settings.dailyHint", { time: s.dailySummaryTime ?? "21:00" })}</span></span>
+                <button type="button" class="switch" role="switch" id="lg-daily" aria-checked="${s.dailySummary !== false}" aria-label="${Lh("settings.daily")}"></button></div>
+              <div class="setting-row"><span class="text"><span class="title">${Lh("settings.notifyMin")}</span><span class="meta">${Lh("settings.notifyMinHint")}</span></span>
+                <input class="input sm" id="lg-notify-min" inputmode="decimal" style="width:110px" value="${esc(s.notifyMinAmount ?? "")}" placeholder="${Lh("settings.off")}"></div>`
+            : ""
+        }
+      </section>`,
+    async wire(root) {
+      const save = async (input, apply) => {
+        try {
+          const { settings } = await tool(spaceId, "set_ledger_settings", input);
+          space.settings = settings;
+          apply?.();
+          toast(t("common.saved"), { timeout: 2500 });
+        } catch (error) {
+          toastError(error);
+        }
+      };
+      const select = $("#lg-default", root);
+      const { accounts } = await loadAccounts(spaceId);
+      select.insertAdjacentHTML("beforeend", accountOptions(accounts, HOLDERS, s.defaultAccounts?.[you.userId]));
+      select.addEventListener("change", () => save({ defaultAccount: select.value || null }));
+      const daily = $("#lg-daily", root);
+      daily?.addEventListener("click", () => {
+        const next = daily.getAttribute("aria-checked") !== "true";
+        daily.setAttribute("aria-checked", String(next));
+        save({ dailySummary: next });
+      });
+      const min = $("#lg-notify-min", root);
+      min?.addEventListener("change", () => save({ notifyMinAmount: min.value.trim() || null }));
+    },
+  };
+}
+
+export const views = { home: renderHome, transactions: renderTransactions, accounts: renderAccounts };
+
+/** Two live facts for the space's card on the spaces list. */
+export async function cardFacts(spaceId, timeZone) {
+  const b = await tool(spaceId, "get_balances", { asOf: spaceNow(timeZone).slice(0, 10) });
+  return [
+    { label: L("monthSpentShort"), value: money(b.totals.expenses, b.baseCurrency) },
+    { label: L("netWorth"), value: round(b.totals.netWorth, b.baseCurrency) },
+  ];
+}
