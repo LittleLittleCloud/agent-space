@@ -615,7 +615,9 @@ function renderAccounts(ctx) {
   </div>`;
   const refresh = async () => {
     const today = spaceNow(space.timezone).slice(0, 10);
-    const [balances, listed] = await Promise.all([tool(spaceId, "get_balances", { asOf: today }), loadAccounts(spaceId, isAdmin)]);
+    const [balances, listed, checks] = await Promise.all([tool(spaceId, "get_balances", { asOf: today }), loadAccounts(spaceId, isAdmin), tool(spaceId, "list_assertions")]);
+    const checkOf = new Map(checks.assertions.map((c) => [c.accountId, c]));
+    const canWrite = atLeast(you.role, "member");
     $("#lg-worth").innerHTML = `<div><span class="label">${Lh("assets")}</span><span class="value">${esc(round(balances.totals.assets, base))}</span></div>
       <div><span class="label">${Lh("liabilities")}</span><span class="value">${esc(round(balances.totals.liabilities, base))}</span></div>
       <div><span class="label">${Lh("netWorth")}</span><span class="value strong">${esc(round(balances.totals.netWorth, base))}</span></div>`;
@@ -626,21 +628,47 @@ function renderAccounts(ctx) {
         <div class="list">${rows
           .map((a) => {
             const shown = type === "expense" || type === "income" ? balances.categories.find((c) => c.id === a.id)?.balance ?? "0" : a.balance;
+            const c = checkOf.get(a.id);
+            const badge = c ? `<span class="chip ${c.ok ? "ok" : "lg-off"}" title="${esc(c.date)}">${c.ok ? Lh("reconciledOn", { date: c.date.slice(5) }) : Lh("offBy", { amount: money(c.difference, c.currency) })}</span>` : "";
+            const reconcile = HOLDERS.includes(type) && canWrite && !a.archived ? `<button type="button" class="icon-btn" data-reconcile="${esc(a.id)}" aria-label="${Lh("reconcileAccount", { name: a.name })}">${icon("check", 18)}</button>` : "";
             return `<div class="list-row divided lg-acct${a.archived ? " archived" : ""}">
               <a class="text" style="padding-left:${a.depth * 16}px" href="/spaces/${spaceId}/transactions?account=${encodeURIComponent(a.id)}"><span class="title">${esc(a.name)}${a.archived ? ` <span class="chip">${Lh("archived")}</span>` : ""}</span></a>
-              <span class="num ${a.depth ? "muted" : ""}">${esc(money(shown, a.currency))}</span>
+              ${badge}<span class="num ${a.depth ? "muted" : ""}">${esc(money(shown, a.currency))}</span>${reconcile}
               ${isAdmin ? `<button type="button" class="icon-btn" data-edit-account="${esc(a.id)}" aria-label="${Lh("editAccount", { name: a.name })}">${icon("more", 18)}</button>` : ""}
             </div>`;
           })
           .join("")}</div></section>`;
     });
     $("#lg-groups").innerHTML = groups.join("");
+    for (const button of $$("[data-reconcile]", root)) {
+      button.addEventListener("click", () => reconcileSheet(ctx, listed.accounts.find((a) => a.id === button.dataset.reconcile), refresh));
+    }
     for (const button of $$("[data-edit-account]", root)) {
       button.addEventListener("click", () => accountSheet(ctx, listed.accounts.find((a) => a.id === button.dataset.editAccount), listed.accounts, refresh));
     }
   };
   $("#lg-new-account")?.addEventListener("click", async () => accountSheet(ctx, null, (await loadAccounts(spaceId)).accounts, refresh));
   return { refresh };
+}
+
+function reconcileSheet(ctx, account, onDone) {
+  const { spaceId, space } = ctx;
+  const today = spaceNow(space.timezone).slice(0, 10);
+  openSheet({
+    title: L("reconcileTitle", { name: account.path }),
+    submitLabel: L("reconcileCheck"),
+    body: `<p class="small muted">${Lh(account.type === "liability" ? "reconcileHintCard" : "reconcileHint")}</p>
+      <div class="form-grid two">
+        <label class="field">${Lh("reconcileBalance")}<input name="balance" inputmode="decimal" required placeholder="0.00"></label>
+        <label class="field">${Lh("date")}<input type="date" name="date" value="${esc(today)}"></label>
+      </div>`,
+    async onSubmit(form) {
+      const data = new FormData(form);
+      const { assertion } = await tool(spaceId, "assert_balance", { account: account.id, balance: String(data.get("balance")).trim(), date: data.get("date") || today });
+      toast(assertion.ok ? L("reconcileOk") : L("reconcileOff", { amount: money(assertion.difference, assertion.currency) }), { error: !assertion.ok, timeout: 6000 });
+      onDone();
+    },
+  });
 }
 
 function accountSheet(ctx, account, accounts, onDone) {
@@ -847,7 +875,8 @@ function renderReports(ctx) {
   const params = new URLSearchParams(location.search);
   const state = { period: params.get("period") ?? "month", month: params.get("month") ?? monthOf(today), tag: params.get("tag") ?? "", depth: 0 };
   root.innerHTML = `<div class="stack" style="max-width:860px">
-    <div class="page-head"><div><h1>${Lh("view.reports")}</h1><p class="sub" id="lg-r-sub"></p></div></div>
+    <div class="page-head"><div><h1>${Lh("view.reports")}</h1><p class="sub" id="lg-r-sub"></p></div>
+      <div class="row"><button type="button" class="btn secondary sm" data-export="csv">${Lh("exportCsv")}</button><button type="button" class="btn secondary sm" data-export="beancount">Beancount</button></div></div>
     <div class="lg-filters">
       <div class="seg" role="radiogroup" aria-label="${Lh("period")}" id="lg-period">
         ${["month", "lastMonth", "year"].map((p) => `<button type="button" role="radio" data-value="${p}" aria-checked="${p === state.period}">${Lh(`period.${p}`)}</button>`).join("")}
@@ -916,6 +945,22 @@ function renderReports(ctx) {
     refresh().catch(toastError);
   });
   let currentBudgets = [];
+  for (const button of $$("[data-export]", root)) {
+    button.addEventListener("click", async () => {
+      try {
+        const file = await tool(spaceId, "export_ledger", { format: button.dataset.export, ...range() });
+        const link = document.createElement("a");
+        const href = URL.createObjectURL(new Blob([file.content], { type: `${file.mimeType};charset=utf-8` }));
+        link.href = href;
+        link.download = file.filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(href), 10_000);
+        toast(L("exported", { n: file.transactions }), { timeout: 3000 });
+      } catch (error) {
+        toastError(error);
+      }
+    });
+  }
   $("#lg-r-edit-budgets")?.addEventListener("click", () => budgetSheet(ctx, currentBudgets, () => refresh()).catch(toastError));
   $("#lg-r-depth").addEventListener("change", (e) => {
     state.depth = e.target.checked ? 1 : 0;

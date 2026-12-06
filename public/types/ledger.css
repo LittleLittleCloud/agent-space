@@ -69,3 +69,5 @@
 .lg-pdf { width: 88px; height: 116px; border-radius: 12px; border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--surface-2); color: var(--ink-2); font-weight: 600; text-decoration: none; }
 .lg-bar.over .track > span { background: var(--danger); }
 .lg-bar.over .num { color: var(--danger); }
+.chip.lg-off { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.lg-acct .chip { font-size: 12px; padding: 3px 8px; }

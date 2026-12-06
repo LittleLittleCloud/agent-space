@@ -120,6 +120,8 @@ Double-entry underneath (`src/spaces/ledger`, design in #57): `ledger_account` (
 | `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
 | `set_budget` / `get_budgets` | admin / viewer | monthly budget per expense category (sub-categories included); spent, left and % used |
 | `add_recurring` / `update_recurring` / `list_recurring` / `record_recurring` | member (own) / admin; viewer | bills that come back (rent, subscriptions): a transaction template plus weekly / monthly / yearly due day; recording one moves it to the next due day; undoable |
+| `assert_balance` / `list_assertions` | member / viewer | reconcile: record what an account really held at the end of a day and compare with the books; re-checked on every read |
+| `export_ledger` | viewer | the books as CSV (one row per line) or a Beancount file, up to 5000 transactions |
 | `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
 
 Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries; `bill` at 09:00 `remindDaysBefore` days before a recurring bill is due; `budget` when a category passes 80% and 100% of its monthly budget.
