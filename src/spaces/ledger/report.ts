@@ -7,6 +7,7 @@ import { SpaceError } from "../../platform/errors";
 import type { ReadContext, ReadTool, ReminderDue } from "../../platform/space-type";
 import { type Account, Chart, memberNames, settingsOf, today } from "./core";
 import { displayMoney, formatMinor } from "./money";
+import { planningReminders } from "./planning";
 
 type Filter = { tag?: string | undefined; createdBy?: string[] | undefined };
 
@@ -158,7 +159,11 @@ export const report: ReadTool<typeof reportShape> = {
 // Daily summary
 // ---------------------------------------------------------------------------
 
-export const LEDGER_REMINDER_KINDS = [{ id: "daily", label: { "zh-CN": "每日汇总", en: "Daily summary" } }] as const;
+export const LEDGER_REMINDER_KINDS = [
+  { id: "daily", label: { "zh-CN": "每日汇总", en: "Daily summary" } },
+  { id: "bill", label: { "zh-CN": "定期账单", en: "Recurring bills" } },
+  { id: "budget", label: { "zh-CN": "预算提醒", en: "Budget alerts" } },
+] as const;
 
 const dailyText = {
   "zh-CN": {
@@ -178,6 +183,10 @@ const dailyText = {
  * space's dailySummaryTime, only on days with something recorded.
  */
 export async function ledgerReminders(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]> {
+  return [...(await dailySummary(ctx, window)), ...(await planningReminders(ctx, window))];
+}
+
+async function dailySummary(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]> {
   const settings = settingsOf(ctx);
   if (!settings.dailySummary) return [];
   const day = today(ctx);

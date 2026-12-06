@@ -118,9 +118,11 @@ Double-entry underneath (`src/spaces/ledger`, design in #57): `ledger_account` (
 | `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
 | `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
 | `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
+| `set_budget` / `get_budgets` | admin / viewer | monthly budget per expense category (sub-categories included); spent, left and % used |
+| `add_recurring` / `update_recurring` / `list_recurring` / `record_recurring` | member (own) / admin; viewer | bills that come back (rent, subscriptions): a transaction template plus weekly / monthly / yearly due day; recording one moves it to the next due day; undoable |
 | `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
 
-Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries.
+Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries; `bill` at 09:00 `remindDaysBefore` days before a recurring bill is due; `budget` when a category passes 80% and 100% of its monthly budget.
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 
