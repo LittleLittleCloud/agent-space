@@ -2,7 +2,7 @@
 
 A SaaS for agents. People create a **space**, invite their family or team, and connect the space's MCP endpoint to whatever agent they use (Claude, ChatGPT, any MCP client). Everyone then uses the space by talking to their own agent; all agents read and write the same records.
 
-The first space type is a **baby feeding log**: whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent (and the web app) sees it.
+Space types: a **baby feeding log** (whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent and the web app sees it) and a **household ledger** (snap a receipt to your agent and it is recorded, split by category, in double-entry books the family shares).
 
 ## Architecture
 
@@ -15,7 +15,7 @@ agents (Claude, ChatGPT, …)          browser
                                ── executor (minRole, idempotency, seq, activity) · Web Push
                                ── file storage (blobs: upload, read, references, cleanup)
                        │ ctx (space, actor, db)
-               space type layer ── feeding: schema + 12 tools
+               space type layer ── feeding · ledger: schema + tools
                        │
          D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
 ```
@@ -99,6 +99,26 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
 
 Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `warning` (NHC warning signs), `weight`, `solids` and `safety` (12:00), each line tagged with its sources, and `custom` for family to-dos (20:00 the day before, and an hour before their time or 09:00 on the day).
+
+## Ledger tools
+
+Double-entry underneath (`src/spaces/ledger`, design in #57): `ledger_account` (a tree per type: asset, liability, income, expense, equity), `ledger_txn` and `ledger_line` (signed integer minor units, debit positive, plus the amount in the base currency; every transaction's base amounts sum to zero). Amounts in tool inputs are decimal strings. Errors carry `details.reason` (`unbalanced`, `items_mismatch`, `ambiguous_account`, `rate_required`, `duplicate_receipt`, …) so agents can fix the call. New spaces get a starter chart of accounts through `SpaceType.initSpaceData`.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `add_transaction` | member | expense / income / transfer shortcut (`amount`, `account`, `fundingAccount`), `items` for a receipt over several categories, or explicit `lines`; `receipt` attaches the photo inline; the member's default account when none is given |
+| `update_transaction` / `delete_transaction` | member (own) / admin | correct any field (amount or account alone for a simple one, `items` to re-split); soft delete releases receipts |
+| `undo_last` | member | revert the caller's latest change (transactions, accounts, attachments) |
+| `list_transactions` / `get_transaction` | viewer | by day range, account subtree, kind, tag, words, total, recorder; paged |
+| `list_accounts` / `get_balances` | viewer | chart with balances; net worth and period income / spending |
+| `create_account` | member | account or category, optional opening balance |
+| `update_account` | admin | rename, move, archive |
+| `add_attachment` / `remove_attachment` | member (own) / admin | receipts on an existing transaction |
+| `get_attachment` / `get_upload_page` | viewer / member | up to 4 receipt images; a link to upload large ones |
+| `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
+| `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
+
+Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries.
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 

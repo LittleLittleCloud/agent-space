@@ -14,6 +14,26 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.7.0",
+    date: "2026-12-05",
+    notes: {
+      en: [
+        "New space type: Household ledger. Create one from New space, pick a main currency and invite the family. Everyone records through their own agent or the web app and sees the same books; who recorded what, and from which agent, is kept.",
+        "Snap a receipt to your agent: it reads the store, day, total and items, records one expense split by category (groceries, household…) with the photo attached, and repeats it back. Sending the same receipt twice is caught.",
+        "Double-entry underneath: accounts for cash, cards, WeChat Pay and Alipay, credit cards and categories, with balances and net worth that always add up. Expenses, income and transfers are one tap in the web app; several currencies are supported.",
+        "Pages: Home (this month's spending against last month, top categories, latest entries with receipt thumbnails), Transactions (by month and day, search, edit, attach), Accounts and Reports (spending by category, 12-month income and spending, net worth).",
+        "A daily summary of the day's spending at 21:00 (admins can turn it off or push each big purchase instead). New agent tools: add_transaction, update_transaction, delete_transaction, undo_last, list_transactions, get_transaction, list_accounts, create_account, update_account, get_balances, add_attachment, remove_attachment, get_attachment, get_upload_page, set_ledger_settings, report.",
+      ],
+      "zh-CN": [
+        "新空间类型：记账本。在「新建空间」里选择记账本和本位币，邀请家人加入。每个人通过自己的 agent 或网页记账，大家看到同一本账；谁记的、用哪个 agent 记的都有记录。",
+        "把小票拍给 agent：它读出商户、日期、金额和明细，按分类（食品、日用……）记成一笔支出并附上原图，再复述给你确认。同一张小票发两次会被发现。",
+        "底层是复式记账：现金、银行卡、微信、支付宝、信用卡和各个分类都是账户，余额和净资产始终对得上。网页上支出、收入、转账一键记录，支持多币种。",
+        "页面：首页（本月支出与上月同期对比、支出前 5 类、带小票缩略图的最近记录）、流水（按月按天、搜索、修改、加附件）、账户、报表（支出分类、近 12 个月收支、净资产走势）。",
+        "每天 21:00 推送当天的支出汇总（管理员可以关闭，或改为大额即时推送）。新增 agent 工具：add_transaction、update_transaction、delete_transaction、undo_last、list_transactions、get_transaction、list_accounts、create_account、update_account、get_balances、add_attachment、remove_attachment、get_attachment、get_upload_page、set_ledger_settings、report。",
+      ],
+    },
+  },
+  {
     version: "v0.6.0",
     date: "2026-12-01",
     notes: {

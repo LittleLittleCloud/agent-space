@@ -7,6 +7,7 @@ import { addAttachment, getAttachment, getUploadPage, ref, removeAttachment, und
 import { ACCOUNT_ENTITY, createAccount, getBalances, initLedger, listAccounts, setLedgerSettings, undoAccountChange, updateAccount } from "./account-tools";
 import { Chart, memberNames, t } from "./core";
 import { assertCanEdit, describe, type Entry, loadEntry, presentEntry, snapshot, TXN_ENTITY } from "./entries";
+import { LEDGER_REMINDER_KINDS, ledgerReminders, report } from "./report";
 import { ledgerSettings } from "./settings";
 import { addTransaction, deletePlan, deleteTransaction, getTransaction, listTransactions, restoreStatements, updateTransaction } from "./txn-tools";
 import { ledgerUiMessages } from "./ui-messages";
@@ -78,7 +79,7 @@ export const ledgerSpace = defineSpaceType({
     "zh-CN": "家庭共用的账本：购物后把小票发给 agent 就记好了，按分类拆开。底层是复式记账，余额、净资产和报表都对得上。",
   },
   uiMessages: ledgerUiMessages,
-  webViews: ["transactions", "accounts"],
+  webViews: ["transactions", "accounts", "reports"],
   blobs: { kinds: ["image"] },
   agentGuide: [
     "One space is one shared ledger, mostly for spending. Every member records through their own agent; everyone sees the same books.",
@@ -91,7 +92,7 @@ export const ledgerSpace = defineSpaceType({
     "Transfers between own accounts (paying off a card, topping up WeChat) → kind transfer, account = to, fundingAccount = from. Not income or spending.",
     "Tags mark who or what it was for (宝宝, 旅行); there is no per-member split.",
     "After every write, repeat the stored transaction back (amount, category, account). Corrections → update_transaction (amount or account alone for a simple one, items to re-split); mistakes → undo_last.",
-    "'How much did we spend this month', 'what's our net worth' → get_balances; finding past transactions → list_transactions.",
+    "'How much did we spend this month', 'where does the money go', 'compared with last month' → report (categories with shares, monthly trend, net worth); balances of accounts → get_balances; finding past transactions → list_transactions.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-record.",
   ].join("\n"),
   settingsSchema: ledgerSettings,
@@ -99,8 +100,10 @@ export const ledgerSpace = defineSpaceType({
     addTransaction, updateTransaction, deleteTransaction, undoLast, listTransactions, getTransaction,
     listAccounts, createAccount, updateAccount, getBalances,
     addAttachment, removeAttachment, getAttachment, getUploadPage,
-    setLedgerSettings,
+    setLedgerSettings, report,
   ],
+  reminders: ledgerReminders,
+  reminderKinds: LEDGER_REMINDER_KINDS,
   initSpaceData: initLedger,
   deleteSpaceData: (env, spaceId) => [
     env.DB.prepare("DELETE FROM ledger_line WHERE space_id = ?").bind(spaceId),
