@@ -132,10 +132,14 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
 
   const id = crypto.randomUUID();
   const now = new Date();
-  const db = createDb(env);
-  await db.batch([
-    db.insert(space).values({ id, type: typeId, name, timezone, locale, settings: JSON.stringify(settings.data), createdBy: userId, createdAt: now }),
-    db.insert(membership).values({ spaceId: id, userId, role: "owner", displayName, joinedAt: now }),
+  const record: SpaceRecord = { id, type: typeId, name, timezone, locale, settings: settings.data, seq: 0 };
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO space (id, type, name, timezone, locale, settings, seq, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)").bind(
+      id, typeId, name, timezone, locale, JSON.stringify(settings.data), userId, now.getTime(),
+    ),
+    env.DB.prepare("INSERT INTO membership (space_id, user_id, role, display_name, joined_at) VALUES (?, ?, 'owner', ?, ?)").bind(id, userId, displayName, now.getTime()),
+    // The type's starter rows land in the same batch: a space never exists without them.
+    ...(type.initSpaceData?.(env, record, userId) ?? []),
   ]);
   return id;
 }
