@@ -2,7 +2,8 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { activity } from "../../db/schema";
 import { SpaceError } from "../../platform/errors";
-import { defineSpaceType, type WritePlan, type WriteTool } from "../../platform/space-type";
+import { defineSpaceType, releaseBlobs, restoreBlobs, type WritePlan, type WriteTool } from "../../platform/space-type";
+import { addAttachment, getAttachment, getUploadPage, ref, removeAttachment, undoAttachmentChange } from "./attachments";
 import { ACCOUNT_ENTITY, createAccount, getBalances, initLedger, listAccounts, setLedgerSettings, undoAccountChange, updateAccount } from "./account-tools";
 import { Chart, memberNames, t } from "./core";
 import { assertCanEdit, describe, type Entry, loadEntry, presentEntry, snapshot, TXN_ENTITY } from "./entries";
@@ -37,6 +38,7 @@ const undoLast: WriteTool<Record<string, never>> = {
     const target = recent.find((row) => row.action !== "undo" && !undone.has(row.seq));
     if (!target) throw new SpaceError("nothing_to_undo", "You have no recent changes to undo in this ledger.");
     if (target.entityType === ACCOUNT_ENTITY) return undoAccountChange(ctx, target);
+    if (target.action === "attach" || target.action === "detach") return undoAttachmentChange(ctx, target);
 
     const chart = await Chart.load(ctx);
     const current = await loadEntry(ctx, target.entityId);
@@ -45,14 +47,17 @@ const undoLast: WriteTool<Record<string, never>> = {
     if (target.action === "create") {
       if (current.txn.deletedAt) throw new SpaceError("nothing_to_undo", "That transaction is already deleted.");
       restored = { ...current, txn: { ...current.txn, deletedAt: ctx.now.getTime(), updatedBy: ctx.actor.userId, updatedAt: ctx.now.getTime() } };
-      const plan = deletePlan(ctx, chart, current, restored);
+      const plan = deletePlan(ctx, chart, current, restored, releaseBlobs(ctx, ref(current.txn.id)));
       return { ...plan, result: { undid: target.summary }, activity: { ...plan.activity, action: "undo", summary: t(ctx).undone(ctx.actor.displayName, target.summary), data: { ...plan.activity.data, undoesSeq: target.seq } } };
     }
     if (!data.before) throw new SpaceError("nothing_to_undo", "That change cannot be undone.");
     assertCanEdit(ctx, current.txn);
     restored = { txn: { ...data.before.txn, updatedBy: ctx.actor.userId, updatedAt: ctx.now.getTime() }, lines: data.before.lines };
+    // Bringing a deleted transaction back brings its receipts back too.
+    const revive = current.txn.deletedAt !== null && restored.txn.deletedAt === null ? restoreBlobs(ctx, ref(current.txn.id)) : [];
+    const bury = current.txn.deletedAt === null && restored.txn.deletedAt !== null ? releaseBlobs(ctx, ref(current.txn.id)) : [];
     return {
-      statements: restoreStatements(ctx, restored),
+      statements: [...restoreStatements(ctx, restored), ...revive, ...bury],
       result: { undid: target.summary, transaction: presentEntry(ctx, chart, restored, await memberNames(ctx)) },
       activity: {
         entityType: TXN_ENTITY,
@@ -73,8 +78,11 @@ export const ledgerSpace = defineSpaceType({
     "zh-CN": "家庭共用的账本：购物后把小票发给 agent 就记好了，按分类拆开。底层是复式记账，余额、净资产和报表都对得上。",
   },
   uiMessages: ledgerUiMessages,
+  blobs: { kinds: ["image"] },
   agentGuide: [
     "One space is one shared ledger, mostly for spending. Every member records through their own agent; everyone sees the same books.",
+    "Receipts (the main use): when the user sends a receipt or invoice photo, record one expense: merchant → payee, day → date (today if unreadable, and say so), amount actually paid → amount, line items merged by existing expense category → items (product names in memo), the photo → receipt. Payment method from the receipt's payment line (WeChat, Alipay, card last 4 digits) → fundingAccount, else the member's default. Discounts and rounding: spread over items or add a negative item so items add up to what was paid. Never guess an unreadable amount; ask.",
+    "duplicate_receipt: tell the user when that receipt was already recorded; only if they confirm it's another purchase, retry with allowDuplicate: true. If you can't pass the image inline, get_upload_page gives the user a link.",
     "Speech → add_transaction: 'lunch 35, WeChat' / '午饭 35 微信' → kind expense, amount \"35\", account 支出:餐饮, fundingAccount 资产:微信. When they don't say how they paid, leave fundingAccount out: the member's default account is used (if there is none you get funding_account_required; ask).",
     "Accounts: pass an id, a full path (支出:餐饮) or a unique name (招行). ambiguous_account lists candidates: ask or pick the right path; never invent accounts, but offer create_account when a category is genuinely missing.",
     "Amounts are decimal strings (\"35.5\"); convert words like 三十五块五 yourself. Foreign currency: pass currency plus rate or baseAmount (rate_required otherwise).",
@@ -86,7 +94,12 @@ export const ledgerSpace = defineSpaceType({
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-record.",
   ].join("\n"),
   settingsSchema: ledgerSettings,
-  tools: [addTransaction, updateTransaction, deleteTransaction, undoLast, listTransactions, getTransaction, listAccounts, createAccount, updateAccount, getBalances, setLedgerSettings],
+  tools: [
+    addTransaction, updateTransaction, deleteTransaction, undoLast, listTransactions, getTransaction,
+    listAccounts, createAccount, updateAccount, getBalances,
+    addAttachment, removeAttachment, getAttachment, getUploadPage,
+    setLedgerSettings,
+  ],
   initSpaceData: initLedger,
   deleteSpaceData: (env, spaceId) => [
     env.DB.prepare("DELETE FROM ledger_line WHERE space_id = ?").bind(spaceId),

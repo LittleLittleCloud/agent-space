@@ -28,6 +28,8 @@ import {
   txnFromRow,
   writeTxn,
 } from "./entries";
+import { attachBlobs, releaseBlobs } from "../../platform/space-type";
+import { attachmentFields, attachmentsOf, claimAttachments, ref } from "./attachments";
 import { parseAmount } from "./money";
 import { TXN_KINDS } from "./schema";
 
@@ -36,7 +38,7 @@ const when = {
   time: z.string().optional().describe("Local time HH:MM, optional"),
 };
 
-const addShape = { ...entryFields, ...when };
+const addShape = { ...entryFields, ...when, ...attachmentFields };
 
 export const addTransaction: WriteTool<typeof addShape> = {
   kind: "write",
@@ -46,6 +48,7 @@ export const addTransaction: WriteTool<typeof addShape> = {
     "Record one transaction. Shortcuts: kind=expense (default) + amount + account (category) + fundingAccount (how it was paid);",
     "kind=income + amount + account (source) + fundingAccount (where it arrived); kind=transfer + amount + account (to) + fundingAccount (from).",
     "A receipt with several categories: items [{ account, amount, memo }] plus fundingAccount. Anything else: lines (signed, debit positive) that balance.",
+    "A receipt photo goes in receipt (inline) and is attached; the same image twice returns duplicate_receipt.",
     "Amounts are decimal strings. Returns the stored transaction; repeat it back to the user.",
   ].join(" "),
   minRole: "member",
@@ -63,10 +66,12 @@ export const addTransaction: WriteTool<typeof addShape> = {
       tags: cleanTags(input.tags),
     });
     const entry: Entry = { txn, lines };
+    const blobIds = [...(input.receipt ? [input.receipt] : []), ...(input.attachmentBlobIds ?? [])];
+    await claimAttachments(ctx, blobIds, { allowDuplicate: input.allowDuplicate });
     return {
-      statements: [...extra, insertTxn(ctx.env, txn), insertLines(ctx.env, ctx.space.id, [{ txnId: txn.id, lines }])],
-      result: { transaction: presentEntry(ctx, chart, entry, await memberNames(ctx)) },
-      activity: createActivity(ctx, chart, entry),
+      statements: [...extra, insertTxn(ctx.env, txn), insertLines(ctx.env, ctx.space.id, [{ txnId: txn.id, lines }]), ...attachBlobs(ctx, blobIds, ref(txn.id))],
+      result: { transaction: presentEntry(ctx, chart, entry, await memberNames(ctx), { attachments: blobIds.map((blobId) => ({ blobId })) }) },
+      activity: createActivity(ctx, chart, entry, { ...(blobIds[0] ? { receiptBlobId: blobIds[0] } : {}), blobIds }),
     };
   },
 };
@@ -154,7 +159,7 @@ export const deleteTransaction: WriteTool<{ transactionId: z.ZodString }> = {
     assertCanEdit(ctx, before.txn);
     const chart = await Chart.load(ctx);
     const after: Entry = { ...before, txn: { ...before.txn, deletedAt: ctx.now.getTime(), updatedBy: ctx.actor.userId, updatedAt: ctx.now.getTime() } };
-    return deletePlan(ctx, chart, before, after);
+    return deletePlan(ctx, chart, before, after, releaseBlobs(ctx, ref(before.txn.id)));
   },
 };
 
@@ -245,8 +250,9 @@ export const listTransactions: ReadTool<typeof listShape> = {
       .all<Parameters<typeof txnFromRow>[0]>();
     const page = rows.results.slice(0, input.limit).map(txnFromRow);
     const lines = await loadLines(ctx.env, ctx.space.id, page.map((x) => x.id));
+    const attachments = await attachmentsOf(ctx.env, ctx.space.id, page.map((x) => x.id));
     return {
-      transactions: page.map((txn) => presentEntry(ctx, chart, { txn, lines: lines.get(txn.id) ?? [] }, names)),
+      transactions: page.map((txn) => presentEntry(ctx, chart, { txn, lines: lines.get(txn.id) ?? [] }, names, { attachments: attachments.get(txn.id) ?? [] })),
       hasMore: rows.results.length > input.limit,
       nextOffset: rows.results.length > input.limit ? input.offset + input.limit : null,
     };
@@ -262,6 +268,7 @@ export const getTransaction: ReadTool<{ transactionId: z.ZodString }> = {
   input: { transactionId: z.string() },
   async run(ctx, input) {
     const entry = await loadEntry(ctx, input.transactionId);
-    return { transaction: presentEntry(ctx, await Chart.load(ctx), entry, await memberNames(ctx)) };
+    const attachments = (await attachmentsOf(ctx.env, ctx.space.id, [entry.txn.id])).get(entry.txn.id) ?? [];
+    return { transaction: presentEntry(ctx, await Chart.load(ctx), entry, await memberNames(ctx), { attachments }) };
   },
 };
