@@ -1,5 +1,9 @@
 import type { SpaceType } from "../platform/space-type";
 import { feedingSpace } from "./feeding";
+import { ledgerSpace } from "./ledger";
 
 /** Every space type the platform serves. Adding a type means adding it here; the platform layer does not change. */
-export const spaceTypes: ReadonlyMap<string, SpaceType> = new Map([[feedingSpace.id, feedingSpace]]);
+export const spaceTypes: ReadonlyMap<string, SpaceType> = new Map([
+  [feedingSpace.id, feedingSpace],
+  [ledgerSpace.id, ledgerSpace],
+]);
