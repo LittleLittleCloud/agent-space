@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const ACCOUNT_TYPES = ["asset", "liability", "income", "expense", "equity"] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
@@ -86,4 +86,46 @@ export const ledgerLine = sqliteTable(
     memo: text("memo"),
   },
   (t) => [index("ledger_line_account_idx").on(t.spaceId, t.accountId), index("ledger_line_txn_idx").on(t.txnId)],
+);
+
+/** A monthly spending budget for one expense category (its sub-categories included), in base minor units. */
+export const ledgerBudget = sqliteTable(
+  "ledger_budget",
+  {
+    spaceId: text("space_id").notNull(),
+    accountId: text("account_id").notNull(),
+    amount: integer("amount").notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.accountId] })],
+);
+
+export const RECURRENCES = ["weekly", "monthly", "yearly"] as const;
+
+/**
+ * A bill that comes back (rent, a subscription): an add_transaction template,
+ * when it repeats and the next day it is due. Recording an occurrence moves
+ * next_date on; members are reminded before it.
+ */
+export const ledgerRecurring = sqliteTable(
+  "ledger_recurring",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    name: text("name").notNull(),
+    /** JSON: add_transaction input (kind, amount, account, fundingAccount, payee, tags, …). */
+    template: text("template").notNull(),
+    every: text("every", { enum: RECURRENCES }).notNull(),
+    nextDate: text("next_date").notNull(),
+    /** Day of the month (or year) it falls on, so the 31st comes back after a short month. */
+    anchorDay: integer("anchor_day").notNull(),
+    remindDaysBefore: integer("remind_days_before").notNull().default(1),
+    lastRecordedDate: text("last_recorded_date"),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("ledger_recurring_space_next_idx").on(t.spaceId, t.nextDate)],
 );

@@ -442,9 +442,11 @@ function renderHome(ctx) {
     }`;
     $("#lg-recent").innerHTML = `<div class="card-head"><h2>${Lh("recent")}</h2><a class="small" href="/spaces/${spaceId}/transactions">${Lh("allTransactions")}</a></div>
       <div class="list">${recent.transactions.map((x) => txnRow(x, { showDate: true })).join("") || `<div class="list-empty">${Lh("emptyHint")}</div>`}</div>`;
+    await renderPlan(ctx, $("#lg-plan"), () => refresh());
   };
   root.innerHTML = `<div class="stack lg-home">
     <section class="card stack-sm" id="lg-summary"><div class="skeleton" style="height:120px"></div></section>
+    <section class="card stack-sm" id="lg-plan" hidden></section>
     <div class="cols">
       <section class="card stack-sm main" id="lg-top"></section>
       <section class="card flush side" id="lg-recent"></section>
@@ -679,6 +681,119 @@ function accountSheet(ctx, account, accounts, onDone) {
   });
 }
 
+// Budgets & bills ---------------------------------------------------------------------------
+
+function budgetBars(budgets, base) {
+  return `<div class="lg-bars wide">${budgets
+    .map((b) => `<span class="lg-bar${b.percent >= 100 ? " over" : ""}"><span>${esc(b.name)}</span>
+      <span class="track"><span style="width:${Math.min(100, b.percent)}%"></span></span><span class="num">${esc(round(b.spent, base))} / ${esc(round(b.budget, base))}</span><span class="num muted">${b.percent}%</span></span>`)
+    .join("")}</div>`;
+}
+
+async function renderPlan(ctx, box, refresh) {
+  const { spaceId, space, you } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const [{ budgets }, { recurring }] = await Promise.all([tool(spaceId, "get_budgets"), tool(spaceId, "list_recurring")]);
+  const soon = recurring.filter((r) => r.dueInDays <= 7);
+  const canWrite = atLeast(you.role, "member");
+  if (!budgets.length && !soon.length && !canWrite) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `${budgets.length ? `<h2 class="section-title">${Lh("budgets")}</h2>${budgetBars(budgets, base)}` : ""}
+    <div class="row spread"><h2 class="section-title">${Lh("bills.upcoming")}</h2>${canWrite ? `<button type="button" class="link-btn" data-bills>${Lh("bills.manage")}</button>` : ""}</div>
+    ${soon.length
+      ? `<div class="list">${soon
+          .map((r) => `<div class="list-row divided"><span class="text"><span class="title">${esc(r.name)}${r.amount ? ` · ${esc(money(r.amount, base))}` : ""}</span>
+              <span class="meta ${r.dueInDays < 0 ? "lg-bad" : ""}">${esc(r.dueInDays < 0 ? L("bills.overdue", { n: -r.dueInDays }) : r.dueInDays === 0 ? L("bills.today") : L("bills.inDays", { n: r.dueInDays }))} · ${esc(r.nextDate)}</span></span>
+              ${canWrite ? `<button type="button" class="btn sm secondary" data-record="${esc(r.id)}">${Lh("bills.record")}</button>` : ""}</div>`)
+          .join("")}</div>`
+      : `<p class="small muted">${Lh("bills.none")}</p>`}`;
+  for (const button of $$("[data-record]", box)) {
+    button.addEventListener("click", async () => {
+      try {
+        await tool(spaceId, "record_recurring", { recurringId: button.dataset.record });
+        undoable(ctx, L("recorded"), refresh);
+        refresh();
+      } catch (error) {
+        toastError(error);
+      }
+    });
+  }
+  $("[data-bills]", box)?.addEventListener("click", () => billsSheet(ctx, recurring, refresh).catch(toastError));
+}
+
+async function billsSheet(ctx, recurring, refresh) {
+  const { spaceId, space } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const { accounts } = await loadAccounts(spaceId);
+  const today = spaceNow(space.timezone).slice(0, 10);
+  const defaults = space.settings?.defaultAccounts ?? {};
+  openSheet({
+    title: L("bills.title"),
+    submitLabel: L("bills.add"),
+    body: `<div class="list">${recurring
+      .map((r) => `<div class="list-row divided"><span class="text"><span class="title">${esc(r.name)}${r.amount ? ` · ${esc(money(r.amount, base))}` : ""}</span>
+          <span class="meta">${esc(L(`bills.every.${r.every}`))} · ${esc(r.nextDate)}</span></span>
+          <button type="button" class="icon-btn" data-delete-bill="${esc(r.id)}" aria-label="${Lh("bills.delete", { name: r.name })}">${icon("trash", 16)}</button></div>`)
+      .join("") || `<div class="list-empty">${Lh("bills.empty")}</div>`}</div>
+      <h3 class="section-title">${Lh("bills.new")}</h3>
+      <div class="form-grid two">
+        <label class="field">${Lh("bills.name")}<input name="name" required maxlength="60" placeholder="${Lh("bills.namePlaceholder")}"></label>
+        <label class="field">${Lh("amount")}<input name="amount" required inputmode="decimal" placeholder="0.00"></label>
+        <label class="field">${Lh("category")}<select class="input" name="account">${accountOptions(accounts, ["expense"])}</select></label>
+        <label class="field">${Lh("paidWith")}<select class="input" name="funding">${accountOptions(accounts, HOLDERS, defaults[ctx.you.userId])}</select></label>
+        <label class="field">${Lh("bills.everyLabel")}<select class="input" name="every">${["monthly", "weekly", "yearly"].map((e) => `<option value="${e}">${Lh(`bills.every.${e}`)}</option>`).join("")}</select></label>
+        <label class="field">${Lh("bills.next")}<input type="date" name="nextDate" required value="${esc(today)}"></label>
+      </div>`,
+    onMount(d) {
+      for (const button of $$("[data-delete-bill]", d)) {
+        button.addEventListener("click", async () => {
+          try {
+            await tool(spaceId, "update_recurring", { recurringId: button.dataset.deleteBill, delete: true });
+            d.close();
+            undoable(ctx, L("deleted"), refresh);
+            refresh();
+          } catch (error) {
+            toastError(error);
+          }
+        });
+      }
+    },
+    async onSubmit(form) {
+      const data = new FormData(form);
+      await tool(spaceId, "add_recurring", { name: data.get("name"), amount: String(data.get("amount")).trim(), account: data.get("account"), fundingAccount: data.get("funding"), every: data.get("every"), nextDate: data.get("nextDate") });
+      toast(L("bills.added"), { timeout: 2500 });
+      refresh();
+    },
+  });
+}
+
+async function budgetSheet(ctx, current, refresh) {
+  const { spaceId } = ctx;
+  const { accounts } = await loadAccounts(spaceId);
+  const top = accounts.filter((a) => a.type === "expense" && a.depth === 0 && !a.archived);
+  const byId = new Map(current.map((b) => [b.categoryId, b.budget]));
+  openSheet({
+    title: L("budgets.edit"),
+    submitLabel: L("save"),
+    body: `<p class="small muted">${Lh("budgets.hint")}</p><div class="form-grid two">${top
+      .map((a) => `<label class="field">${esc(a.name)}<input inputmode="decimal" data-budget="${esc(a.id)}" value="${esc(byId.get(a.id) ?? "")}" placeholder="—"></label>`)
+      .join("")}</div>`,
+    async onSubmit(form) {
+      for (const input of $$("[data-budget]", form)) {
+        const before = byId.get(input.dataset.budget) ?? "";
+        const value = input.value.trim();
+        if (value === before || (!value && !before)) continue;
+        await tool(spaceId, "set_budget", { category: input.dataset.budget, amount: value || null });
+      }
+      toast(t("common.saved"), { timeout: 2500 });
+      refresh();
+    },
+  });
+}
+
 // Reports --------------------------------------------------------------------------------
 
 /** Paired monthly bars (income blue, spending orange) as one SVG; net drawn as a tick. */
@@ -742,6 +857,8 @@ function renderReports(ctx) {
     <section class="card lg-facts" id="lg-r-totals"></section>
     <section class="card stack-sm"><div class="row spread"><h2 class="section-title">${Lh("byCategory")}</h2>
       <label class="small row"><input type="checkbox" id="lg-r-depth"> ${Lh("subcategories")}</label></div><div id="lg-r-cats"></div></section>
+    <section class="card stack-sm" id="lg-r-budgets-card"><div class="row spread"><h2 class="section-title">${Lh("budgets")}</h2>
+      ${atLeast(ctx.you.role, "admin") ? `<button type="button" class="link-btn" id="lg-r-edit-budgets">${Lh("budgets.edit")}</button>` : ""}</div><div id="lg-r-budgets"></div></section>
     <section class="card stack-sm"><div class="row spread"><h2 class="section-title">${Lh("monthly")}</h2>
       <span class="small row"><span class="lg-key in"></span>${Lh("income")} <span class="lg-key out"></span>${Lh("kind.expense")}</span></div><div id="lg-r-months"></div></section>
     <section class="card stack-sm" id="lg-r-worth-card"><div class="row spread"><h2 class="section-title">${Lh("netWorth")}</h2><span class="num" id="lg-r-worth"></span></div><div id="lg-r-worth-chart"></div></section>
@@ -776,6 +893,10 @@ function renderReports(ctx) {
           .join("")}</div>`
       : `<p class="small muted">${Lh("nothingYet")}</p>`;
     $("#lg-r-months").innerHTML = monthBars(r.monthly, base);
+    const { budgets } = await tool(spaceId, "get_budgets", { month: r.period.to.slice(0, 7) });
+    currentBudgets = budgets;
+    $("#lg-r-budgets").innerHTML = budgets.length ? budgetBars(budgets, base) : `<p class="small muted">${Lh("budgets.none")}</p>`;
+    $("#lg-r-budgets-card").hidden = !budgets.length && !atLeast(ctx.you.role, "admin");
     const last = r.monthly[r.monthly.length - 1];
     $("#lg-r-worth-card").hidden = !last || last.netWorth === null;
     if (last?.netWorth !== null) {
@@ -794,6 +915,8 @@ function renderReports(ctx) {
     state.tag = e.target.value.trim().replace(/^#/, "");
     refresh().catch(toastError);
   });
+  let currentBudgets = [];
+  $("#lg-r-edit-budgets")?.addEventListener("click", () => budgetSheet(ctx, currentBudgets, () => refresh()).catch(toastError));
   $("#lg-r-depth").addEventListener("change", (e) => {
     state.depth = e.target.checked ? 1 : 0;
     refresh().catch(toastError);

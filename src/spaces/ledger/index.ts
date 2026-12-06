@@ -8,6 +8,7 @@ import { addAttachment, getAttachment, getUploadPage, ref, removeAttachment, und
 import { ACCOUNT_ENTITY, createAccount, getBalances, initLedger, listAccounts, setLedgerSettings, undoAccountChange, updateAccount } from "./account-tools";
 import { IMPORT_ENTITY, importTransactions, MERGE_ENTITY, mergeAccounts, undoImport, undoMerge } from "./bulk";
 import { Chart, memberNames, t } from "./core";
+import { addRecurring, BUDGET_ENTITY, getBudgets, listRecurring, RECURRING_ENTITY, recordRecurring, setBudget, undoBudget, undoRecurring, updateRecurring } from "./planning";
 import { assertCanEdit, describe, type Entry, loadEntry, presentEntry, snapshot, TXN_ENTITY } from "./entries";
 import { LEDGER_REMINDER_KINDS, ledgerReminders, report } from "./report";
 import { ledgerSettings } from "./settings";
@@ -16,7 +17,7 @@ import { ledgerUiMessages } from "./ui-messages";
 
 export { ledgerSettings } from "./settings";
 
-const UNDOABLE = [TXN_ENTITY, ACCOUNT_ENTITY, IMPORT_ENTITY, MERGE_ENTITY];
+const UNDOABLE = [TXN_ENTITY, ACCOUNT_ENTITY, IMPORT_ENTITY, MERGE_ENTITY, BUDGET_ENTITY, RECURRING_ENTITY];
 
 const undoLast: WriteTool<Record<string, never>> = {
   kind: "write",
@@ -42,6 +43,8 @@ const undoLast: WriteTool<Record<string, never>> = {
     if (!target) throw new SpaceError("nothing_to_undo", "You have no recent changes to undo in this ledger.");
     if (target.entityType === ACCOUNT_ENTITY) return undoAccountChange(ctx, target);
     if (target.entityType === IMPORT_ENTITY) return undoImport(ctx, target);
+    if (target.entityType === BUDGET_ENTITY) return undoBudget(ctx, target);
+    if (target.entityType === RECURRING_ENTITY) return undoRecurring(ctx, target);
     if (target.entityType === MERGE_ENTITY) {
       if (!hasRole(ctx.actor.role, "admin")) throw new SpaceError("forbidden", "Only admins can undo a merge.");
       return undoMerge(ctx, target);
@@ -101,6 +104,7 @@ export const ledgerSpace = defineSpaceType({
     "After every write, repeat the stored transaction back (amount, category, account). Corrections → update_transaction (amount or account alone for a simple one, items to re-split); mistakes → undo_last.",
     "'How much did we spend this month', 'where does the money go', 'compared with last month' → report (categories with shares, monthly trend, net worth); balances of accounts → get_balances; finding past transactions → list_transactions.",
     "Moving from another app or a bank/WeChat/Alipay export: convert rows to import_transactions (importKey from the source's transaction id; dryRun first, then the real call with a clientRequestId). Duplicates are skipped; undo_last reverts the import. Two accounts that are really one → merge_accounts (admins).",
+    "Budgets: 'budget 2000 a month for dining' → set_budget (admins); 'how are we doing on budget' → get_budgets. Bills that come back (rent, subscriptions) → add_recurring (resolve nextDate with localNow); when one is paid → record_recurring (amount when it differs this time); list_recurring shows what's coming.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-record.",
   ].join("\n"),
   settingsSchema: ledgerSettings,
@@ -109,6 +113,7 @@ export const ledgerSpace = defineSpaceType({
     listAccounts, createAccount, updateAccount, mergeAccounts, getBalances, importTransactions,
     addAttachment, removeAttachment, getAttachment, getUploadPage,
     setLedgerSettings, report,
+    setBudget, getBudgets, addRecurring, updateRecurring, listRecurring, recordRecurring,
   ],
   reminders: ledgerReminders,
   reminderKinds: LEDGER_REMINDER_KINDS,
