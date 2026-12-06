@@ -654,7 +654,7 @@ export function shouldNotify(ctx: ToolContext, entry: Entry): boolean {
   return baseTotal(entry.lines) >= parseAmount(notifyMinAmount, baseCurrency, "notifyMinAmount", { allowZero: true });
 }
 
-export function createActivity(ctx: ToolContext, chart: Chart, entry: Entry, options: { receiptBlobId?: string; blobIds?: string[] } = {}): ActivityRecord {
+export function createActivity(ctx: ToolContext, chart: Chart, entry: Entry, options: { receiptBlobId?: string; hasReceipt?: boolean; blobIds?: string[] } = {}): ActivityRecord {
   const tx = t(ctx);
   const say = { expense: tx.expense, income: tx.income, transfer: tx.transfer, journal: tx.journal, opening: tx.opening }[entry.txn.kind];
   const notify = shouldNotify(ctx, entry);
@@ -662,7 +662,7 @@ export function createActivity(ctx: ToolContext, chart: Chart, entry: Entry, opt
     entityType: TXN_ENTITY,
     entityId: entry.txn.id,
     action: "create",
-    summary: say(ctx.actor.displayName, describe(ctx, chart, entry)) + (options.receiptBlobId ? tx.withReceipt : ""),
+    summary: say(ctx.actor.displayName, describe(ctx, chart, entry)) + (options.hasReceipt ? tx.withReceipt : ""),
     data: {
       after: snapshot(entry),
       ...(options.blobIds?.length ? { blobIds: options.blobIds } : {}),

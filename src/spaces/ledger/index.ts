@@ -2,9 +2,11 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { activity } from "../../db/schema";
 import { SpaceError } from "../../platform/errors";
+import { hasRole } from "../../platform/roles";
 import { defineSpaceType, releaseBlobs, restoreBlobs, type WritePlan, type WriteTool } from "../../platform/space-type";
 import { addAttachment, getAttachment, getUploadPage, ref, removeAttachment, undoAttachmentChange } from "./attachments";
 import { ACCOUNT_ENTITY, createAccount, getBalances, initLedger, listAccounts, setLedgerSettings, undoAccountChange, updateAccount } from "./account-tools";
+import { IMPORT_ENTITY, importTransactions, MERGE_ENTITY, mergeAccounts, undoImport, undoMerge } from "./bulk";
 import { Chart, memberNames, t } from "./core";
 import { assertCanEdit, describe, type Entry, loadEntry, presentEntry, snapshot, TXN_ENTITY } from "./entries";
 import { LEDGER_REMINDER_KINDS, ledgerReminders, report } from "./report";
@@ -14,7 +16,7 @@ import { ledgerUiMessages } from "./ui-messages";
 
 export { ledgerSettings } from "./settings";
 
-const UNDOABLE = [TXN_ENTITY, ACCOUNT_ENTITY];
+const UNDOABLE = [TXN_ENTITY, ACCOUNT_ENTITY, IMPORT_ENTITY, MERGE_ENTITY];
 
 const undoLast: WriteTool<Record<string, never>> = {
   kind: "write",
@@ -39,6 +41,11 @@ const undoLast: WriteTool<Record<string, never>> = {
     const target = recent.find((row) => row.action !== "undo" && !undone.has(row.seq));
     if (!target) throw new SpaceError("nothing_to_undo", "You have no recent changes to undo in this ledger.");
     if (target.entityType === ACCOUNT_ENTITY) return undoAccountChange(ctx, target);
+    if (target.entityType === IMPORT_ENTITY) return undoImport(ctx, target);
+    if (target.entityType === MERGE_ENTITY) {
+      if (!hasRole(ctx.actor.role, "admin")) throw new SpaceError("forbidden", "Only admins can undo a merge.");
+      return undoMerge(ctx, target);
+    }
     if (target.action === "attach" || target.action === "detach") return undoAttachmentChange(ctx, target);
 
     const chart = await Chart.load(ctx);
@@ -80,7 +87,7 @@ export const ledgerSpace = defineSpaceType({
   },
   uiMessages: ledgerUiMessages,
   webViews: ["transactions", "accounts", "reports"],
-  blobs: { kinds: ["image"] },
+  blobs: { kinds: ["image", "document"] },
   agentGuide: [
     "One space is one shared ledger, mostly for spending. Every member records through their own agent; everyone sees the same books.",
     "Receipts (the main use): when the user sends a receipt or invoice photo, record one expense: merchant → payee, day → date (today if unreadable, and say so), amount actually paid → amount, line items merged by existing expense category → items (product names in memo), the photo → receipt. Payment method from the receipt's payment line (WeChat, Alipay, card last 4 digits) → fundingAccount, else the member's default. Discounts and rounding: spread over items or add a negative item so items add up to what was paid. Never guess an unreadable amount; ask.",
@@ -93,12 +100,13 @@ export const ledgerSpace = defineSpaceType({
     "Tags mark who or what it was for (宝宝, 旅行); there is no per-member split.",
     "After every write, repeat the stored transaction back (amount, category, account). Corrections → update_transaction (amount or account alone for a simple one, items to re-split); mistakes → undo_last.",
     "'How much did we spend this month', 'where does the money go', 'compared with last month' → report (categories with shares, monthly trend, net worth); balances of accounts → get_balances; finding past transactions → list_transactions.",
+    "Moving from another app or a bank/WeChat/Alipay export: convert rows to import_transactions (importKey from the source's transaction id; dryRun first, then the real call with a clientRequestId). Duplicates are skipped; undo_last reverts the import. Two accounts that are really one → merge_accounts (admins).",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-record.",
   ].join("\n"),
   settingsSchema: ledgerSettings,
   tools: [
     addTransaction, updateTransaction, deleteTransaction, undoLast, listTransactions, getTransaction,
-    listAccounts, createAccount, updateAccount, getBalances,
+    listAccounts, createAccount, updateAccount, mergeAccounts, getBalances, importTransactions,
     addAttachment, removeAttachment, getAttachment, getUploadPage,
     setLedgerSettings, report,
   ],

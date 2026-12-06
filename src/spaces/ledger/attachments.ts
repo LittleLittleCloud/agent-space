@@ -5,36 +5,41 @@ import * as z from "zod/v4";
 import type { Env } from "../../env";
 import { blobUrl, MAX_RESULT_IMAGES } from "../../platform/blobs";
 import { SpaceError } from "../../platform/errors";
-import { attachBlobs, blobInput, claimBlobs, type ReadTool, type ToolContext, type WritePlan, type WriteTool, withImages } from "../../platform/space-type";
+import { attachBlobs, blobInput, type BlobView, claimBlobs, type ReadTool, type ToolContext, type WritePlan, type WriteTool, withImages } from "../../platform/space-type";
 import { Chart, memberNames, t } from "./core";
 import { assertCanEdit, describe, type Entry, loadEntry, presentEntry, RECEIPT_REF, TXN_ENTITY } from "./entries";
 
 export const MAX_ATTACHMENTS = 10;
+export const ATTACHMENT_KINDS = ["image", "document"] as const;
 
 export const attachmentFields = {
-  receipt: blobInput({ kinds: ["image"] })
+  receipt: blobInput({ kinds: ATTACHMENT_KINDS })
     .optional()
-    .describe("The receipt or invoice photo, inline as base64 (≤ 5 MB). It is attached to the transaction; larger files go through get_upload_page."),
+    .describe("The receipt photo or invoice PDF, inline as base64 (≤ 5 MB). It is attached to the transaction; larger files go through get_upload_page."),
   attachmentBlobIds: z.array(z.string()).max(MAX_ATTACHMENTS).optional().describe("Files the user already uploaded in the web app (blob ids)"),
   allowDuplicate: z.boolean().default(false).describe("Record it even though the same receipt image is already on another transaction (duplicate_receipt)"),
 };
 
-export type Attachment = { blobId: string; urls: { thumb: string; display: string } };
+export type Attachment = { blobId: string; kind: "image" | "document"; urls: { thumb?: string; display?: string; orig?: string } };
+
+function attachmentView(spaceId: string, blobId: string, kind: string): Attachment {
+  return kind === "image"
+    ? { blobId, kind: "image", urls: { thumb: blobUrl(spaceId, blobId, "thumb"), display: blobUrl(spaceId, blobId, "display") } }
+    : { blobId, kind: "document", urls: { orig: blobUrl(spaceId, blobId, "orig") } };
+}
 
 /** Live attachments of many transactions, oldest first. */
 export async function attachmentsOf(env: Env, spaceId: string, txnIds: string[]): Promise<Map<string, Attachment[]>> {
   const grouped = new Map<string, Attachment[]>(txnIds.map((id) => [id, []]));
   if (!txnIds.length) return grouped;
   const rows = await env.DB.prepare(
-    `SELECT r.ref_id, r.blob_id FROM blob_ref r JOIN blob b ON b.id = r.blob_id
+    `SELECT r.ref_id, r.blob_id, b.kind FROM blob_ref r JOIN blob b ON b.id = r.blob_id
      WHERE r.space_id = ? AND r.ref_type = ? AND r.released_at IS NULL AND b.ready_at IS NOT NULL AND r.ref_id IN (SELECT value FROM json_each(?))
      ORDER BY r.attached_at, b.created_at`,
   )
     .bind(spaceId, RECEIPT_REF, JSON.stringify(txnIds))
-    .all<{ ref_id: string; blob_id: string }>();
-  for (const r of rows.results) {
-    grouped.get(r.ref_id)?.push({ blobId: r.blob_id, urls: { thumb: blobUrl(spaceId, r.blob_id, "thumb"), display: blobUrl(spaceId, r.blob_id, "display") } });
-  }
+    .all<{ ref_id: string; blob_id: string; kind: string }>();
+  for (const r of rows.results) grouped.get(r.ref_id)?.push(attachmentView(spaceId, r.blob_id, r.kind));
   return grouped;
 }
 
@@ -44,11 +49,11 @@ export async function attachmentsOf(env: Env, spaceId: string, txnIds: string[])
  * transaction. Re-sending a receipt stores a new blob with the same sha256,
  * which is how a repeat shows up.
  */
-export async function claimAttachments(ctx: ToolContext, blobIds: string[], options: { allowDuplicate: boolean; existing?: number }) {
-  if (!blobIds.length) return;
+export async function claimAttachments(ctx: ToolContext, blobIds: string[], options: { allowDuplicate: boolean; existing?: number }): Promise<BlobView[]> {
+  if (!blobIds.length) return [];
   if ((options.existing ?? 0) + blobIds.length > MAX_ATTACHMENTS) throw new SpaceError("invalid_input", `A transaction holds at most ${MAX_ATTACHMENTS} attachments.`);
-  await claimBlobs(ctx, blobIds, { kinds: ["image"], max: MAX_ATTACHMENTS });
-  if (options.allowDuplicate) return;
+  const views = await claimBlobs(ctx, blobIds, { kinds: ATTACHMENT_KINDS, max: MAX_ATTACHMENTS });
+  if (options.allowDuplicate) return views;
   const dup = await ctx.env.DB.prepare(
     `SELECT r.ref_id FROM blob b JOIN blob_ref r ON r.blob_id = b.id JOIN ledger_txn t ON t.id = r.ref_id
      WHERE b.space_id = ? AND r.ref_type = ? AND r.released_at IS NULL AND t.deleted_at IS NULL
@@ -57,7 +62,7 @@ export async function claimAttachments(ctx: ToolContext, blobIds: string[], opti
   )
     .bind(ctx.space.id, RECEIPT_REF, ctx.space.id, JSON.stringify(blobIds))
     .first<{ ref_id: string }>();
-  if (!dup) return;
+  if (!dup) return views;
   const entry = await loadEntry(ctx, dup.ref_id);
   const chart = await Chart.load(ctx);
   throw new SpaceError(
@@ -80,7 +85,12 @@ function setReleased(ctx: ToolContext, txnId: string, blobIds: string[], release
 async function presentWithAttachments(ctx: ToolContext, entry: Entry, pendingBlobIds: string[] = []) {
   const chart = await Chart.load(ctx);
   const existing = (await attachmentsOf(ctx.env, ctx.space.id, [entry.txn.id])).get(entry.txn.id) ?? [];
-  const pending = pendingBlobIds.map((blobId) => ({ blobId, urls: { thumb: blobUrl(ctx.space.id, blobId, "thumb"), display: blobUrl(ctx.space.id, blobId, "display") } }));
+  const kinds = pendingBlobIds.length
+    ? new Map(
+        (await ctx.env.DB.prepare("SELECT id, kind FROM blob WHERE space_id = ? AND id IN (SELECT value FROM json_each(?))").bind(ctx.space.id, JSON.stringify(pendingBlobIds)).all<{ id: string; kind: string }>()).results.map((r) => [r.id, r.kind]),
+      )
+    : new Map<string, string>();
+  const pending = pendingBlobIds.map((blobId) => attachmentView(ctx.space.id, blobId, kinds.get(blobId) ?? "image"));
   const attachments = [...existing, ...pending];
   return { ...presentEntry(ctx, chart, entry, await memberNames(ctx)), attachments };
 }
@@ -96,7 +106,7 @@ export const addAttachment: WriteTool<typeof addShape> = {
   kind: "write",
   name: "add_attachment",
   title: "Attach a receipt",
-  description: "Attach a receipt or invoice photo to an existing transaction: receipt inline (≤ 5 MB), or attachmentBlobIds the user uploaded. Up to 10 per transaction.",
+  description: "Attach a receipt photo or invoice PDF to an existing transaction: receipt inline (≤ 5 MB), or attachmentBlobIds the user uploaded. Up to 10 per transaction.",
   minRole: "member",
   input: addShape,
   async plan(ctx, input): Promise<WritePlan> {
@@ -185,10 +195,10 @@ export const getAttachment: ReadTool<{ transactionId: z.ZodString }> = {
   async run(ctx, input) {
     const entry = await loadEntry(ctx, input.transactionId);
     const transaction = await presentWithAttachments(ctx, entry);
-    const { attachments } = transaction;
+    const images = transaction.attachments.filter((a) => a.kind === "image");
     return withImages(
-      { transaction, shown: Math.min(attachments.length, MAX_RESULT_IMAGES), total: attachments.length },
-      attachments.slice(0, MAX_RESULT_IMAGES).map((a) => ({ blobId: a.blobId, variant: "display" as const })),
+      { transaction, shown: Math.min(images.length, MAX_RESULT_IMAGES), total: transaction.attachments.length, ...(images.length < transaction.attachments.length ? { note: "PDF attachments are listed with their urls but not shown as images." } : {}) },
+      images.slice(0, MAX_RESULT_IMAGES).map((a) => ({ blobId: a.blobId, variant: "display" as const })),
     );
   },
 };

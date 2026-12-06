@@ -67,11 +67,12 @@ export const addTransaction: WriteTool<typeof addShape> = {
     });
     const entry: Entry = { txn, lines };
     const blobIds = [...(input.receipt ? [input.receipt] : []), ...(input.attachmentBlobIds ?? [])];
-    await claimAttachments(ctx, blobIds, { allowDuplicate: input.allowDuplicate });
+    const views = await claimAttachments(ctx, blobIds, { allowDuplicate: input.allowDuplicate });
+    const photo = views.find((v) => v.kind === "image");
     return {
       statements: [...extra, insertTxn(ctx.env, txn), insertLines(ctx.env, ctx.space.id, [{ txnId: txn.id, lines }]), ...attachBlobs(ctx, blobIds, ref(txn.id))],
       result: { transaction: presentEntry(ctx, chart, entry, await memberNames(ctx), { attachments: blobIds.map((blobId) => ({ blobId })) }) },
-      activity: createActivity(ctx, chart, entry, { ...(blobIds[0] ? { receiptBlobId: blobIds[0] } : {}), blobIds }),
+      activity: createActivity(ctx, chart, entry, { ...(photo ? { receiptBlobId: photo.blobId } : {}), hasReceipt: blobIds.length > 0, blobIds }),
     };
   },
 };
