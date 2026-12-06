@@ -654,16 +654,21 @@ export function shouldNotify(ctx: ToolContext, entry: Entry): boolean {
   return baseTotal(entry.lines) >= parseAmount(notifyMinAmount, baseCurrency, "notifyMinAmount", { allowZero: true });
 }
 
-export function createActivity(ctx: ToolContext, chart: Chart, entry: Entry, suffix = ""): ActivityRecord {
+export function createActivity(ctx: ToolContext, chart: Chart, entry: Entry, options: { receiptBlobId?: string; blobIds?: string[] } = {}): ActivityRecord {
   const tx = t(ctx);
   const say = { expense: tx.expense, income: tx.income, transfer: tx.transfer, journal: tx.journal, opening: tx.opening }[entry.txn.kind];
+  const notify = shouldNotify(ctx, entry);
   return {
     entityType: TXN_ENTITY,
     entityId: entry.txn.id,
     action: "create",
-    summary: say(ctx.actor.displayName, describe(ctx, chart, entry)) + suffix,
-    data: { after: snapshot(entry) },
-    notify: shouldNotify(ctx, entry),
+    summary: say(ctx.actor.displayName, describe(ctx, chart, entry)) + (options.receiptBlobId ? tx.withReceipt : ""),
+    data: {
+      after: snapshot(entry),
+      ...(options.blobIds?.length ? { blobIds: options.blobIds } : {}),
+      ...(notify ? { push: { ...(options.receiptBlobId ? { imageBlobId: options.receiptBlobId } : {}), path: `/spaces/${ctx.space.id}/transactions` } } : {}),
+    } as NonNullable<ActivityRecord["data"]>,
+    notify,
   };
 }
 

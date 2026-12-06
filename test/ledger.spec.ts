@@ -1,24 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { addMember, apiCall, callTool, connectAgent, listTools, signUp, type TestUser } from "./helpers";
+import { addMember, apiCall, callTool, connectAgent, createLedgerSpace, listTools, signUp, type TestUser } from "./helpers";
 
 type ToolResponse = { status: number; body: { result: any; error?: { code: string; message: string; reason?: string; candidates?: { path: string }[]; differences?: Record<string, string> } } };
 
 async function tool(user: TestUser, spaceId: string, name: string, input: Record<string, unknown> = {}): Promise<ToolResponse> {
   return apiCall(user, "POST", `/spaces/${spaceId}/tools/${name}`, { input });
-}
-
-export async function createLedgerSpace(owner: TestUser, options: { locale?: "zh-CN" | "en"; displayName?: string; settings?: Record<string, unknown> } = {}) {
-  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", {
-    type: "ledger",
-    name: "家庭账本",
-    displayName: options.displayName ?? "妈妈",
-    timezone: "Asia/Shanghai",
-    locale: options.locale ?? "zh-CN",
-    settings: options.settings ?? {},
-  });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  return created.body.id;
 }
 
 async function balances(user: TestUser, spaceId: string) {
