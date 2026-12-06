@@ -31,6 +31,7 @@ const HOUR = 60 * 60 * 1000;
 export const BLOB_LIMITS = {
   imageBytes: 20 * MB,
   audioBytes: 10 * MB,
+  documentBytes: 10 * MB,
   /** Sum of stored variants per space. */
   spaceQuotaBytes: 5 * 1024 * MB,
   /** Per user, across spaces. */
@@ -111,6 +112,7 @@ export function sniff(bytes: Uint8Array): { kind: BlobKind; mime: string } | nul
   if (ascii(0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0)) return { kind: "audio", mime: "audio/mpeg" };
   if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { kind: "audio", mime: "audio/webm" };
   if (ascii(0, 4) === "OggS") return { kind: "audio", mime: "audio/ogg" };
+  if (ascii(0, 5) === "%PDF-") return { kind: "document", mime: "application/pdf" };
   return null;
 }
 
@@ -212,6 +214,11 @@ async function sha256Hex(bytes: Bytes): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Largest file of each kind. */
+export function maxBytes(kind: BlobKind): number {
+  return kind === "image" ? BLOB_LIMITS.imageBytes : kind === "audio" ? BLOB_LIMITS.audioBytes : BLOB_LIMITS.documentBytes;
+}
+
 function checkUploader(actor: Actor, accepts: readonly BlobKind[]) {
   if (!hasRole(actor.role, "member")) throw new SpaceError("forbidden", `Uploading files requires the member role; you are ${actor.role}.`);
   if (!accepts.length) throw new SpaceError("forbidden", "This space does not store files.");
@@ -230,7 +237,7 @@ export async function uploadBlob(
   now = new Date(),
 ): Promise<BlobView> {
   checkUploader(actor, accepts);
-  const max = Math.max(...accepts.map((k) => (k === "image" ? BLOB_LIMITS.imageBytes : BLOB_LIMITS.audioBytes)));
+  const max = Math.max(...accepts.map(maxBytes));
   if (input.contentLength !== null && input.contentLength > max) throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
   return storeBlob(env, space, actor, accepts, await readCapped(input.body, max), now);
 }
@@ -252,13 +259,11 @@ export async function storeBlob(
   checkUploader(actor, accepts);
   if (!bytes.length) throw new SpaceError("invalid_input", "The file is empty.");
   const sniffed = sniff(bytes);
-  if (!sniffed) throw new SpaceError("unsupported_media_type", "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg.");
+  if (!sniffed) throw new SpaceError("unsupported_media_type", "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg; documents may be PDF.");
   if (!accepts.includes(sniffed.kind)) throw new SpaceError("unsupported_media_type", `This space does not accept ${sniffed.kind} files.`);
-  if (sniffed.kind === "image" && bytes.length > BLOB_LIMITS.imageBytes) {
-    throw new SpaceError("payload_too_large", `Images may be at most ${BLOB_LIMITS.imageBytes / MB} MB.`);
-  }
-  if (sniffed.kind === "audio" && bytes.length > BLOB_LIMITS.audioBytes) {
-    throw new SpaceError("payload_too_large", `Audio files may be at most ${BLOB_LIMITS.audioBytes / MB} MB.`);
+  if (bytes.length > maxBytes(sniffed.kind)) {
+    const what = { image: "Images", audio: "Audio files", document: "Documents" }[sniffed.kind];
+    throw new SpaceError("payload_too_large", `${what} may be at most ${maxBytes(sniffed.kind) / MB} MB.`);
   }
 
   const db = createDb(env);
@@ -374,7 +379,7 @@ export function blobInput(options: { kinds: readonly BlobKind[] }): z.ZodType<st
   const schema = z
     .object({
       data: z.string().min(1).describe(`The file, base64-encoded (at most ${AGENT_BLOB_MAX_BYTES / MB} MB decoded).`),
-      mimeType: z.string().describe(`MIME type, e.g. ${options.kinds.includes("image") ? "image/jpeg" : "audio/mp4"}. The server checks the bytes.`),
+      mimeType: z.string().describe(`MIME type, e.g. ${options.kinds.includes("image") ? "image/jpeg" : options.kinds.includes("document") ? "application/pdf" : "audio/mp4"}. The server checks the bytes.`),
     })
     .strict()
     .describe(`A ${options.kinds.join(" or ")} file passed inline.`);
