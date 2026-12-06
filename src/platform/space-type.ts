@@ -158,6 +158,12 @@ export type SpaceType = {
   /** Statements that delete all of this type's rows for a space. */
   deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
   /**
+   * Optional: statements that seed a new space's rows (e.g. a starter chart of
+   * accounts). Run in the same batch that creates the space, so a space never
+   * exists without them. They write no activity and do not bump seq.
+   */
+  initSpaceData?(env: Env, space: SpaceRecord, createdBy: string): D1PreparedStatement[];
+  /**
    * Reminders due in (from, to]. Optional: types without reminders leave it
    * out. Read-only; may return the same key again (the platform dedups), and
    * is called by the platform's cron sweep, not by a member.
