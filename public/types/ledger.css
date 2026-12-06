@@ -54,3 +54,15 @@
 .lg-att .icon-btn { position: absolute; top: 4px; right: 4px; background: var(--surface); }
 .lg-acct.archived .title { color: var(--muted); }
 .lg-acct .text { text-decoration: none; color: inherit; }
+
+.lg-bars.wide .lg-bar { grid-template-columns: 72px minmax(0, 1fr) 92px 44px; }
+.lg-chart { width: 100%; height: auto; display: block; }
+.lg-c-in { fill: var(--diaper-mark); }
+.lg-c-out { fill: var(--feed-mark); }
+.lg-c-axis { stroke: var(--line); stroke-width: 1; }
+.lg-c-label { fill: var(--muted); font-size: 11px; }
+.lg-c-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.lg-c-dot { fill: var(--accent); }
+.lg-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; }
+.lg-key.in { background: var(--diaper-mark); }
+.lg-key.out { background: var(--feed-mark); }

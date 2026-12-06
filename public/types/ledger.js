@@ -600,6 +600,128 @@ function accountSheet(ctx, account, accounts, onDone) {
   });
 }
 
+// Reports --------------------------------------------------------------------------------
+
+/** Paired monthly bars (income blue, spending orange) as one SVG; net drawn as a tick. */
+function monthBars(monthly, base) {
+  const W = 640;
+  const H = 180;
+  const pad = { l: 8, r: 8, t: 10, b: 22 };
+  const max = Math.max(1, ...monthly.flatMap((m) => [num(m.income), num(m.expenses)]));
+  const slot = (W - pad.l - pad.r) / monthly.length;
+  const bw = Math.max(3, Math.min(14, slot / 3));
+  const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / max);
+  const bars = monthly
+    .map((m, i) => {
+      const x = pad.l + slot * i + slot / 2;
+      const inc = num(m.income);
+      const out = num(m.expenses);
+      return `<g><title>${esc(m.month)} · ${esc(L("income"))} ${esc(money(m.income, base))} · ${esc(L("kind.expense"))} ${esc(money(m.expenses, base))}</title>
+        <rect x="${x - bw - 1}" y="${y(inc)}" width="${bw}" height="${Math.max(0, H - pad.b - y(inc))}" rx="2" class="lg-c-in"/>
+        <rect x="${x + 1}" y="${y(out)}" width="${bw}" height="${Math.max(0, H - pad.b - y(out))}" rx="2" class="lg-c-out"/>
+        <text x="${x}" y="${H - 6}" text-anchor="middle" class="lg-c-label">${Number(m.month.slice(5))}</text></g>`;
+    })
+    .join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="lg-chart" role="img" aria-label="${Lh("monthlyChart")}"><line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" class="lg-c-axis"/>${bars}</svg>`;
+}
+
+function worthLine(monthly, base) {
+  const points = monthly.filter((m) => m.netWorth !== null).map((m) => ({ month: m.month, v: num(m.netWorth) }));
+  if (points.length < 2) return "";
+  const W = 640;
+  const H = 140;
+  const pad = { l: 8, r: 8, t: 12, b: 22 };
+  const lo = Math.min(...points.map((p) => p.v));
+  const hi = Math.max(...points.map((p) => p.v));
+  const span = hi - lo || Math.max(1, Math.abs(hi));
+  const x = (i) => pad.l + ((W - pad.l - pad.r) * i) / (points.length - 1);
+  const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - (v - lo) / span);
+  const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(" ");
+  const last = points[points.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" class="lg-chart" role="img" aria-label="${Lh("worthChart", { from: money(String(Math.round(points[0].v)), base), to: money(String(Math.round(last.v)), base) })}">
+    <line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" class="lg-c-axis"/>
+    <path d="${path}" class="lg-c-line"/>
+    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i === points.length - 1 ? 4 : 2.5}" class="lg-c-dot"><title>${esc(p.month)} · ${esc(money(String(Math.round(p.v)), base))}</title></circle>`).join("")}
+    ${points.map((p, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" class="lg-c-label">${Number(p.month.slice(5))}</text>`).join("")}
+  </svg>`;
+}
+
+function renderReports(ctx) {
+  const { spaceId, space, root } = ctx;
+  const base = space.settings?.baseCurrency ?? "CNY";
+  const today = spaceNow(space.timezone).slice(0, 10);
+  const params = new URLSearchParams(location.search);
+  const state = { period: params.get("period") ?? "month", month: params.get("month") ?? monthOf(today), tag: params.get("tag") ?? "", depth: 0 };
+  root.innerHTML = `<div class="stack" style="max-width:860px">
+    <div class="page-head"><div><h1>${Lh("view.reports")}</h1><p class="sub" id="lg-r-sub"></p></div></div>
+    <div class="lg-filters">
+      <div class="seg" role="radiogroup" aria-label="${Lh("period")}" id="lg-period">
+        ${["month", "lastMonth", "year"].map((p) => `<button type="button" role="radio" data-value="${p}" aria-checked="${p === state.period}">${Lh(`period.${p}`)}</button>`).join("")}
+      </div>
+      <input class="input" id="lg-r-tag" placeholder="${Lh("tagFilter")}" value="${esc(state.tag)}" aria-label="${Lh("tagFilter")}">
+    </div>
+    <section class="card lg-facts" id="lg-r-totals"></section>
+    <section class="card stack-sm"><div class="row spread"><h2 class="section-title">${Lh("byCategory")}</h2>
+      <label class="small row"><input type="checkbox" id="lg-r-depth"> ${Lh("subcategories")}</label></div><div id="lg-r-cats"></div></section>
+    <section class="card stack-sm"><div class="row spread"><h2 class="section-title">${Lh("monthly")}</h2>
+      <span class="small row"><span class="lg-key in"></span>${Lh("income")} <span class="lg-key out"></span>${Lh("kind.expense")}</span></div><div id="lg-r-months"></div></section>
+    <section class="card stack-sm" id="lg-r-worth-card"><div class="row spread"><h2 class="section-title">${Lh("netWorth")}</h2><span class="num" id="lg-r-worth"></span></div><div id="lg-r-worth-chart"></div></section>
+  </div>`;
+  const range = () => {
+    if (state.period === "year") return { from: `${today.slice(0, 4)}-01-01`, to: today };
+    if (state.period === "lastMonth") {
+      const m = shiftMonth(today, -1);
+      const [y, mm] = m.split("-").map(Number);
+      return { from: firstOf(m), to: `${monthOf(m)}-${String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, "0")}` };
+    }
+    return { from: firstOf(today), to: today };
+  };
+  const refresh = async () => {
+    const r = await tool(spaceId, "report", { ...range(), depth: state.depth, months: 12, ...(state.tag ? { tag: state.tag } : {}) });
+    $("#lg-r-sub").textContent = `${r.period.from} – ${r.period.to}`;
+    $("#lg-r-totals").innerHTML = `<div><span class="label">${Lh("kind.expense")}</span><span class="value">${esc(money(r.totals.expenses, base))}</span></div>
+      <div><span class="label">${Lh("income")}</span><span class="value in">${esc(money(r.totals.income, base))}</span></div>
+      <div><span class="label">${Lh("net")}</span><span class="value">${esc(money(r.totals.net, base))}</span></div>`;
+    // Bars, not a pie: many categories make slices impossible to compare. Past 8, the rest is "other".
+    const top = r.expenses.slice(0, 8);
+    const rest = r.expenses.slice(8);
+    if (rest.length) top.push({ name: L("otherCategories", { n: rest.length }), amount: rest.reduce((n, c) => n + num(c.amount), 0).toFixed(2), share: Math.round(rest.reduce((n, c) => n + c.share, 0) * 10) / 10 });
+    const max = Math.max(1, ...top.map((c) => num(c.amount)));
+    $("#lg-r-cats").innerHTML = top.length
+      ? `<div class="lg-bars wide">${top
+          .map((c) => {
+            const href = c.id ? `/spaces/${spaceId}/transactions?account=${encodeURIComponent(c.id)}&month=${r.period.from.slice(0, 7)}` : null;
+            const inner = `<span>${esc(state.depth ? leaf(c.path ?? c.name) : c.name)}</span><span class="track"><span style="width:${Math.round((num(c.amount) / max) * 100)}%"></span></span><span class="num">${esc(money(c.amount, base))}</span><span class="num muted">${c.share}%</span>`;
+            return href ? `<a class="lg-bar" href="${href}">${inner}</a>` : `<span class="lg-bar">${inner}</span>`;
+          })
+          .join("")}</div>`
+      : `<p class="small muted">${Lh("nothingYet")}</p>`;
+    $("#lg-r-months").innerHTML = monthBars(r.monthly, base);
+    const last = r.monthly[r.monthly.length - 1];
+    $("#lg-r-worth-card").hidden = !last || last.netWorth === null;
+    if (last?.netWorth !== null) {
+      $("#lg-r-worth").textContent = money(last.netWorth, base);
+      $("#lg-r-worth-chart").innerHTML = worthLine(r.monthly, base);
+    }
+  };
+  choiceGroup($("#lg-period"), {
+    attr: "aria-checked",
+    onChange: (v) => {
+      state.period = v;
+      refresh().catch(toastError);
+    },
+  });
+  $("#lg-r-tag").addEventListener("change", (e) => {
+    state.tag = e.target.value.trim().replace(/^#/, "");
+    refresh().catch(toastError);
+  });
+  $("#lg-r-depth").addEventListener("change", (e) => {
+    state.depth = e.target.checked ? 1 : 0;
+    refresh().catch(toastError);
+  });
+  return { refresh };
+}
+
 // Settings & spaces list --------------------------------------------------------------------
 
 export function settingsSection(ctx) {
@@ -649,7 +771,7 @@ export function settingsSection(ctx) {
   };
 }
 
-export const views = { home: renderHome, transactions: renderTransactions, accounts: renderAccounts };
+export const views = { home: renderHome, transactions: renderTransactions, accounts: renderAccounts, reports: renderReports };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId, timeZone) {
