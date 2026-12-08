@@ -132,7 +132,7 @@ Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `ge
 
 ## Machine tools
 
-A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image`: read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
+A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image` (`ubuntu:24.04` with git, Python 3, Node LTS, ripgrep, jq and build tools; machines with the GPU setting use `Dockerfile.cuda`, the same on the CUDA runtime plus PyTorch; base images pinned by digest): read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
 
 | Tool | Role | Purpose |
 | --- | --- | --- |

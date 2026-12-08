@@ -1,19 +1,10 @@
 # The work container: where every command from the space runs. Built locally by the connector
 # (tagged with a hash of this folder), started read-only, without capabilities, as a non-root user.
-FROM debian:bookworm-slim
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      ca-certificates curl wget git jq ripgrep less nano unzip xz-utils procps openssh-client \
-      python3 python3-pip python3-venv nodejs npm build-essential \
- && rm -rf /var/lib/apt/lists/*
-
-# /home/agent is a named volume (packages installed with pip/npm persist); 1777 so any uid can use it.
-RUN useradd -m -u 1000 -s /bin/bash agent \
- && mkdir -p /workspace /jobs /opt/agentspace \
- && chmod 1777 /home/agent /workspace /jobs
-
-COPY jobrun.py /opt/agentspace/jobrun.py
+ARG NODE_VERSION=v26.14.0
+COPY setup.sh jobrun.py /opt/agentspace/
+RUN NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh
 
 ENV HOME=/home/agent \
     PATH=/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

@@ -1,0 +1,19 @@
+# The work container for machines with the GPU setting on: the same tools as Dockerfile, on the
+# CUDA runtime, plus PyTorch built for that CUDA version. Started with --gpus all.
+FROM nvidia/cuda:13.4.3-runtime-ubuntu24.04@sha256:f58bd7a0701fae3a2160f22e1d451b77b349bd9ef83dad76f5529aa413c149a8
+
+ARG NODE_VERSION=v26.14.0
+COPY setup.sh jobrun.py /opt/agentspace/
+RUN NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh \
+ && pip install --break-system-packages --no-cache-dir --index-url https://download.pytorch.org/whl/cu134 torch==2.15.0
+
+ENV HOME=/home/agent \
+    PATH=/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PIP_USER=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
+    NPM_CONFIG_PREFIX=/home/agent/.local \
+    PYTHONUNBUFFERED=1
+
+USER agent
+WORKDIR /workspace
+CMD ["sleep", "infinity"]
