@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.8.1",
+    date: "2026-12-08",
+    notes: {
+      en: [
+        "Shared computer: pairing a Windows computer no longer fails while building the work container (\"set: Illegal option\"). If it failed for you, run the pairing command again with a new code from the space page.",
+        "One work container image for every computer. With the GPU setting on, the computer's NVIDIA GPU is passed into the container; PyTorch is no longer preinstalled, so install it inside the container when you need it. The image now builds on networks that block Python package downloads.",
+        "The container's /tmp grows from 2 GB to 8 GB, enough for large installs such as PyTorch. If a settings change (network, GPU) can't be applied, status now says so instead of failing silently.",
+      ],
+      "zh-CN": [
+        "共享电脑：修复在 Windows 电脑上配对时构建工作容器失败的问题（报错“set: Illegal option”）。如果你遇到过，在空间页面生成新的配对码，再运行一次配对命令即可。",
+        "所有电脑改用同一个工作容器镜像。开启 GPU 设置后，电脑的 NVIDIA 显卡会直通给容器；不再预装 PyTorch，需要时在容器里自行安装。在屏蔽 Python 包下载的网络里，镜像现在也能构建成功。",
+        "容器的 /tmp 从 2 GB 增加到 8 GB，足够安装 PyTorch 这类大包。联网、GPU 等设置改动应用失败时，status 会显示原因，不再静默失败。",
+      ],
+    },
+  },
+  {
     version: "v0.8.0",
     date: "2026-12-08",
     notes: {
