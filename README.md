@@ -132,13 +132,13 @@ There are two remote environments, defined under `env` in `wrangler.jsonc`:
 
 | Environment | Worker | Deployed by CI when |
 | --- | --- | --- |
-| PR preview | `agent-space-preview`, alias `pr-<n>` | a pull request is opened or updated |
+| PR preview | Workers Preview `pr-<n>` of `agent-space-preview` | a pull request is opened or updated (deleted when it closes) |
 | `preview` | `agent-space-preview` | a PR is merged into `main` |
 | `production` | `agent-space` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
 URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, preview at `https://agent-space-preview.g2260578356.workers.dev`, production at `https://agentspace.littlelittlecloud.com` (the old `feed.littlelittlecloud.com` redirects there with 308, path and method preserved).
 
-All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then uploads a preview version with `wrangler versions upload --preview-alias pr-<n>` and comments its URL on the PR. That version runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue; a PR's pending migrations are applied to the preview database. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
+All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then creates a [Workers Preview](https://developers.cloudflare.com/workers/previews/) with `wrangler preview --env preview --name pr-<n>` and comments its URL on the PR. It runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue (settings in `env.preview.previews`); it gets its own Durable Object namespace. A PR's pending migrations are applied to the preview database. Version URLs (`versions upload --preview-alias`) can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects. Previews don't consume queues or run crons; the deployed preview Worker does both for messages they send. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
 
 ### Releasing to production
 
@@ -155,6 +155,7 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
    `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`.
 2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
+4. Preview only: PR Previews inherit no secrets. Put the same three on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
 
 ### One-time setup in GitHub
 
