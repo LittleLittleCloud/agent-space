@@ -1,16 +1,20 @@
 // Installs the connector as a per-user service that starts at login and restarts on failure.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { INSTALL_DIR, LOG_FILE } from "./config.js";
+import { HOME_DIR, INSTALL_DIR, LOG_FILE } from "./config.js";
 
 const SOURCE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LABEL = "com.agentspace.connector";
 const UNIT = "agent-space-connector.service";
 const TASK = "AgentSpaceConnector";
+/** Windows: a script in the user's Startup folder (no admin rights needed, unlike an ONLOGON task). */
+const startupScript = () =>
+  path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "AgentSpaceConnector.vbs");
+export const PID_FILE = path.join(HOME_DIR, "connector.pid");
 
 /** Copies the connector out of the npx cache to ~/.agent-space/connector, which the service runs. */
 export function installFiles() {
@@ -79,9 +83,15 @@ WantedBy=default.target
     return `systemd user unit ${UNIT} (to keep it running while you are logged out: loginctl enable-linger ${os.userInfo().username})`;
   }
   if (process.platform === "win32") {
-    run("schtasks", ["/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", TASK, "/TR", `"${process.execPath}" "${cli()}" run`]);
-    tryRun("schtasks", ["/Run", "/TN", TASK]);
-    return `scheduled task ${TASK} (starts at login)`;
+    // Runs `supervise` hidden at every login; supervise restarts `run` when it fails.
+    const vbs = (value) => value.replace(/"/g, '""');
+    fs.writeFileSync(
+      startupScript(),
+      `Set shell = CreateObject("WScript.Shell")\r\nshell.Run """${vbs(process.execPath)}"" ""${vbs(cli())}"" supervise", 0, False\r\n`,
+    );
+    stopWindows();
+    spawn("wscript.exe", [startupScript()], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    return "a login item in your Startup folder (runs hidden, restarts on failure)";
   }
   throw new Error(`No service support for ${process.platform}; run "agent-space-connector run" yourself.`);
 }
@@ -94,7 +104,20 @@ export function uninstallService() {
     tryRun("systemctl", ["--user", "disable", "--now", UNIT]);
     fs.rmSync(path.join(os.homedir(), ".config", "systemd", "user", UNIT), { force: true });
   } else if (process.platform === "win32") {
-    tryRun("schtasks", ["/End", "/TN", TASK]);
+    stopWindows();
+    fs.rmSync(startupScript(), { force: true });
+    // Older connectors installed a scheduled task.
     tryRun("schtasks", ["/Delete", "/F", "/TN", TASK]);
   }
+}
+
+/** Stops a running supervisor (and its connector) recorded in the pid file. */
+function stopWindows() {
+  try {
+    const pid = Number(fs.readFileSync(PID_FILE, "utf8"));
+    if (pid) tryRun("taskkill", ["/PID", String(pid), "/T", "/F"]);
+  } catch {
+    // Not running.
+  }
+  fs.rmSync(PID_FILE, { force: true });
 }

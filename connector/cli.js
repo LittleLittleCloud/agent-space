@@ -2,13 +2,15 @@
 // Agent Space connector: shares this computer with a machine space.
 //   npx github:LittleLittleCloud/agent-space pair <CODE> --server <url>
 // Commands run in a hardened Docker container that sees only ~/AgentSpace/<name>.
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { CONFIG_FILE, HOME_DIR, VERSION, ensureDirs, hostInfo, loadConfig, saveConfig, workspaceDir } from "./lib/config.js";
 import { dockerAvailable, ensureImage, removeContainer } from "./lib/docker.js";
 import { log, logToFile } from "./lib/log.js";
 import { runConnector } from "./lib/connection.js";
-import { installService, uninstallService } from "./lib/service.js";
+import { PID_FILE, installService, uninstallService } from "./lib/service.js";
 
 const HELP = `Agent Space connector ${VERSION}
 
@@ -16,7 +18,9 @@ Usage:
   agent-space-connector pair <CODE> --server <url> [--no-service]
       Pair this computer with the machine created on the space's web page,
       build the work container and install a service that keeps it connected.
-  agent-space-connector run          Connect and serve (what the service runs).
+  agent-space-connector install      Install (or reinstall) the service for the saved pairing.
+  agent-space-connector run          Connect and serve.
+  agent-space-connector supervise    Run, restarting it when it fails (what the Windows login item runs).
   agent-space-connector status       Show this computer's pairing.
   agent-space-connector uninstall    Stop the service, remove the container and the pairing.
                                      The shared folder ~/AgentSpace/<name> is kept.
@@ -78,6 +82,30 @@ async function run() {
   await runConnector(config);
 }
 
+function install() {
+  const config = loadConfig();
+  if (!config?.secret) fail('Not paired: run "agent-space-connector pair <CODE> --server <url>" first.');
+  console.log(`Installed ${installService()}. It connects now and at every login.`);
+  console.log(`Log: ${HOME_DIR}/logs/connector.log`);
+}
+
+/** Keeps `run` going: restarts it 10 s after a failure; stops when it exits cleanly (machine removed). */
+async function supervise() {
+  fs.mkdirSync(HOME_DIR, { recursive: true });
+  fs.writeFileSync(PID_FILE, String(process.pid));
+  const cli = fileURLToPath(import.meta.url);
+  for (;;) {
+    const code = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [cli, "run"], { stdio: "ignore", windowsHide: true });
+      child.on("exit", (exitCode) => resolve(exitCode ?? 1));
+      child.on("error", () => resolve(1));
+    });
+    if (code === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+  }
+  fs.rmSync(PID_FILE, { force: true });
+}
+
 function status() {
   const config = loadConfig();
   if (!config) return console.log("Not paired.");
@@ -96,7 +124,7 @@ async function uninstall() {
 }
 
 const [command, ...rest] = process.argv.slice(2);
-const commands = { pair: () => pair(rest), run, status, uninstall };
+const commands = { pair: () => pair(rest), install, run, supervise, status, uninstall };
 if (!commands[command]) {
   console.log(HELP);
   process.exit(command && command !== "help" && command !== "--help" ? 1 : 0);
