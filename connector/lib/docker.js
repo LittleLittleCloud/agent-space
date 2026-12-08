@@ -69,7 +69,7 @@ function runArgs(config, settings, tag) {
     "run", "-d", "--name", name, "--init", "--restart", "unless-stopped",
     "--user", user,
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
-    "--tmpfs", "/tmp:rw,exec,size=2g",
+    "--tmpfs", "/tmp:rw,exec,size=8g",
     "-v", `${workspaceDir(config.name)}:/workspace`,
     "-v", `${JOBS_DIR}:/jobs`,
     "-v", `${name}-home:/home/agent`,
