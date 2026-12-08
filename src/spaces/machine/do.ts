@@ -157,6 +157,12 @@ export class MachineDO extends DurableObject<Env> {
       if (typeof info?.[key] === "string") clean[key] = info[key]!.slice(0, 120);
     }
     if (typeof info?.protocol === "number") clean.protocol = info.protocol;
+    if (Array.isArray(info?.shares)) {
+      clean.shares = info.shares
+        .filter((s) => typeof s?.name === "string" && /^[a-z0-9._-]{1,40}$/.test(s.name))
+        .slice(0, 20)
+        .map((s) => ({ name: s.name, write: s.write === true }));
+    }
     await this.env.DB.prepare("UPDATE machine SET host_info = ?, last_seen_at = ? WHERE id = ?").bind(JSON.stringify(clean), Date.now(), machineId).run();
   }
 

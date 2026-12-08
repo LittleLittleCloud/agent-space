@@ -72,6 +72,9 @@ const text = (ctx: ToolContext) => machineText[ctx.space.locale];
 const machineRef = z.string().min(1).max(80).optional().describe("Machine name or id. Omit when the space has one machine.");
 const jobId = z.string().regex(/^[a-z0-9-]{4,40}$/).describe("Job id returned by exec.");
 
+/** Shared folders as the container sees them. */
+const sharesOf = (info: HostInfo | null) => (info?.shares ?? []).map((s) => ({ path: `/shares/${s.name}`, write: s.write }));
+
 function hostLine(info: HostInfo) {
   return [info.hostname, info.os, info.arch].filter(Boolean).join(" · ");
 }
@@ -91,7 +94,8 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
         machines: await Promise.all(
           machines.map(async (m) => {
             const live = m.pairedAt ? await machineStub(ctx.env, m.id).status() : { online: false };
-            return { id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: m.hostInfo ? hostLine(JSON.parse(m.hostInfo) as HostInfo) : null, settings: settingsOf(m) };
+            const host = m.hostInfo ? (JSON.parse(m.hostInfo) as HostInfo) : null;
+            return { id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m) };
           }),
         ),
       };
@@ -106,7 +110,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
 
 const execInput = {
   machine: machineRef,
-  command: z.string().min(1).max(16_000).describe("A bash command line. Runs as a non-root user in the machine's work container, in /workspace unless cwd says otherwise. No TTY or stdin: use non-interactive flags (-y)."),
+  command: z.string().min(1).max(16_000).describe("A bash command line. Runs as a non-root user in the machine's work container, in /workspace unless cwd says otherwise. Folders the owner shared are under /shares/<name> (see status; read-only unless marked write). No TTY or stdin: use non-interactive flags (-y)."),
   cwd: z.string().max(500).optional().describe("Directory to run in, relative to /workspace (or absolute inside the container)."),
   wait: z.number().int().min(0).max(60).optional().describe("Seconds to wait for the command to finish (default 30). If it is still running then, it keeps running as a background job and you get its jobId: read more with exec_output. 0 = start in the background."),
 };
@@ -224,7 +228,7 @@ export const machineSpace = defineSpaceType({
   },
   uiMessages: machineUiMessages,
   agentGuide: [
-    "Each machine is a computer the space owner added. Commands run in a sandboxed Linux container on it (bash, git, Python, Node, ripgrep), not on the host: only /workspace is shared with the host.",
+    "Each machine is a computer the space owner added. Commands run in a sandboxed Linux container on it (bash, git, Python, Node, ripgrep), not on the host. /workspace is the machine's own folder on the host; folders the owner chose to share are under /shares/<name> (status lists them; most are read-only).",
     "Use exec for everything you would do over SSH: read files with cat/sed/rg, edit with heredocs or sed, install packages with pip/npm into /workspace or your home. Keep commands non-interactive.",
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
     "status shows whether a machine is online. power (owner only) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",

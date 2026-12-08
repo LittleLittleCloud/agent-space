@@ -21,7 +21,7 @@ function stateOf(machine) {
   return { tone: "off", label: mh("offline") + seen };
 }
 
-function machineCard(machine, isOwner) {
+function machineCard(machine, isOwner, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
@@ -48,6 +48,9 @@ function machineCard(machine, isOwner) {
     </div>
     ${host ? `<p class="small muted" style="margin:0">${esc(host)}</p>` : ""}
     ${machine.host?.workspace ? `<p class="small muted" style="margin:0">${mh("folder", { path: machine.host.workspace })}</p>` : ""}
+    ${machine.host?.shares?.length
+      ? `<p class="small muted" style="margin:0">${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}</p>`
+      : machine.paired && isOwner ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector)} share &lt;folder&gt;</code></div>` : ""}
     ${toggles}
     ${actions}
   </section>`;
@@ -77,9 +80,10 @@ function renderHome(ctx) {
 
   let machines = [];
   const refresh = async () => {
-    ({ machines } = await api(`/api/spaces/${spaceId}/machines`));
+    const data = await api(`/api/spaces/${spaceId}/machines`);
+    machines = data.machines;
     $("#m-list").innerHTML = machines.length
-      ? machines.map((machine) => machineCard(machine, isOwner)).join("")
+      ? machines.map((machine) => machineCard(machine, isOwner, data.connector)).join("")
       : `<section class="card list-empty">${mh("none")} ${isOwner ? mh("noneOwner") : mh("noneMember")}</section>`;
   };
 

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { JOBS_DIR, workspaceDir } from "./config.js";
 import { log } from "./log.js";
+import { shareMounts } from "./shares.js";
 
 const IMAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "image");
 
@@ -69,6 +70,7 @@ function runArgs(config, settings, tag) {
     "-v", `${workspaceDir(config.name)}:/workspace`,
     "-v", `${JOBS_DIR}:/jobs`,
     "-v", `${name}-home:/home/agent`,
+    ...shareMounts(config.shares),
     "--pids-limit", "1024", "--memory", `${memoryMb}m`, "--cpus", String(cpus),
     ...(settings.network ? [] : ["--network", "none"]),
     ...(settings.gpu ? ["--gpus", "all", "--shm-size", "8g"] : []),
@@ -79,7 +81,7 @@ function runArgs(config, settings, tag) {
 }
 
 const configHash = (config, settings, tag) =>
-  crypto.createHash("sha256").update(JSON.stringify([tag, workspaceDir(config.name), settings.network, settings.gpu])).digest("hex").slice(0, 12);
+  crypto.createHash("sha256").update(JSON.stringify([tag, workspaceDir(config.name), settings.network, settings.gpu, config.shares ?? []])).digest("hex").slice(0, 12);
 
 export async function inspectContainer(machineId) {
   const result = await docker(["inspect", containerName(machineId)], { timeoutMs: 15_000 });

@@ -49,6 +49,6 @@ export function hostInfo(config) {
     arch: os.arch(),
     connectorVersion: VERSION,
     protocol: PROTOCOL_VERSION,
-    ...(config ? { workspace: workspaceDir(config.name) } : {}),
+    ...(config ? { workspace: workspaceDir(config.name), shares: (config.shares ?? []).map((s) => ({ name: s.name, write: s.write })) } : {}),
   };
 }

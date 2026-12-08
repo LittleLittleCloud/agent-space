@@ -1,7 +1,7 @@
 // The long-running part: keeps the WebSocket to the machine's Durable Object open and answers it.
 import os from "node:os";
 
-import { hostInfo, saveConfig } from "./config.js";
+import { hostInfo, loadConfig, saveConfig } from "./config.js";
 import { ensureContainer, inspectContainer } from "./docker.js";
 import { JobError, jobOutput, killJob, markLost, readMeta, reportFinished, runningJobs, startJob, sweepOld } from "./jobs.js";
 import { log } from "./log.js";
@@ -25,7 +25,10 @@ export async function runConnector(config) {
     if (restarted) markLost(before);
     settings = next;
     containerOk = true;
-    if (!sameSettings(config.settings ?? {}, next)) saveConfig((config = { ...config, settings: next }));
+    if (!sameSettings(config.settings ?? {}, next)) {
+      config = { ...config, settings: next };
+      saveConfig({ ...(loadConfig() ?? config), settings: next });
+    }
   }
 
   async function ready() {
@@ -45,6 +48,8 @@ export async function runConnector(config) {
         container: container ? { status: container.status, startedAt: container.startedAt, image: container.image } : { status: "missing" },
         settings,
         pendingSettings: pending,
+        shares: (config.shares ?? []).map((share) => ({ name: share.name, path: `/shares/${share.name}`, write: share.write })),
+        sharesPending,
         host: { loadavg: os.loadavg().map((n) => Math.round(n * 100) / 100), uptimeS: Math.round(os.uptime()), cpus: os.cpus().length, memTotalMb: Math.round(os.totalmem() / 1048576), memFreeMb: Math.round(os.freemem() / 1048576) },
         jobs: runningJobs().map((j) => ({ jobId: j.id, command: j.command.slice(0, 200), startedAt: j.startedAt, by: j.actor?.displayName ?? null })),
       };
@@ -94,9 +99,25 @@ export async function runConnector(config) {
     await applySettings(next).catch((error) => log("container:", error));
   }
 
-  // Background chores: report finished jobs, apply deferred settings, drop old jobs.
+  // `agent-space-connector share` edits config.json; pick changed shares up from there.
+  let sharesPending = false;
+  function checkShares() {
+    const saved = loadConfig()?.shares ?? [];
+    if (JSON.stringify(saved) === JSON.stringify(config.shares ?? [])) return;
+    config = { ...config, shares: saved };
+    sharesPending = true;
+    send({ type: "hello", info: hostInfo(config) });
+    log(`shared folders changed: ${saved.map((s) => s.name).join(", ") || "none"}`);
+  }
+
+  // Background chores: report finished jobs, apply deferred settings and shares, drop old jobs.
   let lastSweep = 0;
   setInterval(() => {
+    checkShares();
+    if (sharesPending && !pending && !runningJobs().length) {
+      sharesPending = false;
+      applySettings(settings).catch((error) => log("container:", error));
+    }
     reportFinished((job) => send({ type: "job_finished", job }));
     if (pending && !runningJobs().length) {
       const next = pending;
@@ -144,7 +165,7 @@ export async function runConnector(config) {
     ws = null;
     if (closed.code === 4003) {
       log(`stopped: ${closed.reason || "this machine was removed from its space"}`);
-      saveConfig({ ...config, removed: true });
+      saveConfig({ ...(loadConfig() ?? config), removed: true });
       process.exit(0);
     }
     log(`disconnected (${closed.code}${closed.reason ? ` ${closed.reason}` : ""}); retrying in ${Math.round(backoff / 1000)} s`);

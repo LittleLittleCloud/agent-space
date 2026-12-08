@@ -133,12 +133,19 @@ describe("machine space", () => {
         job: { id: "job-9", command: "python train.py", status: "exited", exitCode: 0, durationMs: 3 * 3600_000 + 12 * 60_000, actor: { userId: owner.id, displayName: "Owner", via: "Claude", connectionId: null } },
       }),
     );
-    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC" } }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        info: { hostname: "studio", connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC", shares: [{ name: "datasets", write: false }, { name: "../etc", write: true }, { name: "out", write: true }] },
+      }),
+    );
     await settle();
     const activity = await apiCall<{ items: { summary: string; via: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
     expect(activity.body.items.at(-1)).toMatchObject({ summary: "Job finished on Studio PC: python train.py (exit code 0, took 3 h 12 min)", via: "Claude" });
     const list = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
     expect(list.body.machines[0].host).toMatchObject({ connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC" });
+    // Names that aren't safe path segments are dropped.
+    expect(list.body.machines[0].host.shares).toEqual([{ name: "datasets", write: false }, { name: "out", write: true }]);
     ws.close();
   });
 

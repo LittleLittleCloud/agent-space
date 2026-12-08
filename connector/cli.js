@@ -11,6 +11,7 @@ import { dockerAvailable, ensureImage, removeContainer } from "./lib/docker.js";
 import { log, logToFile } from "./lib/log.js";
 import { runConnector } from "./lib/connection.js";
 import { PID_FILE, installService, uninstallService } from "./lib/service.js";
+import { addShare, removeShare } from "./lib/shares.js";
 
 const HELP = `Agent Space connector ${VERSION}
 
@@ -22,6 +23,11 @@ Usage:
   agent-space-connector run          Connect and serve.
   agent-space-connector supervise    Run, restarting it when it fails (what the Windows login item runs).
   agent-space-connector status       Show this computer's pairing.
+  agent-space-connector share <folder> [--name <name>] [--write]
+      Let the work container see an existing folder at /shares/<name> (read-only unless --write).
+      The running connector picks it up within seconds (after running jobs end).
+  agent-space-connector unshare <name>   Stop sharing a folder.
+  agent-space-connector shares           List the shared folders.
   agent-space-connector uninstall    Stop the service, remove the container and the pairing.
                                      The shared folder ~/AgentSpace/<name> is kept.
 `;
@@ -106,6 +112,43 @@ async function supervise() {
   fs.rmSync(PID_FILE, { force: true });
 }
 
+function requirePairing() {
+  const config = loadConfig();
+  if (!config?.secret) fail('Not paired: run "agent-space-connector pair <CODE> --server <url>" first.');
+  return config;
+}
+
+function share(args) {
+  const folder = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--name");
+  if (!folder) fail("Usage: agent-space-connector share <folder> [--name <name>] [--write]");
+  const config = requirePairing();
+  try {
+    const { shares, share: added } = addShare(config.shares ?? [], { folder, name: option(args, "--name"), write: args.includes("--write") });
+    saveConfig({ ...config, shares });
+    console.log(`Shared ${added.path} as /shares/${added.name} (${added.write ? "read-write" : "read-only"}).`);
+    console.log("The container restarts to mount it once no job is running.");
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
+function unshare(args) {
+  const config = requirePairing();
+  if (!args[0]) fail("Usage: agent-space-connector unshare <name>");
+  try {
+    saveConfig({ ...config, shares: removeShare(config.shares ?? [], args[0]) });
+    console.log(`Stopped sharing ${args[0]}. The container restarts once no job is running.`);
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
+function listShares() {
+  const shares = requirePairing().shares ?? [];
+  if (!shares.length) return console.log("No shared folders. Add one with: agent-space-connector share <folder>");
+  for (const s of shares) console.log(`/shares/${s.name}  ${s.write ? "read-write" : "read-only "}  ${s.path}`);
+}
+
 function status() {
   const config = loadConfig();
   if (!config) return console.log("Not paired.");
@@ -113,6 +156,7 @@ function status() {
   console.log(`Server:  ${config.server}`);
   console.log(`Folder:  ${workspaceDir(config.name)}`);
   console.log(`Settings: ${JSON.stringify(config.settings ?? { network: true, gpu: false })}`);
+  console.log(`Shares:  ${(config.shares ?? []).map((s) => `${s.name}${s.write ? " (rw)" : ""}`).join(", ") || "none"}`);
 }
 
 async function uninstall() {
@@ -124,7 +168,7 @@ async function uninstall() {
 }
 
 const [command, ...rest] = process.argv.slice(2);
-const commands = { pair: () => pair(rest), install, run, supervise, status, uninstall };
+const commands = { pair: () => pair(rest), install, run, supervise, status, share: () => share(rest), unshare: () => unshare(rest), shares: listShares, uninstall };
 if (!commands[command]) {
   console.log(HELP);
   process.exit(command && command !== "help" && command !== "--help" ? 1 : 0);

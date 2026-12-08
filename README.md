@@ -150,7 +150,9 @@ Jobs that went to the background notify the members when they end. At most 4 run
 npx --yes github:LittleLittleCloud/agent-space#<tag> pair <CODE> --server https://agentspace.littlelittlecloud.com
 ```
 
-The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 24. `agent-space-connector uninstall` removes the service, container and pairing and keeps the shared folder. Connector tests: `npm run test:connector` (no Docker needed).
+The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 22+. On Windows the service is a login item in the user's Startup folder (no admin rights). `install` reinstalls the service for an existing pairing; `uninstall` removes the service, container and pairing and keeps the machine's folder.
+
+**Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (no Docker needed).
 
 ## Local development
 

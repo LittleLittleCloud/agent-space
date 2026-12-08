@@ -32,12 +32,13 @@ const base = (env: Env) => env.APP_URL.replace(/\/$/, "");
  * Installs the connector from the commit that is deployed, so it matches the server: the tag in
  * production ("v0.3.0"), the commit on preview and PR previews ("main@abc1234", "pr-67@abc1234").
  */
-const pairCommand = (env: Env, code: string) => {
+const connectorCommand = (env: Env) => {
   const version = env.APP_VERSION ?? "";
   const committish = version.startsWith("v") ? version : version.split("@")[1];
   const ref = committish && /^[\w.-]+$/.test(committish) ? `#${committish}` : "";
-  return `npx --yes github:LittleLittleCloud/agent-space${ref} pair ${code} --server ${base(env)}`;
+  return `npx --yes github:LittleLittleCloud/agent-space${ref}`;
 };
+const pairCommand = (env: Env, code: string) => `${connectorCommand(env)} pair ${code} --server ${base(env)}`;
 
 function publicMachine(row: typeof machine.$inferSelect, live: { online: boolean; lastHeartbeatAt?: number | null }) {
   return {
@@ -85,7 +86,7 @@ machineApi.get("/spaces/:spaceId/machines", async (c) => {
   const { space } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   const rows = await listActiveMachines(c.env, space.id);
   const machines = await Promise.all(rows.map(async (row) => publicMachine(row, row.pairedAt ? await machineStub(c.env, row.id).status() : { online: false })));
-  return c.json({ machines });
+  return c.json({ machines, connector: connectorCommand(c.env) });
 });
 
 const nameInput = z.string().trim().min(1).max(40);

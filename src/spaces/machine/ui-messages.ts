@@ -37,6 +37,9 @@ const en = {
   folder: "Shared folder on the computer: {path}",
   cardOnline: "Online",
   cardComputers: "Computers",
+  shares: "Shared folders:",
+  readOnly: "(read-only)",
+  sharesHint: "To let commands see an existing folder, run on that computer (read-only unless you add --write):",
 };
 
 const zh: typeof en = {
@@ -75,6 +78,9 @@ const zh: typeof en = {
   folder: "电脑上的专属目录：{path}",
   cardOnline: "在线",
   cardComputers: "电脑",
+  shares: "共享文件夹：",
+  readOnly: "（只读）",
+  sharesHint: "要让命令看到电脑上已有的文件夹，在那台电脑上运行（默认只读，加 --write 可写）：",
 };
 
 export const machineUiMessages: Localized<Record<string, string>> = { en, "zh-CN": zh };
