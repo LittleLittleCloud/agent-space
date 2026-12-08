@@ -14,6 +14,26 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.8.0",
+    date: "2026-12-08",
+    notes: {
+      en: [
+        "New space type: Shared computer. The owner adds a computer from the space page and runs the one-line pairing command on it (Docker and Node 22+ needed); a small connector installs itself, starts at login and keeps the computer connected. No ports to open: it connects out, so it works behind home or office routers.",
+        "Members' agents run commands on it like over SSH, inside a sandboxed Linux container: read-only system, no admin rights, and only the computer's own folder (~/AgentSpace/<name>) visible. Git, Python, Node, ripgrep and build tools are preinstalled; computers with the GPU setting get a CUDA image with PyTorch.",
+        "Long tasks keep running: a command that is still going after its wait turns into a background job, its output can be read as it grows, and everyone gets a notification when it ends. Every command shows in Activity with who ran it and from which agent.",
+        "Share more folders: on the computer, agent-space-connector share <folder> makes an existing folder visible to commands at /shares/<name>, read-only unless --write. Only someone at the computer can share; drives, the home folder and credential folders are refused.",
+        "The owner can restart, shut down, put to sleep or lock the computer from their agent, and turn network access and the GPU on or off per computer on the web page. New agent tools: status, exec, exec_output, exec_kill, power.",
+      ],
+      "zh-CN": [
+        "新空间类型：共享电脑。owner 在空间页面添加电脑，在那台电脑上运行一行配对命令（需要 Docker 和 Node 22+）；一个小巧的 connector 会自动安装、开机登录后自启并保持在线。不用开端口：它主动向外连接，家里或公司的路由器后面也能用。",
+        "成员的 agent 可以像 SSH 一样在这台电脑上执行命令，命令跑在加固的 Linux 容器里：系统只读、没有管理员权限，只能看到这台电脑的专属目录（~/AgentSpace/<名称>）。预装 git、Python、Node、ripgrep 和编译工具；开启 GPU 的电脑使用带 PyTorch 的 CUDA 镜像。",
+        "长任务不会中断：等待时间到了还没跑完的命令会转为后台任务，输出可以随时接着读，结束时所有人都会收到通知。每条命令都记在动态里，能看到是谁、用哪个 agent 执行的。",
+        "共享更多文件夹：在那台电脑上运行 agent-space-connector share <文件夹>，命令就能在 /shares/<名称> 看到这个已有的文件夹，默认只读，加 --write 可写。只有在电脑前的人能共享；整个磁盘、用户目录和放凭证的目录会被拒绝。",
+        "owner 可以通过 agent 重启、关机、睡眠或锁屏这台电脑，并在网页上按电脑开关联网和 GPU。新增 agent 工具：status、exec、exec_output、exec_kill、power。",
+      ],
+    },
+  },
+  {
     version: "v0.7.0",
     date: "2026-12-05",
     notes: {
