@@ -17,9 +17,6 @@ export async function runConnector(config) {
   let pending = null;
   /** Last container failure, so a failed GPU switch shows in status instead of going silent. */
   let lastContainerError = null;
-  /** Failed settings changes are retried no more than once a minute. */
-  let nextRetryAt = 0;
-  const RETRY_MS = 60_000;
   let ws = null;
   let containerOk = false;
 
@@ -37,17 +34,16 @@ export async function runConnector(config) {
   }
 
   /**
-   * Applies new container settings. A failure keeps the settings pending so the
-   * sweep retries them, instead of leaving the machine silently on the old ones.
+   * Applies new container settings. A failure is recorded for status and logged,
+   * not retried: the machine stays on the old settings until the next settings
+   * change or restart.
    */
-  async function applyWithRetry(next) {
+  async function applySettingsChecked(next) {
     try {
       await applySettings(next);
       lastContainerError = null;
     } catch (error) {
       lastContainerError = { message: error.message, at: Date.now() };
-      pending = next;
-      nextRetryAt = Date.now() + RETRY_MS;
       log("container:", error);
     }
   }
@@ -118,7 +114,7 @@ export async function runConnector(config) {
       return;
     }
     pending = null;
-    await applyWithRetry(next);
+    await applySettingsChecked(next);
   }
 
   // `agent-space-connector share` edits config.json; pick changed shares up from there.
@@ -141,10 +137,10 @@ export async function runConnector(config) {
       applySettings(settings).catch((error) => log("container:", error));
     }
     reportFinished((job) => send({ type: "job_finished", job }));
-    if (pending && !runningJobs().length && Date.now() >= nextRetryAt) {
+    if (pending && !runningJobs().length) {
       const next = pending;
       pending = null;
-      applyWithRetry(next);
+      applySettingsChecked(next);
     }
     if (Date.now() - lastSweep > 3600_000) {
       lastSweep = Date.now();

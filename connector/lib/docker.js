@@ -37,26 +37,21 @@ export async function dockerAvailable() {
   return result.code === 0 ? result.stdout : null;
 }
 
-/** Two images: the default one, and the CUDA one (with PyTorch) for machines with the GPU setting on. */
-const IMAGES = {
-  default: { dockerfile: "Dockerfile", repo: "agentspace-work" },
-  cuda: { dockerfile: "Dockerfile.cuda", repo: "agentspace-work-cuda" },
-};
-export const imageVariant = (settings) => (settings?.gpu ? "cuda" : "default");
+/** One image for every machine. A GPU is not a different image: when the machine's settings have GPU on, the container is started with --gpus all and the host driver is passed through. */
+const IMAGE = { dockerfile: "Dockerfile", repo: "agentspace-work" };
 
 /** The tag changes whenever the image's Dockerfile, the setup script or the job runner changes. */
-export function imageTag(variant = "default") {
-  const { dockerfile, repo } = IMAGES[variant];
+export function imageTag() {
   const hash = crypto.createHash("sha256");
-  for (const file of [dockerfile, "setup.sh", "jobrun.py"]) hash.update(fs.readFileSync(path.join(IMAGE_DIR, file)));
-  return `${repo}:${hash.digest("hex").slice(0, 12)}`;
+  for (const file of [IMAGE.dockerfile, "setup.sh", "jobrun.py"]) hash.update(fs.readFileSync(path.join(IMAGE_DIR, file)));
+  return `${IMAGE.repo}:${hash.digest("hex").slice(0, 12)}`;
 }
 
-export async function ensureImage(variant = "default") {
-  const tag = imageTag(variant);
+export async function ensureImage() {
+  const tag = imageTag();
   if ((await docker(["image", "inspect", tag], { timeoutMs: 15_000 })).code === 0) return tag;
-  log(`building ${tag} (${variant === "cuda" ? "includes PyTorch (large download)" : "first run takes a few minutes"})`);
-  const built = await docker(["build", "-t", tag, "-f", path.join(IMAGE_DIR, IMAGES[variant].dockerfile), IMAGE_DIR], { timeoutMs: 60 * 60_000 });
+  log(`building ${tag} (first run takes a few minutes)`);
+  const built = await docker(["build", "-t", tag, "-f", path.join(IMAGE_DIR, IMAGE.dockerfile), IMAGE_DIR], { timeoutMs: 60 * 60_000 });
   if (built.code !== 0) throw new Error(`docker build failed: ${built.stderr.slice(-2000)}`);
   return tag;
 }
@@ -110,7 +105,7 @@ export async function inspectContainer(machineId) {
  */
 export async function ensureContainer(config, settings) {
   if (!(await dockerAvailable())) throw new Error("Docker is not running on this computer");
-  const tag = await ensureImage(imageVariant(settings));
+  const tag = await ensureImage();
   const wanted = configHash(config, settings, tag);
   const current = await inspectContainer(config.machineId);
   if (current && current.configHash === wanted) {
