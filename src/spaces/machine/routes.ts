@@ -28,7 +28,11 @@ function newPairingCode() {
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 
 const base = (env: Env) => env.APP_URL.replace(/\/$/, "");
-const pairCommand = (env: Env, code: string) => `npx github:LittleLittleCloud/agent-space pair ${code} --server ${base(env)}`;
+/** Pinned to the deployed release in production ("#v0.3.0"); previews use the default branch. */
+const pairCommand = (env: Env, code: string) => {
+  const ref = env.APP_VERSION?.startsWith("v") ? `#${env.APP_VERSION}` : "";
+  return `npx --yes github:LittleLittleCloud/agent-space${ref} pair ${code} --server ${base(env)}`;
+};
 
 function publicMachine(row: typeof machine.$inferSelect, live: { online: boolean; lastHeartbeatAt?: number | null }) {
   return {

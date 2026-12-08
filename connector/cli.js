@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// Agent Space connector: shares this computer with a machine space.
+//   npx github:LittleLittleCloud/agent-space pair <CODE> --server <url>
+// Commands run in a hardened Docker container that sees only ~/AgentSpace/<name>.
+import fs from "node:fs";
+
+import { CONFIG_FILE, HOME_DIR, VERSION, ensureDirs, hostInfo, loadConfig, saveConfig, workspaceDir } from "./lib/config.js";
+import { dockerAvailable, ensureImage, removeContainer } from "./lib/docker.js";
+import { log, logToFile } from "./lib/log.js";
+import { runConnector } from "./lib/connection.js";
+import { installService, uninstallService } from "./lib/service.js";
+
+const HELP = `Agent Space connector ${VERSION}
+
+Usage:
+  agent-space-connector pair <CODE> --server <url> [--no-service]
+      Pair this computer with the machine created on the space's web page,
+      build the work container and install a service that keeps it connected.
+  agent-space-connector run          Connect and serve (what the service runs).
+  agent-space-connector status       Show this computer's pairing.
+  agent-space-connector uninstall    Stop the service, remove the container and the pairing.
+                                     The shared folder ~/AgentSpace/<name> is kept.
+`;
+
+function option(args, name) {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+async function pair(args) {
+  const code = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--server");
+  const server = (option(args, "--server") ?? loadConfig()?.server ?? "").replace(/\/+$/, "");
+  if (!code || !server) fail("Usage: agent-space-connector pair <CODE> --server <url>");
+  const [major] = process.versions.node.split(".").map(Number);
+  if (major < 22) fail(`Node ${process.versions.node} is too old: use Node 24 or newer.`);
+  const dockerVersion = await dockerAvailable();
+  if (!dockerVersion) fail("Docker is not available. Install Docker (Docker Desktop on macOS and Windows), start it and try again.");
+
+  const response = await fetch(`${server}/machines/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, host: hostInfo(null) }),
+  }).catch((error) => fail(`Cannot reach ${server}: ${error.message}`));
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) fail(body?.error?.message ?? `Pairing failed (HTTP ${response.status}).`);
+
+  const config = { server, machineId: body.machineId, name: body.name, secret: body.secret, pairedAt: new Date().toISOString() };
+  const previous = loadConfig();
+  if (previous?.machineId && previous.machineId !== config.machineId) await removeContainer(previous.machineId);
+  saveConfig(config);
+  ensureDirs(config);
+  console.log(`Paired as "${config.name}". Shared folder: ${workspaceDir(config.name)}`);
+  console.log("Building the work container (a few minutes the first time)…");
+  await ensureImage();
+  if (args.includes("--no-service")) {
+    console.log('Done. Start it with: agent-space-connector run');
+    return;
+  }
+  console.log(`Installed ${installService()}. It connects now and at every login.`);
+  console.log(`Log: ${HOME_DIR}/logs/connector.log`);
+}
+
+async function run() {
+  const config = loadConfig();
+  if (!config?.secret) fail(`Not paired: run "agent-space-connector pair <CODE> --server <url>" first (${CONFIG_FILE}).`);
+  if (config.removed) {
+    console.log("This machine was removed from its space; pair it again to reconnect.");
+    process.exit(0);
+  }
+  logToFile();
+  ensureDirs(config);
+  log(`connector ${VERSION} starting for "${config.name}"`);
+  await runConnector(config);
+}
+
+function status() {
+  const config = loadConfig();
+  if (!config) return console.log("Not paired.");
+  console.log(`Machine: ${config.name} (${config.machineId})${config.removed ? " — removed from its space" : ""}`);
+  console.log(`Server:  ${config.server}`);
+  console.log(`Folder:  ${workspaceDir(config.name)}`);
+  console.log(`Settings: ${JSON.stringify(config.settings ?? { network: true, gpu: false })}`);
+}
+
+async function uninstall() {
+  uninstallService();
+  const config = loadConfig();
+  if (config?.machineId) await removeContainer(config.machineId);
+  fs.rmSync(CONFIG_FILE, { force: true });
+  console.log(`Removed the service, the container and the pairing. Your files in ~/AgentSpace are kept.`);
+}
+
+const [command, ...rest] = process.argv.slice(2);
+const commands = { pair: () => pair(rest), run, status, uninstall };
+if (!commands[command]) {
+  console.log(HELP);
+  process.exit(command && command !== "help" && command !== "--help" ? 1 : 0);
+}
+Promise.resolve(commands[command]()).catch((error) => fail(error.stack ?? String(error)));

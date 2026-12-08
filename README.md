@@ -2,7 +2,10 @@
 
 A SaaS for agents. People create a **space**, invite their family or team, and connect the space's MCP endpoint to whatever agent they use (Claude, ChatGPT, any MCP client). Everyone then uses the space by talking to their own agent; all agents read and write the same records.
 
-The first space type is a **baby feeding log**: whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent (and the web app) sees it.
+Space types:
+
+- **Baby feeding log**: whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent (and the web app) sees it.
+- **Shared computer** (`machine`): the owner pairs a computer; the members' agents run commands on it, inside a hardened Docker container that sees one shared folder.
 
 ## Architecture
 
@@ -14,7 +17,7 @@ agents (Claude, ChatGPT, …)          browser
                platform layer  ── OAuth & connections · membership & roles ·
                                ── executor (minRole, idempotency, seq, activity) · Web Push
                        │ ctx (space, actor, db)
-               space type layer ── feeding: schema + 12 tools
+               space type layer ── feeding: schema + 12 tools · machine: 5 tools + MachineDO
                        │
                    D1 (platform tables + type tables, all scoped by space_id)
 ```
@@ -77,6 +80,28 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `summarize` | viewer | day or last N hours: totals, time since last feed/diaper, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours |
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
+
+## Machine tools
+
+A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image`: read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `status` | viewer | machines and whether they are online; for one machine, container state, host load and running jobs |
+| `exec` | member | run a bash command; returns output and exit code if it ends within `wait` (default 30 s), else a `jobId` while it keeps running |
+| `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
+| `exec_kill` | member | stop a job |
+| `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+
+Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
+
+**Pairing.** On the space page the owner adds a computer and gets a one-time code (10 minutes) and the command to run on it:
+
+```sh
+npx --yes github:LittleLittleCloud/agent-space#<tag> pair <CODE> --server https://agentspace.littlelittlecloud.com
+```
+
+The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 24. `agent-space-connector uninstall` removes the service, container and pairing and keeps the shared folder. Connector tests: `npm run test:connector` (no Docker needed).
 
 ## Local development
 

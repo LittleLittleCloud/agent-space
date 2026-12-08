@@ -60,7 +60,7 @@ async function callMachine(ctx: ToolContext, target: MachineRow, method: Machine
   const outcome = (await machineStub(ctx.env, target.id).call(method, params, timeoutMs)) as CallResult;
   if (outcome.ok) return outcome.result as Record<string, unknown>;
   const { code, message } = outcome.error;
-  if (code === "machine_offline" || code === "timeout") throw new SpaceError("unavailable", message, { machine: target.name, reason: code });
+  if (code === "machine_offline" || code === "timeout" || code === "container") throw new SpaceError("unavailable", message, { machine: target.name, reason: code });
   if (code === "not_found") throw new SpaceError("not_found", message);
   if (code === "busy") throw new SpaceError("conflict", message);
   throw new SpaceError("invalid_input", message, { reason: code });
