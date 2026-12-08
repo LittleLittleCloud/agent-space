@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.8.1",
+    date: "2026-12-08",
+    notes: {
+      en: ["Shared computer: pairing a Windows computer no longer fails while building the work container (\"set: Illegal option\"). If it failed for you, run the same pairing command again with a new code from the space page."],
+      "zh-CN": ["共享电脑：修复在 Windows 电脑上配对时构建工作容器失败的问题（报错“set: Illegal option”）。如果你遇到过，在空间页面生成新的配对码，再运行一次配对命令即可。"],
+    },
+  },
+  {
     version: "v0.8.0",
     date: "2026-12-08",
     notes: {
