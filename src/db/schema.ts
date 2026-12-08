@@ -320,3 +320,4 @@ export const blobPurge = sqliteTable("blob_purge", {
 
 export * from "../spaces/feeding/schema";
 export * from "../spaces/ledger/schema";
+export * from "../spaces/machine/schema";

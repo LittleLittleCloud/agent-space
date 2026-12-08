@@ -42,11 +42,12 @@ const ICON_PATHS: Record<string, string> = {
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
   ledger: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  machine: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 };
 /** Icon and colour class of each space type's badge. */
-const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" } };
+const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" } };
 const badge = (type: string) => TYPE_BADGE[type] ?? { icon: "spaces", cls: "" };
 
 const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>

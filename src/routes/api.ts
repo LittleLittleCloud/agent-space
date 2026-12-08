@@ -34,6 +34,7 @@ import {
   transferOwnership,
   updateSpace,
 } from "../platform/spaces";
+import { machineApi } from "../spaces/machine/routes";
 import { spaceTypes } from "../spaces/registry";
 
 type Vars = { user: SessionUser };
@@ -196,6 +197,10 @@ api.get("/spaces/:spaceId/blobs/:blobId/:variant", async (c) => {
   headers.set("content-length", String(object.size));
   return new Response(object.body, { headers });
 });
+
+// Machine spaces: adding, pairing and removing computers (owner, web only) ------
+
+api.route("/", machineApi);
 
 // Members and invitations -----------------------------------------------------
 

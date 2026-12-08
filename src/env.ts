@@ -16,6 +16,8 @@ export type Env = {
   BLOBS: R2Bucket;
   /** Re-encodes uploaded images (resize, WebP, EXIF orientation). */
   IMAGES: ImagesBinding;
+  /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */
+  MACHINE: DurableObjectNamespace<import("./spaces/machine/do").MachineDO>;
   EMAIL: SendEmail;
   APP_URL: string;
   APP_ENVIRONMENT: string;

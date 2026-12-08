@@ -188,7 +188,7 @@ export async function handleMcpRequest(
       const shape: z.ZodRawShape = {
         ...tool.input,
         ...(fixed ? {} : { spaceId: optionalSpaceId }),
-        ...(tool.kind === "write" ? { clientRequestId: clientRequestIdSchema.optional() } : {}),
+        ...(tool.kind !== "read" ? { clientRequestId: clientRequestIdSchema.optional() } : {}),
       };
       server.registerTool(
         toolName(type, tool),
@@ -198,9 +198,9 @@ export async function handleMcpRequest(
           inputSchema: shape,
           annotations: {
             readOnlyHint: tool.kind === "read",
-            destructiveHint: tool.kind === "write" && Boolean(tool.destructive),
+            destructiveHint: tool.kind !== "read" && Boolean(tool.destructive),
             idempotentHint: tool.kind === "read",
-            openWorldHint: false,
+            openWorldHint: tool.kind === "action",
           },
         },
         async (raw: Record<string, unknown>) =>

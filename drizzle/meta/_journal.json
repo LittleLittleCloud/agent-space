@@ -85,6 +85,13 @@
       "when": 1796526086711,
       "tag": "0011_ledger_assertions",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796758027151,
+      "tag": "0012_machine",
+      "breakpoints": true
     }
   ]
 }

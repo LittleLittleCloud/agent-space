@@ -7,7 +7,7 @@ import type { Env } from "../env";
 import { ingestBlobInputs, type ResultImage, splitImages } from "./blobs";
 import { SpaceError } from "./errors";
 import { hasRole } from "./roles";
-import type { Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
+import type { ActivityRecord, Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -70,44 +70,26 @@ export async function executeTool(
     if (prior) return prior;
   }
 
+  if (tool.kind === "action") {
+    const outcome = await tool.run(ctx, args);
+    if (!outcome.activity) return { result: outcome.result };
+    try {
+      const seq = await commitActivity(env, space, actor, tool.name, outcome.activity, ctx.now, [], { clientRequestId, result: outcome.result });
+      return { result: outcome.result, seq };
+    } catch (error) {
+      // The action itself already ran; a lost race on the key still returns its result.
+      if (clientRequestId && /idempotency_key/.test(String(error))) return { result: outcome.result };
+      throw error;
+    }
+  }
+
   // Files passed inline (blobInput fields) become staged blobs; plan() sees their ids.
   await ingestBlobInputs(env, space, actor, tool, args as Record<string, unknown>, ctx.now);
   const plan = await tool.plan(ctx, args);
   if ("noWrite" in plan) return { result: plan.result };
-  const at = ctx.now.getTime();
-  const statements: D1PreparedStatement[] = [
-    env.DB.prepare("UPDATE space SET seq = seq + 1 WHERE id = ?").bind(space.id),
-    ...plan.statements,
-    env.DB.prepare(
-      `INSERT INTO activity (space_id, seq, actor_user_id, connection_id, via, tool, entity_type, entity_id, action, summary, data, notify, at)
-       VALUES (?, (SELECT seq FROM space WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
-    ).bind(
-      space.id,
-      space.id,
-      actor.userId,
-      actor.connectionId,
-      actor.via,
-      tool.name,
-      plan.activity.entityType,
-      plan.activity.entityId,
-      plan.activity.action,
-      plan.activity.summary,
-      JSON.stringify(plan.activity.data ?? {}),
-      plan.activity.notify ? 1 : 0,
-      at,
-    ),
-  ];
-  if (clientRequestId) {
-    statements.push(
-      env.DB.prepare(
-        "INSERT INTO idempotency_key (space_id, client_request_id, actor_user_id, tool, response, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(space.id, clientRequestId, actor.userId, tool.name, JSON.stringify(plan.result ?? null), at),
-    );
-  }
-
-  let results: D1Result[];
   try {
-    results = await env.DB.batch(statements);
+    const seq = await commitActivity(env, space, actor, tool.name, plan.activity, ctx.now, plan.statements, { clientRequestId, result: plan.result });
+    return { result: plan.result, seq };
   } catch (error) {
     // A concurrent call with the same key won the race; the whole batch rolled back.
     if (clientRequestId && /idempotency_key/.test(String(error))) {
@@ -120,11 +102,58 @@ export async function executeTool(
     }
     throw error;
   }
-  const seq = (results[plan.statements.length + 1]?.results[0] as { seq: number } | undefined)?.seq;
-  if (seq === undefined) throw new Error("Activity insert returned no seq");
+}
 
-  if (plan.activity.notify) await enqueueNotification(env, space.id, seq);
-  return { result: plan.result, seq };
+/**
+ * Records one change atomically: the type's statements, the seq increment, the
+ * activity row and (optionally) the idempotency record. Enqueues the push
+ * notification when the activity asks for one. Returns the new seq.
+ */
+export async function commitActivity(
+  env: Env,
+  space: Pick<SpaceRecord, "id">,
+  actor: Pick<Actor, "userId" | "connectionId" | "via">,
+  toolName: string,
+  activity: ActivityRecord,
+  now: Date,
+  statements: D1PreparedStatement[] = [],
+  idempotency?: { clientRequestId: string | undefined; result: unknown },
+): Promise<number> {
+  const at = now.getTime();
+  const batch: D1PreparedStatement[] = [
+    env.DB.prepare("UPDATE space SET seq = seq + 1 WHERE id = ?").bind(space.id),
+    ...statements,
+    env.DB.prepare(
+      `INSERT INTO activity (space_id, seq, actor_user_id, connection_id, via, tool, entity_type, entity_id, action, summary, data, notify, at)
+       VALUES (?, (SELECT seq FROM space WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+    ).bind(
+      space.id,
+      space.id,
+      actor.userId,
+      actor.connectionId,
+      actor.via,
+      toolName,
+      activity.entityType,
+      activity.entityId,
+      activity.action,
+      activity.summary,
+      JSON.stringify(activity.data ?? {}),
+      activity.notify ? 1 : 0,
+      at,
+    ),
+  ];
+  if (idempotency?.clientRequestId) {
+    batch.push(
+      env.DB.prepare(
+        "INSERT INTO idempotency_key (space_id, client_request_id, actor_user_id, tool, response, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(space.id, idempotency.clientRequestId, actor.userId, toolName, JSON.stringify(idempotency.result ?? null), at),
+    );
+  }
+  const results = await env.DB.batch(batch);
+  const seq = (results[statements.length + 1]?.results[0] as { seq: number } | undefined)?.seq;
+  if (seq === undefined) throw new Error("Activity insert returned no seq");
+  if (activity.notify) await enqueueNotification(env, space.id, seq);
+  return seq;
 }
 
 async function findReplay(

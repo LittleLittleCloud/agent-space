@@ -8,7 +8,9 @@ export type ErrorCode =
   | "payload_too_large"
   | "unsupported_media_type"
   | "quota_exceeded"
-  | "rate_limited";
+  | "rate_limited"
+  /** The target exists but cannot answer right now (e.g. a machine is offline). */
+  | "unavailable";
 
 /** An expected failure surfaced to agents (as an MCP tool error) and to the web API. */
 export class SpaceError extends Error {
@@ -24,7 +26,7 @@ export class SpaceError extends Error {
     return { error: { code: this.code, message: this.message, ...(this.details ?? {}) } };
   }
 
-  get httpStatus(): 400 | 403 | 404 | 409 | 413 | 415 | 429 {
+  get httpStatus(): 400 | 403 | 404 | 409 | 413 | 415 | 429 | 503 {
     switch (this.code) {
       case "not_found":
         return 404;
@@ -39,6 +41,8 @@ export class SpaceError extends Error {
         return 415;
       case "rate_limited":
         return 429;
+      case "unavailable":
+        return 503;
       default:
         return 400;
     }

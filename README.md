@@ -4,6 +4,8 @@ A SaaS for agents. People create a **space**, invite their family or team, and c
 
 Space types: a **baby feeding log** (whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent and the web app sees it) and a **household ledger** (snap a receipt to your agent and it is recorded, split by category, in double-entry books the family shares).
 
+A third type, **shared computer** (`machine`), lets the owner pair a computer: the members' agents run commands on it, inside a hardened Docker container that sees one shared folder.
+
 ## Architecture
 
 ```
@@ -15,7 +17,7 @@ agents (Claude, ChatGPT, …)          browser
                                ── executor (minRole, idempotency, seq, activity) · Web Push
                                ── file storage (blobs: upload, read, references, cleanup)
                        │ ctx (space, actor, db)
-               space type layer ── feeding · ledger: schema + tools
+               space type layer ── feeding · ledger · machine: schema + tools (machine also MachineDO)
                        │
          D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
 ```
@@ -128,6 +130,30 @@ Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on day
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 
+## Machine tools
+
+A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image` (`ubuntu:24.04` with git, Python 3, Node LTS, ripgrep, jq and build tools; machines with the GPU setting use `Dockerfile.cuda`, the same on the CUDA runtime plus PyTorch; base images pinned by digest): read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `status` | viewer | machines and whether they are online; for one machine, container state, host load and running jobs |
+| `exec` | member | run a bash command; returns output and exit code if it ends within `wait` (default 30 s), else a `jobId` while it keeps running |
+| `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
+| `exec_kill` | member | stop a job |
+| `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+
+Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
+
+**Pairing.** On the space page the owner adds a computer and gets a one-time code (10 minutes) and the command to run on it:
+
+```sh
+npx --yes github:LittleLittleCloud/agent-space#<tag> pair <CODE> --server https://agentspace.littlelittlecloud.com
+```
+
+The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 22+. On Windows the service is a login item in the user's Startup folder (no admin rights). `install` reinstalls the service for an existing pairing; `uninstall` removes the service, container and pairing and keeps the machine's folder.
+
+**Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (no Docker needed).
+
 ## Local development
 
 Requires Node 24+.
@@ -157,13 +183,13 @@ There are two remote environments, defined under `env` in `wrangler.jsonc`:
 
 | Environment | Worker | Deployed by CI when |
 | --- | --- | --- |
-| PR preview | `agent-space-preview`, alias `pr-<n>` | a pull request is opened or updated |
+| PR preview | Workers Preview `pr-<n>` of `agent-space-preview` | a pull request is opened or updated (deleted when it closes) |
 | `preview` | `agent-space-preview` | a PR is merged into `main` |
 | `production` | `agent-space` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
 URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, preview at `https://agent-space-preview.g2260578356.workers.dev`, production at `https://agentspace.littlelittlecloud.com` (the old `feed.littlelittlecloud.com` redirects there with 308, path and method preserved).
 
-All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then uploads a preview version with `wrangler versions upload --preview-alias pr-<n>` and comments its URL on the PR. That version runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue; a PR's pending migrations are applied to the preview database. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
+All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then creates a [Workers Preview](https://developers.cloudflare.com/workers/previews/) with `wrangler preview --env preview --name pr-<n>` and comments its URL on the PR. It runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue (settings in `env.preview.previews`); it gets its own Durable Object namespace. A PR's pending migrations are applied to the preview database. Version URLs (`versions upload --preview-alias`) can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects. Previews don't consume queues or run crons; the deployed preview Worker does both for messages they send. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
 
 ### Releasing to production
 
@@ -180,6 +206,7 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
    `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`, `wrangler r2 bucket create <bucket>` (R2 has no ID to paste; the Images binding needs no setup).
 2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
+4. Preview only: PR Previews inherit no secrets. Put `BETTER_AUTH_SECRET` on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview` (any 32+ character value; sessions from the preview environment don't carry over). Push notifications are off in PR Previews: they get no `VAPID_PRIVATE_KEY`.
 
 ### One-time setup in GitHub
 
