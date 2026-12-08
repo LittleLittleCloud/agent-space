@@ -230,3 +230,4 @@ export const notificationPref = sqliteTable(
 );
 
 export * from "../spaces/feeding/schema";
+export * from "../spaces/machine/schema";

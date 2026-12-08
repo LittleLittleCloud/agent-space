@@ -37,6 +37,7 @@ const ICON_PATHS: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
+  machine: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 };
@@ -119,7 +120,7 @@ const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav 
     <div class="menu-pop">
       {nav.spaces.map((s) => (
         <a href={`/spaces/${s.id}`} aria-current={s.id === nav.space?.id ? "page" : undefined}>
-          <span class="dot k-feed" style="width:28px;height:28px"><Icon name="feeding" size={16} /></span>
+          <span class="dot k-feed" style="width:28px;height:28px"><Icon name={s.type} size={16} /></span>
           {s.name}
         </a>
       ))}
@@ -196,7 +197,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
             {inSpace ? (
               <details class="menu">
                 <summary class="switcher-card">
-                  <span class="dot lg k-feed" style="width:36px;height:36px;border-radius:11px"><Icon name="feeding" /></span>
+                  <span class="dot lg k-feed" style="width:36px;height:36px;border-radius:11px"><Icon name={shell.space!.type} /></span>
                   <span class="grow"><strong style="font-size:14px">{shell.space!.name}</strong><span class="small muted">{m.nav.switchSpace}</span></span>
                   <Icon name="updown" size={16} />
                 </summary>
@@ -347,7 +348,7 @@ export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSu
             {spaces.map((s) => (
               <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
                 <div class="row" style="gap:12px;flex-wrap:nowrap">
-                  <span class="dot lg k-feed"><Icon name="feeding" size={22} /></span>
+                  <span class="dot lg k-feed"><Icon name={s.type} size={22} /></span>
                   <span class="grow" style="display:flex;flex-direction:column">
                     <span class="name">{s.name}</span>
                     <span class="small muted">
@@ -391,7 +392,7 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
               {types.map((t, i) => (
                 <label class="radio-card">
                   <input type="radio" name="type" value={t.id} checked={i === 0} />
-                  <span class="dot k-feed"><Icon name="feeding" size={18} /></span>
+                  <span class="dot k-feed"><Icon name={t.id} size={18} /></span>
                   <span style="display:flex;flex-direction:column"><strong>{t.displayName[locale]}</strong><span class="small muted">{t.description[locale]}</span></span>
                 </label>
               ))}

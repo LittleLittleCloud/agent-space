@@ -11,6 +11,7 @@ import { SpaceError } from "./platform/errors";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { api } from "./routes/api";
+import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
 import { spaceTypes } from "./spaces/registry";
@@ -27,6 +28,8 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ status: "ok", service: "agent-space" }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
 app.route("/api", api);
+// The connector on a shared computer: pairing and its WebSocket (machine secret, no session).
+app.route("/", connectorRoutes);
 app.route("/", authorize);
 
 const localeOf = (c: { req: { raw: Request } }) => localeFromHeaders(c.req.raw.headers);
@@ -138,6 +141,7 @@ const defaultHandler: ExportedHandler<Env> = {
 };
 
 export { app };
+export { MachineDO } from "./spaces/machine/do";
 
 /**
  * Requests to an old hostname go to the same path on APP_URL. 308 keeps the

@@ -87,7 +87,25 @@ export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
   plan(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<WritePlan | NoWrite>;
 };
 
-export type SpaceTool = ReadTool<any> | WriteTool<any>;
+/**
+ * What an action tool hands back: its result and, when it changed something,
+ * the activity to record. Unlike a write plan, the change already happened
+ * outside D1 (e.g. a command ran on a machine), so it cannot be rolled back.
+ */
+export type ActionOutcome<R = unknown> = { result: R; activity: ActivityRecord | null };
+
+/**
+ * A tool whose effect lives outside the space's tables (a remote machine). The
+ * platform checks minRole and idempotency, runs it, then records the activity
+ * with the seq increment. A failed run throws and records nothing.
+ */
+export type ActionTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
+  kind: "action";
+  destructive?: boolean;
+  run(ctx: ToolContext, input: z.infer<z.ZodObject<S>>): Promise<ActionOutcome>;
+};
+
+export type SpaceTool = ReadTool<any> | WriteTool<any> | ActionTool<any>;
 
 export type SpaceType = {
   id: string;
@@ -108,8 +126,7 @@ export type SpaceType = {
   webViews?: readonly string[];
   /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
   agentGuide: string;
-  settingsSchema: z.ZodObject<z.ZodRawShape>;
-  tools: SpaceTool[];
+  settingsSchema: z.ZodObject<z.ZodRawShape>;  tools: SpaceTool[];
   /** Statements that delete all of this type's rows for a space. */
   deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
 };

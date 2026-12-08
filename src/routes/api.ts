@@ -33,6 +33,7 @@ import {
   transferOwnership,
   updateSpace,
 } from "../platform/spaces";
+import { machineApi } from "../spaces/machine/routes";
 import { spaceTypes } from "../spaces/registry";
 
 type Vars = { user: SessionUser };
@@ -153,6 +154,10 @@ api.post("/spaces/:spaceId/tools/:tool", async (c) => {
   );
   return c.json(outcome);
 });
+
+// Machine spaces: adding, pairing and removing computers (owner, web only) ------
+
+api.route("/", machineApi);
 
 // Members and invitations -----------------------------------------------------
 

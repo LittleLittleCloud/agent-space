@@ -29,6 +29,9 @@
     "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
     "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
   },
+  // One Durable Object per shared computer; holds its connector's WebSocket (src/spaces/machine/do.ts).
+  "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+  "migrations": [{ "tag": "v1-machine", "new_sqlite_classes": ["MachineDO"] }],
   "send_email": [
     {
       "name": "EMAIL",
@@ -75,6 +78,7 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }],
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
       },
+      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
@@ -107,6 +111,7 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
+      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],

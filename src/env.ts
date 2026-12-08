@@ -8,6 +8,8 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   NOTIFY_QUEUE: Queue<NotifyMessage>;
+  /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */
+  MACHINE: DurableObjectNamespace<import("./spaces/machine/do").MachineDO>;
   EMAIL: SendEmail;
   APP_URL: string;
   APP_ENVIRONMENT: string;
