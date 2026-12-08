@@ -11,7 +11,6 @@ export default defineConfig({
           APP_URL: "http://localhost:8787",
           APP_ENVIRONMENT: "test",
           BETTER_AUTH_SECRET: "test-secret-with-at-least-thirty-two-characters",
-          CONSENT_SECRET: "different-test-consent-secret-over-thirty-two-characters",
           AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
           VAPID_PUBLIC_KEY: "",
           VAPID_PRIVATE_KEY: "",
