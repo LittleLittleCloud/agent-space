@@ -20,7 +20,9 @@ export const PID_FILE = path.join(HOME_DIR, "connector.pid");
 export function installFiles() {
   if (path.resolve(SOURCE_DIR) === path.resolve(INSTALL_DIR)) return;
   fs.rmSync(INSTALL_DIR, { recursive: true, force: true });
-  fs.cpSync(SOURCE_DIR, INSTALL_DIR, { recursive: true, filter: (src) => !src.includes("node_modules") });
+  // Filter on the path inside the connector folder: npx itself runs it from a node_modules directory.
+  fs.cpSync(SOURCE_DIR, INSTALL_DIR, { recursive: true, filter: (src) => !path.relative(SOURCE_DIR, src).split(path.sep).includes("node_modules") });
+  if (!fs.existsSync(cli())) throw new Error(`Copying the connector to ${INSTALL_DIR} failed.`);
 }
 
 const run = (file, args) => execFileSync(file, args, { stdio: "pipe" }).toString();
