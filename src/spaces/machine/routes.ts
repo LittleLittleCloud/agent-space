@@ -28,9 +28,14 @@ function newPairingCode() {
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 
 const base = (env: Env) => env.APP_URL.replace(/\/$/, "");
-/** Pinned to the deployed release in production ("#v0.3.0"); previews use the default branch. */
+/**
+ * Installs the connector from the commit that is deployed, so it matches the server: the tag in
+ * production ("v0.3.0"), the commit on preview and PR previews ("main@abc1234", "pr-67@abc1234").
+ */
 const pairCommand = (env: Env, code: string) => {
-  const ref = env.APP_VERSION?.startsWith("v") ? `#${env.APP_VERSION}` : "";
+  const version = env.APP_VERSION ?? "";
+  const committish = version.startsWith("v") ? version : version.split("@")[1];
+  const ref = committish && /^[\w.-]+$/.test(committish) ? `#${committish}` : "";
   return `npx --yes github:LittleLittleCloud/agent-space${ref} pair ${code} --server ${base(env)}`;
 };
 
