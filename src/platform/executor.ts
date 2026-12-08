@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { createDb } from "../db/client";
 import { idempotencyKey } from "../db/schema";
 import type { Env } from "../env";
+import { ingestBlobInputs, type ResultImage, splitImages } from "./blobs";
 import { SpaceError } from "./errors";
 import { hasRole } from "./roles";
 import type { ActivityRecord, Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
@@ -16,6 +17,8 @@ export type ToolOutcome = {
   seq?: number;
   /** True when clientRequestId matched an earlier call and nothing was written. */
   replayed?: boolean;
+  /** Images a read tool attached with withImages(); MCP sends them as image content. */
+  images?: ResultImage[];
 };
 
 export const clientRequestIdSchema = z
@@ -57,7 +60,10 @@ export async function executeTool(
   const db = createDb(env);
   const ctx: ToolContext = { env, db, space, actor, now: new Date() };
 
-  if (tool.kind === "read") return { result: await tool.run(ctx, args) };
+  if (tool.kind === "read") {
+    const { result, images } = splitImages(await tool.run(ctx, args));
+    return images.length ? { result, images } : { result };
+  }
 
   if (clientRequestId) {
     const prior = await findReplay(env, space.id, clientRequestId, actor, tool.name);
@@ -77,6 +83,8 @@ export async function executeTool(
     }
   }
 
+  // Files passed inline (blobInput fields) become staged blobs; plan() sees their ids.
+  await ingestBlobInputs(env, space, actor, tool, args as Record<string, unknown>, ctx.now);
   const plan = await tool.plan(ctx, args);
   if ("noWrite" in plan) return { result: plan.result };
   try {
@@ -87,6 +95,10 @@ export async function executeTool(
     if (clientRequestId && /idempotency_key/.test(String(error))) {
       const prior = await findReplay(env, space.id, clientRequestId, actor, tool.name);
       if (prior) return prior;
+    }
+    // Another write attached the same file first (blob_ref's primary key).
+    if (/blob_ref/.test(String(error))) {
+      throw new SpaceError("conflict", "A file in this request was just attached to another record.");
     }
     throw error;
   }

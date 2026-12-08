@@ -5,6 +5,10 @@ export type ErrorCode =
   | "conflict"
   | "space_required"
   | "nothing_to_undo"
+  | "payload_too_large"
+  | "unsupported_media_type"
+  | "quota_exceeded"
+  | "rate_limited"
   /** The target exists but cannot answer right now (e.g. a machine is offline). */
   | "unavailable";
 
@@ -22,7 +26,7 @@ export class SpaceError extends Error {
     return { error: { code: this.code, message: this.message, ...(this.details ?? {}) } };
   }
 
-  get httpStatus(): 400 | 403 | 404 | 409 | 503 {
+  get httpStatus(): 400 | 403 | 404 | 409 | 413 | 415 | 429 | 503 {
     switch (this.code) {
       case "not_found":
         return 404;
@@ -30,6 +34,13 @@ export class SpaceError extends Error {
         return 403;
       case "conflict":
         return 409;
+      case "payload_too_large":
+      case "quota_exceeded":
+        return 413;
+      case "unsupported_media_type":
+        return 415;
+      case "rate_limited":
+        return 429;
       case "unavailable":
         return 503;
       default:

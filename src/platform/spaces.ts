@@ -14,6 +14,7 @@ import {
 import type { Env } from "../env";
 import { isLocale, LOCALES, type Locale } from "../i18n";
 import { randomToken, sha256 } from "../lib/crypto";
+import { deleteSpaceBlobStatements } from "./blobs";
 import { spaceTypes } from "../spaces/registry";
 import { SpaceError } from "./errors";
 import { canGrantRole, canManageMember, hasRole, type Role } from "./roles";
@@ -28,20 +29,35 @@ export function requireSpaceType(typeId: string): SpaceType {
 }
 
 export function isValidTimeZone(timezone: string): boolean {
+  return canonicalTimeZone(timezone) !== null;
+}
+
+/**
+ * The runtime's canonical IANA name for `timezone` ("PST" → "America/Los_Angeles"), or null if unknown.
+ * Browsers differ on what they accept (Safari rejects abbreviations like "PST"), so only canonical names
+ * are stored and handed to clients.
+ */
+export function canonicalTimeZone(timezone: string): string | null {
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
-    return true;
+    return new Intl.DateTimeFormat("en-US", { timeZone: timezone }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function toRecord(row: typeof space.$inferSelect): SpaceRecord {
+const timeZoneInput = z.string().transform((value, ctx) => {
+  const canonical = canonicalTimeZone(value);
+  if (canonical) return canonical;
+  ctx.addIssue({ code: "custom", message: "Unknown time zone" });
+  return z.NEVER;
+});
+
+export function toRecord(row: typeof space.$inferSelect): SpaceRecord {
   return {
     id: row.id,
     type: row.type,
     name: row.name,
-    timezone: row.timezone,
+    timezone: canonicalTimeZone(row.timezone) ?? row.timezone,
     locale: row.locale,
     settings: JSON.parse(row.settings) as Record<string, unknown>,
     seq: row.seq,
@@ -69,7 +85,7 @@ export async function listSpacesForUser(env: Env, userId: string): Promise<Space
     db.select().from(userSpaceDefault).where(eq(userSpaceDefault.userId, userId)),
   ]);
   const defaultIds = new Set(defaults.map((d) => d.spaceId));
-  return rows.map((row) => ({ ...row, isDefault: defaultIds.has(row.id) }));
+  return rows.map((row) => ({ ...row, timezone: canonicalTimeZone(row.timezone) ?? row.timezone, isDefault: defaultIds.has(row.id) }));
 }
 
 /** The space plus the caller's membership; throws not_found for non-members so space ids don't leak. */
@@ -96,7 +112,7 @@ export async function loadMemberSpace(
 export const createSpaceInput = z.object({
   type: z.string(),
   name: z.string().trim().min(1).max(80),
-  timezone: z.string().refine(isValidTimeZone, "Unknown time zone"),
+  timezone: timeZoneInput,
   displayName: z.string().trim().min(1).max(40),
   locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).default({}),
@@ -116,17 +132,21 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
 
   const id = crypto.randomUUID();
   const now = new Date();
-  const db = createDb(env);
-  await db.batch([
-    db.insert(space).values({ id, type: typeId, name, timezone, locale, settings: JSON.stringify(settings.data), createdBy: userId, createdAt: now }),
-    db.insert(membership).values({ spaceId: id, userId, role: "owner", displayName, joinedAt: now }),
+  const record: SpaceRecord = { id, type: typeId, name, timezone, locale, settings: settings.data, seq: 0 };
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO space (id, type, name, timezone, locale, settings, seq, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)").bind(
+      id, typeId, name, timezone, locale, JSON.stringify(settings.data), userId, now.getTime(),
+    ),
+    env.DB.prepare("INSERT INTO membership (space_id, user_id, role, display_name, joined_at) VALUES (?, ?, 'owner', ?, ?)").bind(id, userId, displayName, now.getTime()),
+    // The type's starter rows land in the same batch: a space never exists without them.
+    ...(type.initSpaceData?.(env, record, userId) ?? []),
   ]);
   return id;
 }
 
 export const updateSpaceInput = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  timezone: z.string().refine(isValidTimeZone, "Unknown time zone").optional(),
+  timezone: timeZoneInput.optional(),
   locale: z.enum(LOCALES).optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
 });
@@ -150,10 +170,20 @@ export async function updateSpace(env: Env, actor: Actor, target: SpaceRecord, i
 export async function deleteSpace(env: Env, actor: Actor, target: SpaceRecord) {
   if (actor.role !== "owner") throw new SpaceError("forbidden", "Only the owner can delete a space.");
   const type = requireSpaceType(target.type);
-  await env.DB.batch([
+  const blobStatements = deleteSpaceBlobStatements(env, target.id, new Date());
+  const results = await env.DB.batch([
+    ...blobStatements,
     ...type.deleteSpaceData(env, target.id),
     env.DB.prepare("DELETE FROM space WHERE id = ?").bind(target.id),
   ]);
+  // A tombstone was written: start deleting the files now; the cron sweep retries.
+  if (results[0]?.meta.changes) {
+    try {
+      await env.NOTIFY_QUEUE.send({ kind: "purge_space", spaceId: target.id });
+    } catch (error) {
+      console.error("purge_space enqueue failed; the sweep will pick it up", error);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -397,26 +427,30 @@ export async function getActivity(env: Env, spaceId: string, options: { sinceSeq
 }
 
 export async function getNotificationPref(env: Env, userId: string, spaceId: string) {
-  return (
-    (await createDb(env)
-      .select()
-      .from(notificationPref)
-      .where(and(eq(notificationPref.userId, userId), eq(notificationPref.spaceId, spaceId)))
-      .get()) ?? { userId, spaceId, enabled: true, quietStart: null, quietEnd: null }
-  );
+  const row = await createDb(env)
+    .select()
+    .from(notificationPref)
+    .where(and(eq(notificationPref.userId, userId), eq(notificationPref.spaceId, spaceId)))
+    .get();
+  if (!row) return { userId, spaceId, enabled: true, quietStart: null, quietEnd: null, reminderKinds: {} as Record<string, boolean> };
+  return { ...row, reminderKinds: JSON.parse(row.reminderKinds) as Record<string, boolean> };
 }
 
 export const notificationPrefInput = z.object({
   enabled: z.boolean(),
   quietStart: z.number().int().min(0).max(1439).nullable(),
   quietEnd: z.number().int().min(0).max(1439).nullable(),
+  /** Reminder kind → on/off; omitted = keep what is stored. */
+  reminderKinds: z.record(z.string().max(32), z.boolean()).optional(),
 }).refine((v) => (v.quietStart === null) === (v.quietEnd === null), "Set both quiet-hour bounds or neither");
 
 export async function setNotificationPref(env: Env, userId: string, spaceId: string, input: unknown) {
   const parsed = notificationPrefInput.safeParse(input);
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
+  const { reminderKinds, ...rest } = parsed.data;
+  const set = reminderKinds === undefined ? rest : { ...rest, reminderKinds: JSON.stringify(reminderKinds) };
   await createDb(env)
     .insert(notificationPref)
-    .values({ userId, spaceId, ...parsed.data })
-    .onConflictDoUpdate({ target: [notificationPref.userId, notificationPref.spaceId], set: parsed.data });
+    .values({ userId, spaceId, ...set })
+    .onConflictDoUpdate({ target: [notificationPref.userId, notificationPref.spaceId], set });
 }

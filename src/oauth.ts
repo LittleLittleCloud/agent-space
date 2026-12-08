@@ -2,7 +2,7 @@ import { OAuthProvider, type OAuthProviderOptions, type OAuthResourceContext } f
 
 import type { Env } from "./env";
 import { handleMcpRequest } from "./mcp/server";
-import type { McpAuthProps } from "./platform/connections";
+import { activateConnection, type McpAuthProps } from "./platform/connections";
 
 export const MCP_SCOPE = "spaces";
 
@@ -33,6 +33,42 @@ const apiHandler = {
   },
 };
 
+/**
+ * Space MCP URLs (`<APP_URL>/mcp/spaces/<id>`) live under the one protected resource,
+ * `<APP_URL>/mcp`. Clients that send their server URL as the RFC 8707 `resource` would
+ * otherwise get `invalid_target`, so map it to the canonical resource. Space limits are
+ * enforced from the grant's props, not the audience, so the token is no broader.
+ */
+function canonicalResource(env: Env, value: string) {
+  const base = env.APP_URL.replace(/\/$/, "");
+  return value.startsWith(`${base}/mcp/spaces/`) && SPACE_PATH.test(value.slice(base.length).replace(/\/+$/, "")) ? `${base}/mcp` : value;
+}
+
+function canonicalParams(env: Env, params: URLSearchParams) {
+  const values = params.getAll("resource");
+  if (!values.some((v) => canonicalResource(env, v) !== v)) return false;
+  params.delete("resource");
+  for (const v of values) params.append("resource", canonicalResource(env, v));
+  return true;
+}
+
+/** The authorization request with any space-URL `resource` replaced by the canonical one. */
+export function withCanonicalResource(env: Env, request: Request) {
+  const url = new URL(request.url);
+  return canonicalParams(env, url.searchParams) ? new Request(url, request) : request;
+}
+
+/** Same for a form-encoded token request (code exchange and refresh). */
+async function canonicalTokenRequest(env: Env, request: Request) {
+  if (request.method !== "POST" || new URL(request.url).pathname !== "/oauth/token") return request;
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")) return request;
+  const params = new URLSearchParams(await request.clone().text());
+  if (!canonicalParams(env, params)) return request;
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  return new Request(request.url, { method: "POST", headers, body: params.toString() });
+}
+
 function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProviderOptions<Env> {
   const base = env.APP_URL.replace(/\/$/, "");
   return {
@@ -50,9 +86,18 @@ function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProv
       resource_name: "Agent Space",
     },
     clientIdMetadataDocumentEnabled: true,
+    // A connection counts from the code exchange: consents the client never redeemed stay hidden.
+    tokenExchangeCallback: async ({ grantType, props }) => {
+      if (grantType === "authorization_code") await activateConnection(env, props as McpAuthProps);
+    },
   };
 }
 
 export function createOAuthProvider(env: Env, defaultHandler: ExportedHandler<Env>) {
-  return new OAuthProvider<Env>(oauthOptions(env, defaultHandler));
+  const provider = new OAuthProvider<Env>(oauthOptions(env, defaultHandler));
+  return {
+    async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+      return provider.fetch(await canonicalTokenRequest(env, request), env, ctx);
+    },
+  };
 }

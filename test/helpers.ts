@@ -51,6 +51,19 @@ export async function createFeedingSpace(owner: TestUser, name = "小满的喂�
   return created.body.id;
 }
 
+export async function createLedgerSpace(owner: TestUser, options: { locale?: "zh-CN" | "en"; displayName?: string; settings?: Record<string, unknown> } = {}) {
+  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", {
+    type: "ledger",
+    name: "家庭账本",
+    displayName: options.displayName ?? "妈妈",
+    timezone: "Asia/Shanghai",
+    locale: options.locale ?? "zh-CN",
+    settings: options.settings ?? {},
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.id;
+}
+
 /** Invite + accept; returns the new member. */
 export async function addMember(owner: TestUser, spaceId: string, role: "viewer" | "member" | "admin", displayName: string) {
   const invited = await apiCall<{ token: string }>(owner, "POST", `/spaces/${spaceId}/invitations`, { role, displayName });
@@ -65,28 +78,37 @@ function base64Url(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-/** Full OAuth 2.1 + PKCE flow through the consent page. `access` = "root" or a space id. */
-export async function connectAgent(user: TestUser, access: string, clientName = "Test Agent") {
-  const redirectUri = "http://127.0.0.1:4567/callback";
+export const REDIRECT_URI = "http://127.0.0.1:4567/callback";
+
+export async function registerClient(clientName = "Test Agent") {
   const registered = await request("/oauth/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: clientName, redirect_uris: [redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+    body: JSON.stringify({ client_name: clientName, redirect_uris: [REDIRECT_URI], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
   });
   expect(registered.status).toBe(201);
-  const client = await registered.json<{ client_id: string }>();
+  return (await registered.json<{ client_id: string }>()).client_id;
+}
+
+/** GET /authorize for a fresh PKCE request; returns the raw response plus what the rest of the flow needs. */
+export async function startAuthorization(user: TestUser, clientId: string, resource = `${BASE}/mcp`) {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   const query = new URLSearchParams({
     response_type: "code",
-    client_id: client.client_id,
-    redirect_uri: redirectUri,
+    client_id: clientId,
+    redirect_uri: REDIRECT_URI,
     code_challenge: challenge,
     code_challenge_method: "S256",
-    resource: `${BASE}/mcp`,
+    resource,
     scope: "spaces offline_access",
   });
-  const consent = await request(`/authorize?${query}`, { headers: { cookie: user.cookie } });
+  const consent = await request(`/authorize?${query}`, { headers: { cookie: user.cookie }, redirect: "manual" });
+  return { consent, verifier };
+}
+
+/** Consent page → approve; returns the authorization code (not yet exchanged). */
+export async function approveConsent(user: TestUser, consent: Response, access: string) {
   expect(consent.status, await consent.clone().text()).toBe(200);
   const html = await consent.text();
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
@@ -99,14 +121,34 @@ export async function connectAgent(user: TestUser, access: string, clientName = 
     redirect: "manual",
   });
   expect(approved.status, await approved.clone().text()).toBe(302);
-  const code = new URL(approved.headers.get("location")!).searchParams.get("code")!;
+  return new URL(approved.headers.get("location")!).searchParams.get("code")!;
+}
+
+export type TokenSet = { access_token: string; refresh_token: string; clientId: string };
+
+/** Full OAuth 2.1 + PKCE flow through the consent page. `access` = "root" or a space id. */
+export async function connectAgentTokens(user: TestUser, access: string, clientName = "Test Agent", resource = `${BASE}/mcp`): Promise<TokenSet> {
+  const clientId = await registerClient(clientName);
+  const { consent, verifier } = await startAuthorization(user, clientId, resource);
+  const code = await approveConsent(user, consent, access);
   const exchanged = await request("/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", client_id: client.client_id, code, redirect_uri: redirectUri, code_verifier: verifier, resource: `${BASE}/mcp` }),
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, redirect_uri: REDIRECT_URI, code_verifier: verifier, resource }),
   });
   expect(exchanged.status, await exchanged.clone().text()).toBe(200);
-  return (await exchanged.json<{ access_token: string; refresh_token: string }>()).access_token;
+  return { ...(await exchanged.json<{ access_token: string; refresh_token: string }>()), clientId };
+}
+
+export async function connectAgent(user: TestUser, access: string, clientName = "Test Agent") {
+  return (await connectAgentTokens(user, access, clientName)).access_token;
+}
+
+/** refresh_token grant; `resource` omitted when undefined. */
+export async function refreshTokens(tokens: TokenSet, resource?: string) {
+  const body = new URLSearchParams({ grant_type: "refresh_token", client_id: tokens.clientId, refresh_token: tokens.refresh_token });
+  if (resource) body.set("resource", resource);
+  return request("/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
 }
 
 export async function rpc(token: string, path: string, method: string, params: Record<string, unknown> = {}) {

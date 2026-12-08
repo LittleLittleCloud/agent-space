@@ -65,7 +65,7 @@ describe("growth tracking", () => {
 
     const set = await tool(mom, spaceId, "set_birth_info", { birthDate: daysAgoDate(10), birthTime: "06:30", birthWeight: 3.4, unit: "kg" });
     expect(set.status, JSON.stringify(set.body)).toBe(200);
-    expect(set.body.result.birth).toEqual({ birthDate: daysAgoDate(10), birthTime: "06:30", birthWeight: "3400 g" });
+    expect(set.body.result.birth).toEqual({ birthDate: daysAgoDate(10), birthTime: "06:30", birthWeight: "3400 g", dueDate: null });
     expect((await tool(mom, spaceId, "set_birth_info", { birthDate: daysAgoDate(-3) })).status).toBe(400);
 
     let growth = (await tool(mom, spaceId, "summarize")).body.result.growth;

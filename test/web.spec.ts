@@ -21,7 +21,7 @@ describe("web shell", () => {
     expect(home.html).toContain(`href="/spaces/${spaceId}/settings"`);
     expect(home.html).toContain("Trends");
 
-    for (const view of ["trends", "activity", "settings"]) {
+    for (const view of ["trends", "album", "activity", "settings"]) {
       const res = await page(`/spaces/${spaceId}/${view}`, mom.cookie);
       expect(res.status, view).toBe(200);
       expect(res.html).toMatch(new RegExp(`href="/spaces/${spaceId}/${view}"[^>]*aria-current="page"|aria-current="page"[^>]*href="/spaces/${spaceId}/${view}"`));
@@ -35,6 +35,7 @@ describe("web shell", () => {
     const { html } = await page(`/spaces/${spaceId}`, mom.cookie, "zh-CN");
     expect(html).toContain("家人与设置");
     expect(html).toContain("趋势");
+    expect(html).toContain("相册");
     expect(html).toContain("切换空间");
   });
 
@@ -43,6 +44,8 @@ describe("web shell", () => {
     const create = await page("/spaces/new", mom.cookie);
     expect(create.status).toBe(200);
     expect(create.html).toContain('data-form="create-space"');
+    expect(create.html).toContain('<select name="timezone"');
+    expect(create.html).toContain('<option value="America/Los_Angeles">America/Los Angeles</option>');
     const visitor = await request("/spaces/new", { redirect: "manual" });
     expect(visitor.status).toBe(302);
     expect(visitor.headers.get("location")).toBe("/login?next=/spaces/new");

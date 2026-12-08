@@ -2,10 +2,9 @@
 
 A SaaS for agents. People create a **space**, invite their family or team, and connect the space's MCP endpoint to whatever agent they use (Claude, ChatGPT, any MCP client). Everyone then uses the space by talking to their own agent; all agents read and write the same records.
 
-Space types:
+Space types: a **baby feeding log** (whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent and the web app sees it) and a **household ledger** (snap a receipt to your agent and it is recorded, split by category, in double-entry books the family shares).
 
-- **Baby feeding log**: whoever feeds the baby or changes a diaper tells their agent, and everyone else's agent (and the web app) sees it.
-- **Shared computer** (`machine`): the owner pairs a computer; the members' agents run commands on it, inside a hardened Docker container that sees one shared folder.
+A third type, **shared computer** (`machine`), lets the owner pair a computer: the members' agents run commands on it, inside a hardened Docker container that sees one shared folder.
 
 ## Architecture
 
@@ -16,10 +15,11 @@ agents (Claude, ChatGPT, …)          browser
         └──────────────┬────────────────┘
                platform layer  ── OAuth & connections · membership & roles ·
                                ── executor (minRole, idempotency, seq, activity) · Web Push
+                               ── file storage (blobs: upload, read, references, cleanup)
                        │ ctx (space, actor, db)
-               space type layer ── feeding: schema + 12 tools · machine: 5 tools + MachineDO
+               space type layer ── feeding · ledger · machine: schema + tools (machine also MachineDO)
                        │
-                   D1 (platform tables + type tables, all scoped by space_id)
+         D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
 ```
 
 - **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log and push notifications.
@@ -34,8 +34,9 @@ agents (Claude, ChatGPT, …)          browser
 | Identity | Agents act **as the user**: every connection is an OAuth grant bound to a user; all of a user's agents share that user's role. |
 | Roles | `owner` > `admin` > `member` > `viewer`, re-checked on every call. Governance (invite, remove, roles, delete) is web-only, never an MCP tool. |
 | Sync | The space is the single source of truth. Every write increments `space.seq` and writes an `activity` row; `get_activity(sinceSeq)` returns what changed. |
-| Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. |
+| Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. An activity can carry a thumbnail and a page to open (`data.push`), e.g. new album photos. |
 | Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
+| Files | Platform blobs (`src/platform/blobs.ts`, design in #38). A type declares `blobs: { kinds }`; the web app uploads raw bytes to `POST /api/spaces/:id/blobs` (same-origin, type sniffed from the bytes) and gets a *staged* blob; a write tool's `plan()` calls `claimBlobs` + `attachBlobs` to use it, `releaseBlobs` / `restoreBlobs` on soft delete and undo. Images are re-encoded to WebP `thumb` (400px) and `display` (1600px) by the Images binding, with EXIF and GPS removed; originals are not kept. Audio and documents (PDF, ≤ 10 MB) are stored as uploaded (`orig`). Reads go through `GET /api/spaces/:id/blobs/:blobId/:variant`, which checks membership. The cron sweep deletes staged blobs after 24 h, released ones after 30 days, and a deleted space's files. 5 GB per space, 200 uploads per user per hour. Agents: a `blobInput({ kinds })` parameter takes a file inline as base64 (≤ 5 MB) and the executor stores it before `plan()`, which sees the blob id; a read tool returns `withImages(result, [{ blobId }])` to add up to 4 display-size image blocks to its MCP result. |
 
 ## Web app
 
@@ -47,7 +48,7 @@ Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step
 | `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
 | `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
 
-A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
+A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list) and `settingsSection(ctx)` → `{ html, wire(root) }` (its own rows on the family & settings page). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
 
 ## Languages (i18n)
 
@@ -71,13 +72,61 @@ Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then 
 | `log_sleep` | member | start / end |
 | `log_jaundice` | member | bilirubin reading in mg/dL or μmol/L, skin meter (TcB) or blood test (TSB) |
 | `log_weight` | member | weight (g / kg / lb / oz), optional length and head circumference |
+| `log_bath` | member | bath time, optional duration in minutes |
+| `log_height` | member | height (cm / in), optional head circumference |
+| `log_outdoor` | member | time outdoors: start and duration in minutes |
 | `set_birth_info` | admin | birth date, time and weight (stored in space settings) |
 | `import_events` | member | bulk-import up to 1000 past entries; duplicates skipped, atomic or per-row, `dryRun`; one undo reverts it |
 | `update_event` | member (own) / admin (anyone's) | correct an entry |
 | `delete_event` | member (own) / admin | soft delete |
 | `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
-| `summarize` | viewer | day or last N hours: totals, time since last feed/diaper, sleeping now, latest weight and change since birth weight, latest bilirubin with trend and age in hours |
+| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest height, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
+| `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
+| `set_display_settings` | admin | what the web app shows: `showOutdoorTime` (outdoor card and column on the trends page) |
+| `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
+| `get_agenda` | viewer | a day's growth to-dos (daily, weekly, this stage) and who did them; first times list their album photos, which count as done |
+| `check_agenda_item` / `uncheck_agenda_item` | member (own) / admin | tick a to-do off (or back on); first-time items take `happenedOn` |
+| `add_agenda_item` | member | the family's own to-do (text, date, optional time, repeat daily / weekly); shows from 3 days before, stays until checked off |
+| `update_agenda_item` / `delete_agenda_item` | member (own) / admin | change or delete a family to-do |
+| `add_photo` | member | one small photo inline as base64 (≤ 5 MB) into the family album, with caption, time and milestone |
+| `add_photos` | member | up to 20 photos the caller uploaded in the web app, as one activity row |
+| `list_photos` | viewer | album photos newest first (metadata, no images), by date range or milestone, paged |
+| `get_photo` | viewer | up to 4 album photos as images (display size) plus their metadata |
+| `get_upload_page` | member | link to the album upload page, for photos too large to pass inline |
+| `update_photo` / `delete_photo` | member (own) / admin | change a photo's caption, time or milestone (`first_*` guide items); soft delete releases the file, `undo_last` restores it within 30 days |
+
+### Growth guide and reminders
+
+The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
+
+Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `warning` (NHC warning signs), `weight`, `solids` and `safety` (12:00), each line tagged with its sources, and `custom` for family to-dos (20:00 the day before, and an hour before their time or 09:00 on the day).
+
+## Ledger tools
+
+Double-entry underneath (`src/spaces/ledger`, design in #57): `ledger_account` (a tree per type: asset, liability, income, expense, equity), `ledger_txn` and `ledger_line` (signed integer minor units, debit positive, plus the amount in the base currency; every transaction's base amounts sum to zero). Amounts in tool inputs are decimal strings. Errors carry `details.reason` (`unbalanced`, `items_mismatch`, `ambiguous_account`, `rate_required`, `duplicate_receipt`, …) so agents can fix the call. New spaces get a starter chart of accounts through `SpaceType.initSpaceData`.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `add_transaction` | member | expense / income / transfer shortcut (`amount`, `account`, `fundingAccount`), `items` for a receipt over several categories, or explicit `lines`; `receipt` attaches the photo inline; the member's default account when none is given |
+| `update_transaction` / `delete_transaction` | member (own) / admin | correct any field (amount or account alone for a simple one, `items` to re-split); soft delete releases receipts |
+| `undo_last` | member | revert the caller's latest change (transactions, accounts, attachments) |
+| `list_transactions` / `get_transaction` | viewer | by day range, account subtree, kind, tag, words, total, recorder; paged |
+| `list_accounts` / `get_balances` | viewer | chart with balances; net worth and period income / spending |
+| `create_account` | member | account or category, optional opening balance |
+| `update_account` | admin | rename, move, archive |
+| `add_attachment` / `remove_attachment` | member (own) / admin | receipt photos or invoice PDFs on an existing transaction |
+| `get_attachment` / `get_upload_page` | viewer / member | up to 4 receipt images; a link to upload large ones |
+| `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
+| `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
+| `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
+| `set_budget` / `get_budgets` | admin / viewer | monthly budget per expense category (sub-categories included); spent, left and % used |
+| `add_recurring` / `update_recurring` / `list_recurring` / `record_recurring` | member (own) / admin; viewer | bills that come back (rent, subscriptions): a transaction template plus weekly / monthly / yearly due day; recording one moves it to the next due day; undoable |
+| `assert_balance` / `list_assertions` | member / viewer | reconcile: record what an account really held at the end of a day and compare with the books; re-checked on every read |
+| `export_ledger` | viewer | the books as CSV (one row per line) or a Beancount file, up to 5000 transactions |
+| `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
+
+Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries; `bill` at 09:00 `remindDaysBefore` days before a recurring bill is due; `budget` when a category passes 80% and 100% of its monthly budget.
 
 Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
 
@@ -149,17 +198,17 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
-Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview`; production uses `agent-space` / `agent-space-notify`.
+Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview` / `agent-space-blobs-preview`; production uses `agent-space` / `agent-space-notify` / `agent-space-blobs`.
 
 1. Create the resources and paste the IDs into that environment's block in `wrangler.jsonc`:
-   `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`.
+   `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`, `wrangler r2 bucket create <bucket>` (R2 has no ID to paste; the Images binding needs no setup).
 2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
 4. Preview only: PR Previews inherit no secrets. Put the same three on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
 
 ### One-time setup in GitHub
 
-1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit* and *Account Settings: Read*.
+1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit*, *Workers R2 Storage: Edit* and *Account Settings: Read*.
 2. Add it as the secret `CLOUDFLARE_API_TOKEN` in both GitHub environments (`preview`, `production`).
 3. Set the repository variable `CLOUDFLARE_ACCOUNT_ID`. Deploy jobs are skipped until it exists.
 4. Optional: add required reviewers to the `production` environment for a manual approval gate.

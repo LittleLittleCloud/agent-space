@@ -1,9 +1,23 @@
 import type * as z from "zod/v4";
 
 import type { Database } from "../db/client";
+import type { BlobKind } from "../db/schema";
 import type { Env } from "../env";
 import type { Locale, Localized } from "../i18n";
 import type { Role } from "./roles";
+
+export {
+  attachBlobs,
+  blobInput,
+  blobUrl,
+  blobViews,
+  claimBlobs,
+  releaseBlobs,
+  restoreBlobs,
+  withImages,
+  type BlobRefTarget,
+  type BlobView,
+} from "./blobs";
 
 /** The space a tool runs against, with parsed settings. */
 export type SpaceRecord = {
@@ -34,13 +48,39 @@ export type ToolContext = {
   now: Date;
 };
 
+/** What read-only hooks get: a tool context without a caller (e.g. the reminder sweep). */
+export type ReadContext = Omit<ToolContext, "actor">;
+
+/**
+ * A reminder a type wants pushed to the space's members. The platform stores
+ * it once per (space, key), so returning the same key again never re-sends.
+ */
+export type ReminderDue = {
+  /** Unique within the space, e.g. "month:2" or "daily:2026-11-24". */
+  key: string;
+  /** One of the type's reminderKinds; members can turn kinds off. */
+  kind: string;
+  dueAt: Date;
+  /** Shared text: written in the space's locale. */
+  title: string;
+  body: string;
+  /** Page to open, e.g. /spaces/:id/growth. */
+  url: string;
+};
+
 export type ActivityRecord = {
   entityType: string;
   entityId: string;
   action: string;
   /** One line a person can read, e.g. "Dad logged a 120 ml formula bottle at 03:00". */
   summary: string;
-  data?: { before?: unknown; after?: unknown; undoesSeq?: number };
+  data?: {
+    before?: unknown;
+    after?: unknown;
+    undoesSeq?: number;
+    /** With notify: an image blob shown in the notification (thumbnail) and the page it opens. */
+    push?: { imageBlobId?: string; path?: string };
+  };
   /** Send a push notification to the other members. */
   notify?: boolean;
 };
@@ -124,11 +164,30 @@ export type SpaceType = {
    * public/types/<id>.js.
    */
   webViews?: readonly string[];
+  /**
+   * Files members may upload to this space (see src/platform/blobs.ts).
+   * Leave out for a type that stores no files: uploads are then refused.
+   */
+  blobs?: { kinds: readonly BlobKind[] };
   /** Short guide returned by get_space so agents can map casual speech to tool arguments. */
   agentGuide: string;
   settingsSchema: z.ZodObject<z.ZodRawShape>;  tools: SpaceTool[];
   /** Statements that delete all of this type's rows for a space. */
   deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
+  /**
+   * Optional: statements that seed a new space's rows (e.g. a starter chart of
+   * accounts). Run in the same batch that creates the space, so a space never
+   * exists without them. They write no activity and do not bump seq.
+   */
+  initSpaceData?(env: Env, space: SpaceRecord, createdBy: string): D1PreparedStatement[];
+  /**
+   * Reminders due in (from, to]. Optional: types without reminders leave it
+   * out. Read-only; may return the same key again (the platform dedups), and
+   * is called by the platform's cron sweep, not by a member.
+   */
+  reminders?(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]>;
+  /** The reminder kinds this type sends, so members can turn each off. */
+  reminderKinds?: readonly { id: string; label: Localized<string> }[];
 };
 
 export function defineSpaceType(type: SpaceType): SpaceType {

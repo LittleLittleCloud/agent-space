@@ -1,6 +1,10 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
-export type NotifyMessage = { spaceId: string; seq: number };
+/** Queue messages: an activity to fan out, a reminder to deliver, or a deleted space's files to purge. */
+export type NotifyMessage =
+  | { kind?: "activity"; spaceId: string; seq: number }
+  | { kind: "reminder"; spaceId: string; key: string }
+  | { kind: "purge_space"; spaceId: string };
 
 export type Env = {
   DB: D1Database;
@@ -8,6 +12,10 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   NOTIFY_QUEUE: Queue<NotifyMessage>;
+  /** Uploaded files, keyed spaces/<space_id>/<blob_id>/<variant>. */
+  BLOBS: R2Bucket;
+  /** Re-encodes uploaded images (resize, WebP, EXIF orientation). */
+  IMAGES: ImagesBinding;
   /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */
   MACHINE: DurableObjectNamespace<import("./spaces/machine/do").MachineDO>;
   EMAIL: SendEmail;

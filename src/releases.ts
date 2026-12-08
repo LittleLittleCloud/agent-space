@@ -14,6 +14,172 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.7.0",
+    date: "2026-12-05",
+    notes: {
+      en: [
+        "New space type: Household ledger. Create one from New space, pick a main currency and invite the family. Everyone records through their own agent or the web app and sees the same books; who recorded what, and from which agent, is kept.",
+        "Snap a receipt to your agent: it reads the store, day, total and items, records one expense split by category (groceries, household…) with the photo attached, and repeats it back. Sending the same receipt twice is caught.",
+        "Double-entry underneath: accounts for cash, cards, WeChat Pay and Alipay, credit cards and categories, with balances and net worth that always add up. Expenses, income and transfers are one tap in the web app; several currencies are supported.",
+        "Pages: Home (this month's spending against last month, top categories, latest entries with receipt thumbnails), Transactions (by month and day, search, edit, attach), Accounts and Reports (spending by category, 12-month income and spending, net worth).",
+        "More: import WeChat Pay and Alipay statements (duplicates skipped, undoable), attach invoice PDFs, merge two accounts, monthly budgets per category with alerts at 80% and 100%, recurring bills with a reminder and one-tap recording, reconciling an account against the bank app, and exporting to CSV or Beancount.",
+        "A daily summary of the day's spending at 21:00 (admins can turn it off or push each big purchase instead). New agent tools: add_transaction, update_transaction, delete_transaction, undo_last, list_transactions, get_transaction, list_accounts, create_account, update_account, merge_accounts, get_balances, add_attachment, remove_attachment, get_attachment, get_upload_page, set_ledger_settings, report, import_transactions, set_budget, get_budgets, add_recurring, update_recurring, list_recurring, record_recurring, assert_balance, list_assertions, export_ledger.",
+      ],
+      "zh-CN": [
+        "新空间类型：记账本。在「新建空间」里选择记账本和本位币，邀请家人加入。每个人通过自己的 agent 或网页记账，大家看到同一本账；谁记的、用哪个 agent 记的都有记录。",
+        "把小票拍给 agent：它读出商户、日期、金额和明细，按分类（食品、日用……）记成一笔支出并附上原图，再复述给你确认。同一张小票发两次会被发现。",
+        "底层是复式记账：现金、银行卡、微信、支付宝、信用卡和各个分类都是账户，余额和净资产始终对得上。网页上支出、收入、转账一键记录，支持多币种。",
+        "页面：首页（本月支出与上月同期对比、支出前 5 类、带小票缩略图的最近记录）、流水（按月按天、搜索、修改、加附件）、账户、报表（支出分类、近 12 个月收支、净资产走势）。",
+        "还有：导入微信支付、支付宝账单（自动跳过重复，可撤销）、附 PDF 发票、合并账户、按分类设月度预算（用到 80% 和 100% 时提醒）、定期账单（到期前提醒、一键记账）、和银行 App 对账、导出 CSV 或 Beancount。",
+        "每天 21:00 推送当天的支出汇总（管理员可以关闭，或改为大额即时推送）。新增 agent 工具：add_transaction、update_transaction、delete_transaction、undo_last、list_transactions、get_transaction、list_accounts、create_account、update_account、merge_accounts、get_balances、add_attachment、remove_attachment、get_attachment、get_upload_page、set_ledger_settings、report、import_transactions、set_budget、get_budgets、add_recurring、update_recurring、list_recurring、record_recurring、assert_balance、list_assertions、export_ledger。",
+      ],
+    },
+  },
+  {
+    version: "v0.6.0",
+    date: "2026-12-01",
+    notes: {
+      en: [
+        "Height log: record your baby's height from More → Height or by telling your agent (\"she is 60 cm\"). Trends shows a height chart and a Height column, including lengths already saved with a weigh-in. New agent tool: log_height; summarize reports the latest height.",
+        "Time outdoors: record a walk or time in the sun and how long it lasted, from More → Outdoors or by telling your agent. Trends shows minutes outdoors per day; admins can hide it on the Family & settings page. New agent tools: log_outdoor and set_display_settings.",
+      ],
+      "zh-CN": [
+        "身高记录：点「更多 → 身高」，或者告诉 agent「身高 60 厘米」。趋势页新增身高曲线和表格列，之前称体重时一起记的身长也会显示。新增 agent 工具 log_height；summarize 会返回最近一次身高。",
+        "户外活动：可以记录散步、晒太阳的时间和时长，点「更多 → 户外活动」或者告诉 agent。趋势页显示每日户外时长，管理员可以在家庭与设置页关闭显示。新增 agent 工具 log_outdoor 和 set_display_settings。",
+      ],
+    },
+  },
+  {
+    version: "v0.5.0",
+    date: "2026-11-26",
+    notes: {
+      en: [
+        "Family album: a new Album tab where everyone in the family can add photos of the baby, up to 20 at a time. Photos are grouped by the baby's age (first week, first month, 2 months…), show who added them, and open full size with swipe. The home page shows the latest photos. Location data is removed from every photo. You can edit the caption, time or first-time tag of your own photos (admins can edit anyone's), and delete with Undo.",
+        "First times: tag a photo as the first smile, first roll or first steps. The matching to-do on the Growth page shows the photo and counts as done; with no photo yet, Add a photo takes you straight to the upload.",
+        "When someone adds photos, the rest of the family gets a notification that opens the album, showing the first photo where the browser supports it.",
+        "Agents can see the album too: list_photos finds photos, get_photo shows up to 4 as images, add_photo adds a small photo you send in chat, and get_upload_page gives you a link to pick photos on your phone. update_photo and delete_photo change them, undo_last reverts, and summarize mentions photos added this week.",
+      ],
+      "zh-CN": [
+        "全家相册：新增「相册」页，家里每个人都可以添加宝宝的照片，一次最多 20 张。照片按宝宝的月龄分组（出生第一周、第一个月、2 个月……），显示是谁添加的，点开可以看大图、左右滑动。首页会显示最新照片。所有照片的位置信息都会被去掉。自己添加的照片可以修改说明、时间和「第一次」标签（管理员可以修改所有人的），删除后可以撤销。",
+        "第一次：可以把照片标记为第一次笑、第一次翻身或第一次走路。「成长」页上对应的待办会显示这张照片并自动完成；还没有照片时，点「添加照片」直接去上传。",
+        "有人添加照片时，其他家人会收到通知，点开就是相册；浏览器支持的话，通知里会显示第一张照片。",
+        "agent 也能看相册：list_photos 查照片，get_photo 一次最多看 4 张，add_photo 添加你在对话里发的小图，get_upload_page 给你一个在手机上选照片的链接。update_photo 和 delete_photo 用来修改和删除，undo_last 可以撤销，summarize 会提到这周新加的照片。",
+      ],
+    },
+  },
+  {
+    version: "v0.4.3",
+    date: "2026-11-26",
+    notes: {
+      en: [
+        "Trends: two new cards. Diaper changes per day shows wet (pee) and dirty (poop) side by side with each one's daily average; sleep per day shows hours slept. Averages leave out today, which isn't over yet.",
+      ],
+      "zh-CN": [
+        "趋势页新增两张卡片：「每日换尿布」并排显示每天尿和便的次数及各自的日均值；「每日睡眠」显示每天睡了几小时。平均值不含还没过完的今天。",
+      ],
+    },
+  },
+  {
+    version: "v0.4.2",
+    date: "2026-11-25",
+    notes: {
+      en: [
+        "Bath log: record when your baby had a bath, and optionally how long it took, from More → Bath or by telling your agent (\"gave her a bath, 10 minutes\"). The home page shows when the last bath was.",
+        "New agent tool: log_bath. summarize now includes today's baths and the last bath; baths can be edited, deleted, undone and imported like other entries.",
+      ],
+      "zh-CN": [
+        "洗澡记录：可以记录宝宝什么时候洗了澡、洗了多久（可选）。点「更多 → 洗澡」，或者告诉 agent「刚给宝宝洗了澡，10 分钟」。首页会显示上次洗澡的时间。",
+        "新增 agent 工具：log_bath。summarize 会返回今天洗了几次澡和上次洗澡的时间；洗澡记录和其他记录一样可以修改、删除、撤销和导入。",
+      ],
+    },
+  },
+  {
+    version: "v0.4.1",
+    date: "2026-11-25",
+    notes: {
+      en: [
+        "In the first month, the Growth page now shows your baby's age in days (\"4 days old\") instead of \"0 months\".",
+        "Fixed singular wording: \"1 day old\", \"1 month old\" and \"next stage in 1 month\" instead of \"1 days\" and \"1 months\".",
+      ],
+      "zh-CN": [
+        "满月前，「成长」页面按天显示宝宝年龄（如「出生 4 天」），不再显示「0 个月」。",
+        "修正了单数用词：英文界面现在显示「1 day old」「1 month old」，不再是「1 days」「1 months」。",
+      ],
+    },
+  },
+  {
+    version: "v0.4.0",
+    date: "2026-11-24",
+    notes: {
+      en: [
+        "Growth guide: a new Growth page shows what to expect and what to try at your baby's age, from 0 to 24 months: milestones, activities, good-to-know notes and when to ask the doctor. Every item shows its source (China's National Health Commission, CDC, AAP, WHO, or common practice); admins choose which sources to show. The content has been professionally reviewed.",
+        "Babies born 3 or more weeks early follow corrected age once a due date is set in the birth details.",
+        "Growth to-dos: daily, weekly and per-stage to-dos (skin-to-skin, tummy time, tracking cards, check-ups, milestone self-checks, first times) on the home page and the Growth page. Anyone in the family can tick them off, by tapping or by telling their agent; weigh-ins and solids tick themselves from the log.",
+        "Reminders: pushes on each monthly birthday, every morning with the day's to-dos, in the afternoon for what is still open, a week before check-ups, and for milestone self-checks, warning signs (China NHC's list, a week after 3, 6, 8, 12, 18 and 24 months), weigh-ins, starting solids and safety. Each line shows its sources. Turn any kind off in Family & settings; quiet hours apply.",
+        "Family to-dos: add your own, like a pediatrician visit next Wednesday at 10:30, with + Add a to-do or by telling your agent. They appear three days ahead, stay until someone ticks them off, can repeat daily or weekly, and are reminded the evening before and on the day.",
+        "New agent tools: get_milestones, set_guide_settings, get_agenda, check_agenda_item, uncheck_agenda_item, add_agenda_item, update_agenda_item and delete_agenda_item; set_birth_info now takes a due date.",
+      ],
+      "zh-CN": [
+        "成长指南：新增「成长」页面，按宝宝月龄（0–24 个月）显示里程碑、建议培养、注意事项和需要咨询医生的情况。每条内容都标注来源（国家卫健委、CDC、AAP、WHO 或常见做法），管理员可以选择显示哪些来源。内容已经过专业审阅。",
+        "提前 3 周以上出生的宝宝，在出生信息里填写预产期后，按矫正月龄显示。",
+        "成长待办：首页和「成长」页面显示每天、每周和这个阶段的待办（肌肤接触、趴趴、追视卡、体检、里程碑自查、记录第一次）。家人点一下或告诉自己的 agent 就能勾选；称体重和辅食会根据记录自动完成。",
+        "提醒：每月满月日、每天早上的今日待办、下午的未完成提醒、体检前一周，以及里程碑自查、预警征象（卫健委，3、6、8、12、18、24 个月满后一周）、称重、添加辅食和安全提醒都会推送，每条都标注来源。可以在「家人与设置」里逐项关闭，免打扰时段同样生效。",
+        "家人待办：可以自己添加待办，比如「下周三上午 10:30 带宝宝看儿医」，点「+ 添加待办」或告诉 agent 都行。提前三天出现，直到有人勾选才消失，可以每天或每周重复，前一天晚上和当天都会提醒。",
+        "新增 agent 工具：get_milestones、set_guide_settings、get_agenda、check_agenda_item、uncheck_agenda_item、add_agenda_item、update_agenda_item、delete_agenda_item；set_birth_info 支持填写预产期。",
+      ],
+    },
+  },
+  {
+    version: "v0.3.1",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "Fixed agent connections stopping after about an hour. Settings now lists only agents that finished connecting, so retries no longer leave look-alike entries that are easy to disconnect by mistake.",
+        "Connecting an agent no longer fails with a server error when it sends an outdated or unknown address; it gets a clear error and can reconnect with the current URL (https://agentspace.littlelittlecloud.com/mcp).",
+        "Agents connected to a single space can now use that space's URL throughout sign-in and token refresh.",
+      ],
+      "zh-CN": [
+        "修复了 agent 连接约一小时后失效的问题。设置里现在只显示已完成连接的 agent，重试不会再留下难以分辨、容易误删的重复条目。",
+        "agent 使用过时或未知的地址连接时，不再出现服务器错误，而是返回明确的错误，可改用当前地址（https://agentspace.littlelittlecloud.com/mcp）重新连接。",
+        "只连接到单个空间的 agent，现在在登录和刷新令牌时都可以使用该空间的地址。",
+      ],
+    },
+  },
+  {
+    version: "v0.3.0",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "The redesigned app, released as its own version. Phones get a top bar with a space switcher and bottom tabs; large screens get a sidebar. Dark mode follows your device.",
+        "Each space now has four pages: Home, Trends, Activity, and Family & settings.",
+        "Feeding home: time since the last feed with the usual gap, when the baby is likely hungry and which side to nurse next; a sleep card; quick-log tiles (bottle, diaper, weight and jaundice open a sheet where you can also pick the time); undo after every entry; today's timeline; recent entries grouped by day.",
+        "Trends: weight against birth weight, bilirubin, feeds per day and a daily summary table.",
+        "Family & settings brings members, invitations, connected agents, notifications and space settings together. Durations now show in your language.",
+      ],
+      "zh-CN": [
+        "全新界面作为独立版本发布。手机上有顶部的空间切换和底部标签栏，大屏有侧边栏；深色模式跟随设备。",
+        "每个空间分为四个页面：首页、趋势、动态、家人与设置。",
+        "喂养首页：显示距上次喂奶多久、平均间隔、预计何时会饿和下次亲喂哪一侧；睡眠卡片；快速记录（瓶喂、尿布、体重、黄疸会弹出面板，可选时间）；每次记录后都能撤销；今天的时间轴；按天分组的最近记录。",
+        "趋势：相对出生体重的体重曲线、黄疸曲线、每日喂奶次数和每日汇总表。",
+        "“家人与设置”汇集成员、邀请、已连接的 agent、通知和空间设置。时长按你的语言显示。",
+      ],
+    },
+  },
+  {
+    version: "v0.2.3",
+    date: "2026-11-23",
+    notes: {
+      en: [
+        "Fixed spaces with a time zone saved as an abbreviation like PST breaking on iPhone Safari. Such zones are now stored by their full name (e.g. America/Los_Angeles), and existing spaces are fixed automatically.",
+        "When creating a space, pick the time zone from a list instead of typing it; your device's zone is preselected.",
+      ],
+      "zh-CN": [
+        "修复了时区保存为 PST 等缩写的空间在 iPhone Safari 上出错的问题。这类时区现在会以完整名称保存（例如 America/Los_Angeles），已有的空间会自动修正。",
+        "新建空间时改为从列表中选择时区，不用再手动输入；默认选中设备所在的时区。",
+      ],
+    },
+  },
+  {
     version: "v0.2.2",
     date: "2026-11-23",
     notes: {

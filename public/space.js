@@ -37,6 +37,7 @@ export async function start() {
 
   let current;
   const typeModule = await import(`./types/${detail.space.type}.js`).catch(() => null);
+  ctx.typeModule = typeModule;
   typeModule?.setup?.(ctx);
   if (view === "activity") current = renderActivity(ctx);
   else if (view === "settings") current = renderSettings(ctx);
@@ -96,8 +97,11 @@ function renderActivity(ctx) {
 function renderSettings(ctx) {
   const { space, you } = ctx;
   const isAdmin = atLeast(you.role, "admin");
+  // A type can add its own rows (its settings) through settingsSection(ctx) → { html, wire(root) }.
+  let typeSection = null;
   const render = (detail) => {
     const { members, invitations, notifications, mcp } = detail;
+    typeSection = ctx.typeModule?.settingsSection?.(ctx) || null;
     const canManage = (m) => isAdmin && m.userId !== you.userId && m.role !== "owner" && (you.role === "owner" || !atLeast(m.role, "admin"));
     const assignable = ["member", "viewer", ...(you.role === "owner" ? ["admin"] : [])];
     const memberRows = members
@@ -167,7 +171,17 @@ function renderSettings(ctx) {
                 <input class="input sm" type="time" name="quietEnd" value="${hhmm(notifications.quietEnd)}" aria-label="${th("family.quietTo")}" />
               </span>
             </form>
+            ${(detail.type.reminderKinds ?? [])
+              .map(
+                (k) => `<div class="setting-row">
+                  <span class="text"><span class="title">${esc(k.label)}</span><span class="meta">${th("family.reminderHint")}</span></span>
+                  <button type="button" class="switch" role="switch" data-reminder-kind="${esc(k.id)}" aria-checked="${notifications.reminderKinds?.[k.id] !== false}" aria-label="${esc(k.label)}"></button>
+                </div>`,
+              )
+              .join("")}
           </section>
+
+          ${typeSection?.html ?? ""}
 
           <h2 class="group-title">${th("family.space")}</h2>
           <section class="card flush">
@@ -244,7 +258,12 @@ function renderSettings(ctx) {
       try {
         await api(`/api/spaces/${ctx.spaceId}/notifications`, {
           method: "PUT",
-          body: { enabled: enabled.getAttribute("aria-checked") === "true", quietStart: minutes(data.get("quietStart")), quietEnd: minutes(data.get("quietEnd")) },
+          body: {
+            enabled: enabled.getAttribute("aria-checked") === "true",
+            quietStart: minutes(data.get("quietStart")),
+            quietEnd: minutes(data.get("quietEnd")),
+            reminderKinds: Object.fromEntries($$("[data-reminder-kind]").map((b) => [b.dataset.reminderKind, b.getAttribute("aria-checked") === "true"])),
+          },
         });
         toast(t("common.saved"), { timeout: 2500 });
       } catch (error) {
@@ -256,6 +275,12 @@ function renderSettings(ctx) {
       saveNotifications();
     });
     quiet.addEventListener("change", saveNotifications);
+    $$("[data-reminder-kind]").forEach((b) =>
+      b.addEventListener("click", () => {
+        b.setAttribute("aria-checked", String(b.getAttribute("aria-checked") !== "true"));
+        saveNotifications();
+      }),
+    );
     $("#space-locale")?.addEventListener("change", async (e) => {
       await api(`/api/spaces/${ctx.spaceId}`, { method: "PATCH", body: { locale: e.target.value } })
         .then(() => toast(t("common.saved"), { timeout: 2500 }))
@@ -280,6 +305,7 @@ function renderSettings(ctx) {
         toastError(error);
       }
     });
+    typeSection?.wire?.(root);
     loadMyAgents();
   };
 

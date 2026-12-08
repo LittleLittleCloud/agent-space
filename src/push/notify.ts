@@ -1,15 +1,16 @@
 import { and, eq, inArray, isNull, lt, gt, ne } from "drizzle-orm";
 
 import { createDb } from "../db/client";
-import { activity, idempotencyKey, membership, notificationPref, pushSubscription, space } from "../db/schema";
-import type { Env, NotifyMessage } from "../env";
+import { activity, blobRef, idempotencyKey, membership, notificationPref, pushSubscription, space } from "../db/schema";
+import type { Env } from "../env";
 import { inQuietHours, spaceMinuteOfDay } from "../lib/time";
+import { blobUrl } from "../platform/blobs";
 import { IDEMPOTENCY_TTL_MS, enqueueNotification } from "../platform/executor";
 import { sendPush, type PushResult, type PushTarget, type VapidKeys } from "./webpush";
 
 export type PushSender = (target: PushTarget, payload: unknown, keys: VapidKeys) => Promise<PushResult>;
 
-function vapidKeys(env: Env): VapidKeys | null {
+export function vapidKeys(env: Env): VapidKeys | null {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
   return { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
 }
@@ -18,7 +19,7 @@ function vapidKeys(env: Env): VapidKeys | null {
  * Fans one activity out to the other members' browsers. Idempotent: an
  * activity is marked notified once; redelivered messages are skipped.
  */
-export async function dispatchNotification(env: Env, message: NotifyMessage, send: PushSender = sendPush) {
+export async function dispatchNotification(env: Env, message: { spaceId: string; seq: number }, send: PushSender = sendPush) {
   const db = createDb(env);
   const row = await db
     .select({ activity, spaceName: space.name, timezone: space.timezone })
@@ -45,10 +46,12 @@ export async function dispatchNotification(env: Env, message: NotifyMessage, sen
     const subscriptions = userIds.length
       ? await db.select().from(pushSubscription).where(inArray(pushSubscription.userId, userIds))
       : [];
+    const extras = await pushExtras(env, message.spaceId, row.activity.data);
     const payload = {
       title: row.spaceName,
       body: row.activity.summary,
-      url: `/spaces/${message.spaceId}`,
+      url: extras.path ?? `/spaces/${message.spaceId}`,
+      ...(extras.image ? { image: extras.image } : {}),
       // One notification per space: a newer one replaces the older (coalescing).
       tag: `space-${message.spaceId}`,
     };
@@ -63,6 +66,33 @@ export async function dispatchNotification(env: Env, message: NotifyMessage, sen
     .set({ notifiedAt: new Date() })
     .where(and(eq(activity.spaceId, message.spaceId), eq(activity.seq, message.seq)));
   return { sent };
+}
+
+/**
+ * The activity's optional push extras (data.push): the page to open, kept
+ * inside the space, and a thumbnail URL for an image that is still attached
+ * (one released since, e.g. by undo, is left out). The URL is same-origin and
+ * checks membership like any blob read.
+ */
+async function pushExtras(env: Env, spaceId: string, data: string): Promise<{ path?: string; image?: string }> {
+  let push: { imageBlobId?: unknown; path?: unknown } | undefined;
+  try {
+    push = (JSON.parse(data) as { push?: typeof push }).push;
+  } catch {
+    return {};
+  }
+  if (!push) return {};
+  const extras: { path?: string; image?: string } = {};
+  if (typeof push.path === "string" && /^[/?]?$/.test(push.path.slice(`/spaces/${spaceId}`.length, `/spaces/${spaceId}`.length + 1)) && push.path.startsWith(`/spaces/${spaceId}`)) extras.path = push.path;
+  if (typeof push.imageBlobId === "string") {
+    const ref = await createDb(env)
+      .select({ blobId: blobRef.blobId })
+      .from(blobRef)
+      .where(and(eq(blobRef.blobId, push.imageBlobId), eq(blobRef.spaceId, spaceId), isNull(blobRef.releasedAt)))
+      .get();
+    if (ref) extras.image = blobUrl(spaceId, ref.blobId, "thumb");
+  }
+  return extras;
 }
 
 /** Outbox sweep: re-enqueue activity whose enqueue failed, and expire idempotency keys. */

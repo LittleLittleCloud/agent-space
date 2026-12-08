@@ -7,9 +7,11 @@ import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
 import { safeNext } from "./lib/next";
 import { createOAuthProvider } from "./oauth";
+import { purgeSpace, sweepBlobs } from "./platform/blobs";
 import { SpaceError } from "./platform/errors";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
+import { dispatchReminder, sweepReminders } from "./push/reminders";
 import { api } from "./routes/api";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
@@ -165,7 +167,10 @@ export default {
   async queue(batch: MessageBatch<NotifyMessage>, env: Env) {
     for (const message of batch.messages) {
       try {
-        await dispatchNotification(env, message.body);
+        const body = message.body;
+        if (body.kind === "reminder") await dispatchReminder(env, body);
+        else if (body.kind === "purge_space") await purgeSpace(env, body.spaceId);
+        else await dispatchNotification(env, body);
         message.ack();
       } catch (error) {
         console.error("notification dispatch failed", error);
@@ -174,6 +179,6 @@ export default {
     }
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(sweepOutbox(env).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;

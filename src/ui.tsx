@@ -10,6 +10,8 @@ import { spaceTypes } from "./spaces/registry";
 import { appVersion } from "./version";
 
 const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
+/** Every zone the server accepts, by its canonical name. */
+const TIME_ZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
 
 /** Browser strings for this locale: platform ones plus each space type's, under `types.<id>.`. */
 function clientStrings(locale: Locale): Record<string, string> {
@@ -28,6 +30,8 @@ const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003
 const ICON_PATHS: Record<string, string> = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   trends: '<path d="M3 17l5-5 4 3 8-8M15 7h5v5"/>',
+  growth: '<path d="M12 21v-9M12 12c0-4-3-7-8-7 0 5 3 7 8 7zM12 12c0-3 2.5-6 7-6 0 4.5-2.5 6-7 6z"/>',
+  album: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-5-5L6 19"/>',
   activity: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   family: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
   spaces: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
@@ -37,10 +41,15 @@ const ICON_PATHS: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
+  ledger: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   machine: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 };
+/** Icon and colour class of each space type's badge. */
+const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" } };
+const badge = (type: string) => TYPE_BADGE[type] ?? { icon: "spaces", cls: "" };
+
 const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
   raw(
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ""}</svg>`,
@@ -73,7 +82,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
     id: view,
     href: `${base}/${view}`,
     label: type?.uiMessages?.[locale]?.[`view.${view}`] ?? view,
-    icon: view === "trends" ? "trends" : "activity",
+    icon: view in ICON_PATHS ? view : "activity",
   }));
   return [
     { id: "home", href: base, label: m.home, icon: "home" },
@@ -120,7 +129,7 @@ const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav 
     <div class="menu-pop">
       {nav.spaces.map((s) => (
         <a href={`/spaces/${s.id}`} aria-current={s.id === nav.space?.id ? "page" : undefined}>
-          <span class="dot k-feed" style="width:28px;height:28px"><Icon name={s.type} size={16} /></span>
+          <span class={`dot ${badge(s.type).cls}`} style="width:28px;height:28px"><Icon name={badge(s.type).icon} size={16} /></span>
           {s.name}
         </a>
       ))}
@@ -197,7 +206,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
             {inSpace ? (
               <details class="menu">
                 <summary class="switcher-card">
-                  <span class="dot lg k-feed" style="width:36px;height:36px;border-radius:11px"><Icon name={shell.space!.type} /></span>
+                  <span class={`dot lg ${badge(shell.space!.type).cls}`} style="width:36px;height:36px;border-radius:11px"><Icon name={badge(shell.space!.type).icon} /></span>
                   <span class="grow"><strong style="font-size:14px">{shell.space!.name}</strong><span class="small muted">{m.nav.switchSpace}</span></span>
                   <Icon name="updown" size={16} />
                 </summary>
@@ -348,7 +357,7 @@ export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSu
             {spaces.map((s) => (
               <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
                 <div class="row" style="gap:12px;flex-wrap:nowrap">
-                  <span class="dot lg k-feed"><Icon name={s.type} size={22} /></span>
+                  <span class={`dot lg ${badge(s.type).cls}`}><Icon name={badge(s.type).icon} size={22} /></span>
                   <span class="grow" style="display:flex;flex-direction:column">
                     <span class="name">{s.name}</span>
                     <span class="small muted">
@@ -392,7 +401,7 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
               {types.map((t, i) => (
                 <label class="radio-card">
                   <input type="radio" name="type" value={t.id} checked={i === 0} />
-                  <span class="dot k-feed"><Icon name={t.id} size={18} /></span>
+                  <span class={`dot ${badge(t.id).cls}`}><Icon name={badge(t.id).icon} size={18} /></span>
                   <span style="display:flex;flex-direction:column"><strong>{t.displayName[locale]}</strong><span class="small muted">{t.description[locale]}</span></span>
                 </label>
               ))}
@@ -405,7 +414,14 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
             <label class="field" data-type-field="feeding">{m.volumeUnit}
               <select name="volumeUnit"><option value="ml">ml</option><option value="oz">oz</option></select>
             </label>
-            <label class="field">{m.timezone}<input name="timezone" required data-default-timezone /></label>
+            <label class="field" data-type-field="ledger">{m.baseCurrency}
+              <select name="baseCurrency">{["CNY", "USD", "EUR", "GBP", "JPY", "HKD", "TWD", "SGD", "AUD", "CAD"].map((c) => <option value={c} selected={c === (locale === "zh-CN" ? "CNY" : "USD")}>{c}</option>)}</select>
+            </label>
+            <label class="field">{m.timezone}
+              <select name="timezone" required data-default-timezone>
+                {TIME_ZONES.map((tz) => <option value={tz} selected={tz === "UTC"}>{tz.replaceAll("_", " ")}</option>)}
+              </select>
+            </label>
             <label class="field">{m.language}
               <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
             </label>

@@ -4,8 +4,11 @@ import {
   $, $$, DAY, LOCALE, MINUTE, ago, choiceGroup, clock, confirmDialog, dateOf, dayLabel, duration, esc, icon, localMs, openSheet, shortDate, spaceNow, t, th,
   toLocalInput, toast, toastError, tool,
 } from "../lib.js";
+import { renderAlbum } from "./feeding-album.js";
 
 const f = (key, vars) => t(`types.feeding.${key}`, vars);
+/** f() with a singular key for n = 1 ("1 day old", not "1 days old"). */
+const fn = (one, other, n) => f(n === 1 ? one : other, { n });
 const fh = (key, vars) => th(`types.feeding.${key}`, vars);
 const RANK = { viewer: 0, member: 1, admin: 2, owner: 3 };
 const local = (ms) => toLocalInput(ms).replace("T", " ");
@@ -31,7 +34,7 @@ function babyLine(space) {
   if (s.babyName) parts.push(s.babyName);
   if (s.birthDate) {
     const days = Math.round((localMs(`${dateOf(spaceNow(space.timezone))} 00:00`) - localMs(`${s.birthDate} 00:00`)) / DAY);
-    if (days >= 0) parts.push(f("ageDays", { n: days }));
+    if (days >= 0) parts.push(fn("ageDay", "ageDays", days));
   }
   return parts.join(" · ");
 }
@@ -48,7 +51,7 @@ const side = (method) => f(method === "breast_left" ? "sideL" : "sideR");
 
 function dot(e, cls = "") {
   if (isBreast(e)) return `<span class="dot k-feed ${cls}" aria-hidden="true">${esc(side(e.method))}</span>`;
-  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], jaundice: ["k-jaundice", "sun"] };
+  const map = { feed: ["k-feed", e.method === "solid" ? "spoon" : "bottle"], diaper: ["k-diaper", "diaper"], sleep: ["k-sleep", "moon"], weight: ["k-weight", "scale"], height: ["k-height", "ruler"], jaundice: ["k-jaundice", "sun"], bath: ["k-bath", "bath"], outdoor: ["k-outdoor", "tree"] };
   const [k, name] = map[e.kind] ?? ["", "plus"];
   return `<span class="dot ${k} ${cls}" aria-hidden="true">${icon(name, 18)}</span>`;
 }
@@ -73,8 +76,14 @@ function title(e) {
       return e.endedAt ? f("sleptTitle", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("sleepingTitle");
     case "weight":
       return f("weightTitle", { value: e.weight });
+    case "height":
+      return f("heightTitle", { value: e.length });
     case "jaundice":
       return f("jaundiceTitle", { value: e.bilirubin, method: f(`bilirubin.${e.bilirubinMethod ?? "transcutaneous"}`) });
+    case "bath":
+      return e.endedAt ? f("bathTitleFor", { d: duration(minutesBetween(e.occurredAt, e.endedAt)) }) : f("bathTitle");
+    case "outdoor":
+      return f("outdoorTitle", { d: duration(e.endedAt ? minutesBetween(e.occurredAt, e.endedAt) : 0) });
     default:
       return e.kind;
   }
@@ -83,9 +92,9 @@ const meta = (e) => f("recordedBy", { who: e.recordedBy ?? "—", via: e.recorde
 
 // Time choice used by every sheet ---------------------------------------------------
 
-function whenField(tz) {
+function whenField(tz, label = fh("when")) {
   const now = spaceNow(tz).replace(" ", "T");
-  return `<div class="stack-sm"><span class="field-label">${fh("when")}</span>
+  return `<div class="stack-sm"><span class="field-label">${label}</span>
     <div class="choices" style="--n:4" data-group="when">
       <button type="button" class="choice-btn" data-value="0" aria-pressed="true">${fh("now")}</button>
       <button type="button" class="choice-btn" data-value="15" aria-pressed="false">${fh("minAgo", { n: 15 })}</button>
@@ -130,6 +139,7 @@ function renderHome(ctx) {
       <div class="feed-side">
         <section class="sleep-card" id="f-sleep"></section>
         <section class="card mini-card" id="f-diaper"></section>
+        <section class="card mini-card" id="f-bath" hidden></section>
       </div>
     </div>
     ${
@@ -147,6 +157,8 @@ function renderHome(ctx) {
           </section>`
         : ""
     }
+    <section class="card stack-sm" id="f-agenda" hidden></section>
+    <section class="card stack-sm" id="f-photos" hidden></section>
     <div class="cols">
       <section class="card main" id="f-today"></section>
       <section class="card flush side" id="f-recent"></section>
@@ -256,29 +268,34 @@ function renderHome(ctx) {
     });
 
   const measureSheet = (kind) => {
-    const isWeight = kind === "weight";
-    const unitLabel = isWeight ? settings.weightUnit ?? "g" : settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL";
+    const isJaundice = kind === "jaundice";
+    const unitLabel = {
+      weight: settings.weightUnit ?? "g",
+      height: settings.lengthUnit ?? "cm",
+      jaundice: settings.bilirubinUnit === "umol/L" ? "μmol/L" : "mg/dL",
+    }[kind];
     openSheet({
-      title: f(isWeight ? "weight" : "jaundice"),
+      title: f(kind),
       submitLabel: f("save"),
       body: `${
-        isWeight
+        !isJaundice
           ? ""
           : `<div class="seg block" role="radiogroup" aria-label="${fh("bilirubinMethod")}" data-group="method">
               <button type="button" role="radio" data-value="transcutaneous" aria-checked="true">${fh("bilirubin.transcutaneous")}</button>
               <button type="button" role="radio" data-value="serum" aria-checked="false">${fh("bilirubin.serum")}</button></div>`
       }
-        <label class="field">${fh(isWeight ? "weightValue" : "bilirubinValue", { unit: unitLabel })}
+        <label class="field">${fh({ weight: "weightValue", height: "heightValue", jaundice: "bilirubinValue" }[kind], { unit: unitLabel })}
           <input name="value" type="number" inputmode="decimal" min="0" step="any" required /></label>
         ${whenField(tz)}`,
       onMount: (dialog, form) => {
-        const getMethod = isWeight ? null : choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" });
+        const getMethod = isJaundice ? choiceGroup($('[data-group="method"]', form), { attr: "aria-checked" }) : null;
         const getWhen = wireWhen(form, tz);
         setTimeout(() => form.elements.value.focus(), 50);
         form.submitHandler = async () => {
           const value = Number(form.elements.value.value);
           if (!(value > 0)) throw new Error(f("valueRequired"));
-          if (isWeight) await write("log_weight", { weight: value, occurredAt: getWhen() }, f("loggedWeight", { value: `${value} ${unitLabel}` }));
+          if (kind === "weight") await write("log_weight", { weight: value, occurredAt: getWhen() }, f("loggedWeight", { value: `${value} ${unitLabel}` }));
+          else if (kind === "height") await write("log_height", { height: value, occurredAt: getWhen() }, f("loggedHeight", { value: `${value} ${unitLabel}` }));
           else await write("log_jaundice", { value, method: getMethod(), occurredAt: getWhen() }, f("loggedJaundice", { value: `${value} ${unitLabel}` }));
         };
       },
@@ -286,13 +303,61 @@ function renderHome(ctx) {
     });
   };
 
+  const bathSheet = () =>
+    openSheet({
+      title: f("bath"),
+      submitLabel: f("save"),
+      body: `<div class="stack-sm"><span class="field-label">${fh("bathDuration")}</span>
+          <div class="choices" style="--n:4" data-group="duration">${[5, 10, 15, 20]
+            .map((n) => `<button type="button" class="choice-btn" data-value="${n}" aria-pressed="false">${fh("minutesN", { n })}</button>`)
+            .join("")}</div></div>
+        ${whenField(tz)}`,
+      onMount: (dialog, form) => {
+        const getDuration = choiceGroup($('[data-group="duration"]', form));
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const minutes = getDuration();
+          const input = { occurredAt: getWhen() };
+          if (minutes) input.durationMin = Number(minutes);
+          await write("log_bath", input, f("loggedBath"));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+
+  const outdoorSheet = () =>
+    openSheet({
+      title: f("outdoor"),
+      submitLabel: f("save"),
+      body: `<div class="stack-sm"><span class="field-label">${fh("outdoorDuration")}</span>
+          <div class="choices" style="--n:4" data-group="duration">${[15, 30, 60, 90]
+            .map((n) => `<button type="button" class="choice-btn" data-value="${n}" aria-pressed="false">${esc(duration(n))}</button>`)
+            .join("")}</div></div>
+        ${whenField(tz, fh("outdoorBack"))}`,
+      onMount: (dialog, form) => {
+        const getDuration = choiceGroup($('[data-group="duration"]', form));
+        const getWhen = wireWhen(form, tz);
+        form.submitHandler = async () => {
+          const minutes = Number(getDuration());
+          if (!minutes) throw new Error(f("outdoorPickDuration"));
+          // Logged after coming back: the time picked is the end, the outing started `minutes` before.
+          const back = localMs(getWhen() ?? spaceNow(tz));
+          await write("log_outdoor", { durationMin: minutes, occurredAt: toLocalInput(back - minutes * MINUTE) }, f("loggedOutdoor", { d: duration(minutes) }));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+
   const moreSheet = () => {
     const option = (action, dotHtml, label) => `<button type="button" class="list-row" data-more="${action}" style="border-radius:12px">${dotHtml}<span class="text"><span class="title">${label}</span></span>${icon("chevronRight", 18)}</button>`;
     openSheet({
       title: f("more"),
       body: `<div class="list">
         ${option("weight", `<span class="dot k-weight">${icon("scale", 18)}</span>`, fh("weight"))}
+        ${option("height", `<span class="dot k-height">${icon("ruler", 18)}</span>`, fh("height"))}
         ${option("jaundice", `<span class="dot k-jaundice">${icon("sun", 18)}</span>`, fh("jaundice"))}
+        ${option("bath", `<span class="dot k-bath">${icon("bath", 18)}</span>`, fh("bath"))}
+        ${option("outdoor", `<span class="dot k-outdoor">${icon("tree", 18)}</span>`, fh("outdoor"))}
         ${option("solid", `<span class="dot k-feed">${icon("spoon", 18)}</span>`, fh("solidTitle"))}
         ${option("undo", `<span class="dot">${icon("undo", 18)}</span>`, fh("undoLast"))}
       </div>`,
@@ -301,7 +366,9 @@ function renderHome(ctx) {
           b.addEventListener("click", () => {
             dialog.close();
             const action = b.dataset.more;
-            if (action === "weight" || action === "jaundice") measureSheet(action);
+            if (action === "weight" || action === "height" || action === "jaundice") measureSheet(action);
+            else if (action === "bath") bathSheet();
+            else if (action === "outdoor") outdoorSheet();
             else if (action === "solid") quick("log_feed", { method: "solid" }, f("loggedSolid"));
             else undo();
           }),
@@ -388,6 +455,16 @@ function renderHome(ctx) {
       <span class="small muted">${s.lastDiaper ? esc(ago(s.lastDiaper.minutesAgo)) : ""}</span>`;
   }
 
+  function renderBath() {
+    const { s, today } = state;
+    const el = $("#f-bath");
+    el.hidden = !s.lastBath;
+    if (!s.lastBath) return;
+    el.innerHTML = `<span class="text"><span class="small muted">${fh("lastBath")}</span>
+      <span class="title">${esc(dayLabel(dateOf(s.lastBath.at), today))} ${esc(clock(s.lastBath.at))}</span></span>
+      <span class="small muted">${esc(ago(s.lastBath.minutesAgo))}</span>`;
+  }
+
   function renderToday() {
     const { s, events, nowMs, today } = state;
     const start = localMs(`${today} 00:00`);
@@ -467,8 +544,35 @@ function renderHome(ctx) {
     renderStatus();
     renderSleep();
     renderDiaper();
+    renderBath();
     renderToday();
     renderRecent();
+    renderAgenda(spaceId, $("#f-agenda"), { canWrite, compact: true, you, timeZone: tz }).catch(() => {});
+    renderPhotos().catch(() => {});
+  }
+
+  // Latest photos: a strip of the newest album photos; tapping one opens it in the album.
+  let shownPhotos = null;
+  async function renderPhotos() {
+    const box = $("#f-photos");
+    const { photos } = await tool(spaceId, "list_photos", { limit: HOME_PHOTOS });
+    const key = photos.map((p) => p.id).join(",");
+    if (key === shownPhotos) return; // unchanged: don't reload the images
+    shownPhotos = key;
+    const album = `/spaces/${encodeURIComponent(spaceId)}/album`;
+    if (!photos.length && !canWrite) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = `<div class="card-head"><h2>${fh("photos.title")}</h2>${photos.length ? `<a class="small" href="${esc(album)}">${fh("agenda.seeAll")}</a>` : ""}</div>
+      ${
+        photos.length
+          ? `<div class="h-photos">${photos
+              .map((p) => `<a href="${esc(`${album}?photo=${encodeURIComponent(p.id)}`)}" aria-label="${esc([p.caption, p.takenAt].filter(Boolean).join(" · "))}"><img src="${esc(p.urls.thumb)}" alt="" loading="lazy" /></a>`)
+              .join("")}</div>`
+          : `<p class="small muted">${fh("photos.empty")}</p><a class="btn sm ghost h-photos-add" href="${esc(`${album}?upload=1`)}">${icon("plus", 16)}${fh("album.upload")}</a>`
+      }`;
   }
 
   return { refresh };
@@ -509,30 +613,46 @@ function lineChart({ points, baseline, cls, aria, format = (v) => String(v) }) {
   </svg>`;
 }
 
-function barChart({ bars, aria }) {
+/**
+ * Bars per day. Each bar has { label, current, parts: [{ value, cls }] }; a bar with
+ * several parts draws them side by side (e.g. wet and dirty diapers).
+ */
+function barChart({ bars, aria, cls = "", format = (v) => String(v) }) {
   const W = 480;
   const bottom = 160;
-  const max = Math.max(1, ...bars.map((b) => b.value));
+  const max = Math.max(1, ...bars.flatMap((b) => b.parts.map((p) => p.value)));
   const slot = W / bars.length;
-  const bw = Math.min(28, slot * 0.6);
-  return `<svg class="chart bars" viewBox="0 0 ${W} 190" width="100%" role="img" aria-label="${esc(aria)}">
+  const n = Math.max(1, ...bars.map((b) => b.parts.length));
+  const gap = n > 1 ? 2 : 0;
+  const bw = Math.min(n > 1 ? 16 : 28, (slot * 0.7 - gap * (n - 1)) / n);
+  return `<svg class="chart bars ${cls}" viewBox="0 0 ${W} 190" width="100%" role="img" aria-label="${esc(aria)}">
     <line class="grid" x1="0" y1="${bottom}" x2="${W}" y2="${bottom}"/>
     ${bars
       .map((b, i) => {
-        const h = (b.value / max) * (bottom - 24);
         const cx = slot * i + slot / 2;
-        return `<rect class="${b.current ? "current" : ""}" x="${(cx - bw / 2).toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5"><title>${esc(`${b.label}: ${b.value}`)}</title></rect>
-          <text x="${cx.toFixed(1)}" y="${(bottom - h - 6).toFixed(1)}" text-anchor="middle" class="strong">${b.value}</text>
-          ${bars.length <= 14 ? `<text x="${cx.toFixed(1)}" y="180" text-anchor="middle">${esc(b.current ? f("todayShort") : shortDate(b.label))}</text>` : ""}`;
+        const left = cx - (b.parts.length * bw + (b.parts.length - 1) * gap) / 2;
+        const rects = b.parts
+          .map((p, j) => {
+            const h = (p.value / max) * (bottom - 24);
+            const x = left + j * (bw + gap);
+            return `<rect class="${[p.cls, b.current ? "current" : ""].filter(Boolean).join(" ")}" x="${x.toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${n > 1 ? 3 : 5}"><title>${esc(`${b.label}${p.title ? ` · ${p.title}` : ""}: ${format(p.value)}`)}</title></rect>
+              <text x="${(x + bw / 2).toFixed(1)}" y="${(bottom - h - 6).toFixed(1)}" text-anchor="middle" class="strong${n > 1 ? " tight" : ""}">${esc(format(p.value))}</text>`;
+          })
+          .join("");
+        return `${rects}${bars.length <= 14 ? `<text x="${cx.toFixed(1)}" y="180" text-anchor="middle">${esc(b.current ? f("todayShort") : shortDate(b.label))}</text>` : ""}`;
       })
       .join("")}
   </svg>`;
 }
 
+/** Average over the finished days (today is still in progress), one decimal. */
+const avgOf = (values) => (values.length ? Math.round((values.reduce((a, v) => a + v, 0) / values.length) * 10) / 10 : null);
+
 function renderTrends(ctx) {
   const { spaceId, space, root } = ctx;
   const tz = space.timezone;
   const settings = space.settings ?? {};
+  const showOutdoor = settings.showOutdoorTime !== false;
   let range = 7;
   root.innerHTML = `<div class="stack">
     <div class="page-head">
@@ -544,9 +664,15 @@ function renderTrends(ctx) {
     </div>
     <div class="cols">
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-weight"><div class="skeleton" style="height:220px"></div></section>
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-height"><div class="skeleton" style="height:220px"></div></section>
       <section class="card stack-sm grow" style="flex:1 1 380px" id="t-jaundice"><div class="skeleton" style="height:220px"></div></section>
     </div>
     <section class="card stack-sm" id="t-feeds"><div class="skeleton" style="height:200px"></div></section>
+    <div class="cols">
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-diapers"><div class="skeleton" style="height:200px"></div></section>
+      <section class="card stack-sm grow" style="flex:1 1 380px" id="t-sleep"><div class="skeleton" style="height:200px"></div></section>
+    </div>
+    ${showOutdoor ? `<section class="card stack-sm" id="t-outdoor"><div class="skeleton" style="height:200px"></div></section>` : ""}
     <section class="card flush" id="t-table"></section>
   </div>`;
   choiceGroup($("#t-seg"), {
@@ -567,9 +693,10 @@ function renderTrends(ctx) {
     const today = dateOf(spaceNow(tz));
     const days = Array.from({ length: range }, (_, i) => local(localMs(`${today} 00:00`) - (range - 1 - i) * DAY).slice(0, 10));
     $("#t-range").textContent = `${shortDate(days[0])} – ${shortDate(today)}`;
-    const [s, weights, bilirubin, ...daily] = await Promise.all([
+    const [s, weights, heights, bilirubin, ...daily] = await Promise.all([
       tool(spaceId, "summarize"),
       tool(spaceId, "list_events", { kind: "weight", limit: 100 }),
+      tool(spaceId, "list_events", { kind: "height", limit: 100 }),
       tool(spaceId, "list_events", { kind: "jaundice", limit: 100 }),
       ...days.map((date) => tool(spaceId, "summarize", { date })),
     ]);
@@ -588,6 +715,13 @@ function renderTrends(ctx) {
       ${lineChart({ points: wPoints, baseline: birth ? { value: birth, label: f("birthLine", { value: `${birth} ${wUnit}` }) } : null, cls: "weight", aria: f("weightAria", { n: wPoints.length }), format: (v) => `${v} ${wUnit}` })}
       ${!wPoints.length ? "" : `<p class="small muted">${fh("weightNote")}</p>`}`;
 
+    // Height: height entries plus weigh-ins that recorded a length. Newest first.
+    const measured = [...heights.events, ...weights.events].filter((e) => e.length).sort((a, b) => localMs(b.occurredAt) - localMs(a.occurredAt));
+    const hPoints = measured.map((e) => ({ ms: localMs(e.occurredAt), value: num(e.length), label: dateOf(e.occurredAt) })).reverse();
+    const hUnit = settings.lengthUnit ?? "cm";
+    $("#t-height").innerHTML = `${header(fh("height"), g?.latestHeight?.height ?? "—")}
+      ${lineChart({ points: hPoints, cls: "height", aria: f("heightAria", { n: hPoints.length }), format: (v) => `${v} ${hUnit}` })}`;
+
     // Jaundice
     const jPoints = bilirubin.events
       .map((e) => ({ ms: localMs(e.occurredAt), value: num(e.bilirubin), label: dateOf(e.occurredAt) }))
@@ -600,14 +734,52 @@ function renderTrends(ctx) {
       ${lineChart({ points: jPoints, cls: "jaundice", aria: f("jaundiceAria", { n: jPoints.length }), format: (v) => `${v} ${jUnit}` })}`;
 
     // Feeds per day
-    const counts = daily.map((d, i) => ({ label: days[i], value: d.feeds.count, current: days[i] === today }));
-    const full = counts.filter((c) => !c.current);
-    const avg = full.length ? Math.round((full.reduce((a, c) => a + c.value, 0) / full.length) * 10) / 10 : null;
+    const counts = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: d.feeds.count }] }));
+    const done = (list) => list.filter((_, i) => days[i] !== today);
+    const avg = avgOf(done(daily).map((d) => d.feeds.count));
     $("#t-feeds").innerHTML = `${header(fh("feedsPerDay"), avg === null ? "—" : f("perDay", { n: avg }))}
-      ${barChart({ bars: counts, aria: f("feedsAria", { list: counts.map((c) => c.value).join(", ") }) })}`;
+      ${barChart({ bars: counts, aria: f("feedsAria", { list: counts.map((c) => c.parts[0].value).join(", ") }) })}`;
+
+    // Diapers per day: wet (pee) and dirty (poop) side by side; "both" counts toward each.
+    const wetName = f("diaper.wet");
+    const dirtyName = f("diaper.dirty");
+    const diaperBars = daily.map((d, i) => ({
+      label: days[i],
+      current: days[i] === today,
+      parts: [
+        { value: d.diapers.wet, cls: "wet", title: wetName },
+        { value: d.diapers.dirty, cls: "dirty", title: dirtyName },
+      ],
+    }));
+    const wetAvg = avgOf(done(daily).map((d) => d.diapers.wet));
+    const dirtyAvg = avgOf(done(daily).map((d) => d.diapers.dirty));
+    const changesAvg = avgOf(done(daily).map((d) => d.diapers.count));
+    const legend = `<div class="legend small muted"><span><i class="sw wet"></i>${esc(wetName)}${wetAvg === null ? "" : ` ${esc(f("perDay", { n: wetAvg }))}`}</span>
+      <span><i class="sw dirty"></i>${esc(dirtyName)}${dirtyAvg === null ? "" : ` ${esc(f("perDay", { n: dirtyAvg }))}`}</span></div>`;
+    $("#t-diapers").innerHTML = `${header(fh("diapersPerDay"), changesAvg === null ? "—" : f("perDay", { n: changesAvg }))}
+      ${barChart({ bars: diaperBars, cls: "diapers", aria: f("diapersAria", { list: daily.map((d) => `${d.diapers.wet}/${d.diapers.dirty}`).join(", ") }) })}
+      ${legend}`;
+
+    // Sleep per day, in hours.
+    const hours = (minutes) => Math.round(((minutes ?? 0) / 60) * 10) / 10;
+    const sleepBars = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: hours(d.sleep.minutes) }] }));
+    const sleepAvg = avgOf(done(daily).map((d) => d.sleep.minutes ?? 0));
+    $("#t-sleep").innerHTML = `${header(fh("sleepPerDay"), sleepAvg === null ? "—" : duration(sleepAvg))}
+      ${barChart({ bars: sleepBars, cls: "sleep", format: (v) => String(v), aria: f("sleepAria", { list: sleepBars.map((b) => b.parts[0].value).join(", ") }) })}
+      <p class="small muted">${fh("sleepNote")}</p>`;
+
+    // Time outdoors per day, in minutes (when the space shows it).
+    if (showOutdoor) {
+      const outdoorBars = daily.map((d, i) => ({ label: days[i], current: days[i] === today, parts: [{ value: d.outdoor?.minutes ?? 0 }] }));
+      const outdoorAvg = avgOf(done(daily).map((d) => d.outdoor?.minutes ?? 0));
+      $("#t-outdoor").innerHTML = `${header(fh("outdoorPerDay"), outdoorAvg === null ? "—" : duration(Math.round(outdoorAvg)))}
+        ${barChart({ bars: outdoorBars, cls: "outdoor", aria: f("outdoorAria", { list: outdoorBars.map((b) => b.parts[0].value).join(", ") }) })}
+        <p class="small muted">${fh("outdoorNote")}</p>`;
+    }
 
     // Daily table
     const weightOn = (day) => weights.events.find((e) => dateOf(e.occurredAt) === day)?.weight ?? "—";
+    const heightOn = (day) => measured.find((e) => dateOf(e.occurredAt) === day)?.length ?? "—";
     const rows = days
       .map((day, i) => ({ day, d: daily[i] }))
       .reverse()
@@ -619,20 +791,301 @@ function renderTrends(ctx) {
           <td class="r">${esc(d.feeds.total)}</td>
           <td class="r">${d.diapers.wet} / ${d.diapers.dirty}</td>
           <td class="r">${esc(duration(d.sleep.minutes ?? 0))}</td>
-          <td class="r">${esc(weightOn(day))}</td></tr>`,
+          ${showOutdoor ? `<td class="r">${esc(duration(d.outdoor?.minutes ?? 0))}</td>` : ""}
+          <td class="r">${esc(weightOn(day))}</td>
+          <td class="r">${esc(heightOn(day))}</td></tr>`,
       )
       .join("");
     $("#t-table").innerHTML = `<div class="card-head"><h2>${fh("dailyTable")}</h2></div>
-      <div class="table-wrap"><table class="table" style="min-width:600px">
+      <div class="table-wrap"><table class="table" style="min-width:660px">
         <thead><tr><th>${fh("colDate")}</th><th class="r">${fh("colFeeds")}</th><th class="r">${fh("colNursing")}</th><th class="r">${fh("colVolume")}</th>
-          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th><th class="r">${fh("colWeight")}</th></tr></thead>
+          <th class="r">${fh("colDiapers")}</th><th class="r">${fh("colSleep")}</th>${showOutdoor ? `<th class="r">${fh("colOutdoor")}</th>` : ""}<th class="r">${fh("colWeight")}</th><th class="r">${fh("colHeight")}</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
 
   return { refresh };
 }
 
-export const views = { home: renderHome, trends: renderTrends };
+// Growth to-dos (shared by home and the growth page) ------------------------------------
+
+/** "12/2 10:30" in the viewer's locale for a family to-do. */
+const customWhen = (c) => [shortDate(c.date), c.time].filter(Boolean).join(" ");
+
+/** Add or edit one of the family's own to-dos. */
+function customSheet(spaceId, tz, item, onDone) {
+  const c = item?.custom;
+  const tomorrow = local(localMs(`${dateOf(spaceNow(tz))} 00:00`) + DAY).slice(0, 10);
+  const repeat = c?.repeat ?? "none";
+  openSheet({
+    title: f(c ? "agenda.editTitle" : "agenda.addTitle"),
+    submitLabel: f("save"),
+    body: `<label class="field">${fh("agenda.text")}<input name="text" maxlength="100" required value="${esc(c?.text ?? "")}" placeholder="${fh("agenda.textPlaceholder")}" /></label>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <label class="field" style="flex:1 1 140px">${fh("agenda.date")}<input type="date" name="date" required value="${esc(c?.date ?? tomorrow)}" /></label>
+        <label class="field" style="flex:1 1 110px">${fh("agenda.time")}<input type="time" name="time" value="${esc(c?.time ?? "")}" /></label>
+      </div>
+      <div class="stack-sm"><span class="field-label">${fh("agenda.repeat")}</span>
+        <div class="choices" style="--n:3" data-group="repeat">${["none", "daily", "weekly"]
+          .map((r) => `<button type="button" class="choice-btn" data-value="${r}" aria-pressed="${r === repeat}">${fh(`agenda.repeat.${r}`)}</button>`)
+          .join("")}</div></div>
+      ${c ? `<button type="button" class="btn ghost danger" data-delete>${fh("agenda.delete")}</button>` : ""}`,
+    onMount: (dialog, form) => {
+      const getRepeat = choiceGroup($('[data-group="repeat"]', form));
+      form.submitHandler = async () => {
+        const text = form.elements.text.value.trim();
+        if (!text) throw new Error(f("agenda.textRequired"));
+        const input = { text, date: form.elements.date.value, repeat: getRepeat() ?? "none" };
+        const time = form.elements.time.value;
+        if (c) {
+          await tool(spaceId, "update_agenda_item", { id: c.id, ...input, time: time || null });
+          toast(t("common.saved"), { timeout: 2500 });
+        } else {
+          await tool(spaceId, "add_agenda_item", time ? { ...input, time } : input);
+          toast(f("agenda.added", { what: text }), { timeout: 2500 });
+        }
+        onDone();
+      };
+      $("[data-delete]", form)?.addEventListener("click", async () => {
+        if (!(await confirmDialog({ title: f("agenda.deleteConfirm"), confirmLabel: f("agenda.delete"), danger: true }))) return;
+        try {
+          await tool(spaceId, "delete_agenda_item", { id: c.id });
+          toast(f("agenda.deleted"), { timeout: 2500 });
+          dialog.close();
+          onDone();
+        } catch (error) {
+          toastError(error);
+        }
+      });
+    },
+    onSubmit: (form) => form.submitHandler(),
+  });
+}
+
+/**
+ * Renders the agenda into `box`: the guide's to-dos plus the family's own. Compact (home) shows today's
+ * daily items and family to-dos due today or overdue. Hidden only when there is nothing to show or add.
+ */
+async function renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }) {
+  if (!box) return;
+  const a = await tool(spaceId, "get_agenda", { lang: LOCALE === "zh-CN" ? "zh-CN" : "en" });
+  const today = a.date;
+  const daily = a.items.filter((i) => i.cadence === "daily");
+  const shown = compact ? a.items.filter((i) => i.cadence === "daily" || (i.custom && i.custom.repeat === "none" && i.custom.date <= today)) : a.items;
+  if (!shown.length && !canWrite) {
+    box.hidden = true;
+    return;
+  }
+  const canEdit = (i) => canWrite && i.custom && (i.custom.addedById === you?.userId || RANK[you?.role] >= RANK.admin);
+  const row = (i) => {
+    const who = i.checked ? f("agenda.doneBy", { who: i.checked.by }) : i.doneByData ? f("agenda.doneByLog") : i.doneByPhoto ? f("agenda.doneByPhoto") : "";
+    const disabled = !canWrite || ((i.doneByData || i.doneByPhoto) && !i.checked);
+    const album = `/spaces/${encodeURIComponent(spaceId)}/album?milestone=${encodeURIComponent(i.key)}`;
+    // First times: the album photos linked to it, or a link to add one.
+    const photos = !Array.isArray(i.photos)
+      ? ""
+      : i.photos.length
+        ? `<a class="a-photos" href="${esc(album)}" aria-label="${fh("agenda.seePhotos")}">${i.photos.map((p) => `<img src="${esc(p.thumb)}" alt="" loading="lazy" />`).join("")}</a>`
+        : canWrite
+          ? `<a class="a-photos-add small" href="${esc(`${album}&upload=1`)}">${icon("plus", 14)}${fh("agenda.addPhoto")}</a>`
+          : "";
+    const tag = i.custom
+      ? `<span class="chip src-chip" title="${fh("agenda.addedBy", { who: i.custom.addedBy })}">${fh("agenda.family")}</span>`
+      : sourceChips(i.sources, a.sources);
+    const when = i.custom && i.custom.repeat === "none" ? `<span class="small ${i.custom.overdue ? "a-overdue" : "muted"}"> · ${esc(customWhen(i.custom))}${i.custom.overdue ? ` · ${fh("agenda.overdue")}` : ""}</span>` : "";
+    return `<li class="${i.done ? "done" : ""}"><label class="a-item">
+        <input type="checkbox" data-key="${esc(i.key)}" ${i.done ? "checked" : ""} ${disabled ? "disabled" : ""} />
+        <span class="a-text">${esc(i.text)}${when}${who ? `<span class="small muted"> · ${esc(who)}</span>` : ""}</span></label>${photos}
+        <span class="g-src">${tag}${canEdit(i) ? `<button type="button" class="icon-btn plain sm" data-edit="${esc(i.key)}" aria-label="${fh("agenda.edit")}">${icon("more", 16)}</button>` : ""}</span></li>`;
+  };
+  const group = (cadence) => {
+    const items = shown.filter((i) => i.cadence === cadence);
+    if (!items.length) return "";
+    return `${compact ? "" : `<h3 class="a-group">${fh(`agenda.${cadence}`)}</h3>`}<ul class="g-list a-list">${items.map(row).join("")}</ul>`;
+  };
+  const done = daily.filter((i) => i.done).length;
+  const links = [
+    daily.length ? fh("agenda.progress", { done, total: daily.length }) : "",
+    compact ? `<a href="/spaces/${esc(spaceId)}/growth">${fh("agenda.seeAll")}</a>` : "",
+  ].filter(Boolean).join(" · ");
+  box.hidden = false;
+  box.innerHTML = `<div class="card-head"><h2>${fh("agenda.title")}</h2><span class="small muted">${links}</span></div>
+    ${shown.length ? `${group("daily")}${group("weekly")}${group("once")}` : `<p class="small muted">${fh("agenda.empty")}</p>`}
+    ${canWrite ? `<button type="button" class="btn sm ghost" data-add-todo>${fh("agenda.add")}</button>` : ""}`;
+  const again = () => renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }).catch(() => {});
+  $("[data-add-todo]", box)?.addEventListener("click", () => customSheet(spaceId, timeZone, null, again));
+  $$("[data-edit]", box).forEach((b) => b.addEventListener("click", () => customSheet(spaceId, timeZone, a.items.find((i) => i.key === b.dataset.edit), again)));
+  $$("input[data-key]", box).forEach((cb) =>
+    cb.addEventListener("change", async () => {
+      const item = a.items.find((i) => i.key === cb.dataset.key);
+      try {
+        if (cb.checked) {
+          await tool(spaceId, "check_agenda_item", { key: item.key });
+          toast(f("agenda.checked", { what: item.text }), { timeout: 2500 });
+        } else {
+          await tool(spaceId, "uncheck_agenda_item", { key: item.key });
+          toast(f("agenda.unchecked", { what: item.text }), { timeout: 2500 });
+        }
+      } catch (error) {
+        toastError(error);
+      }
+      again();
+    }),
+  );
+}
+
+// Growth guide -------------------------------------------------------------------------
+
+const guideLang = () => (LOCALE === "zh-CN" ? "zh-CN" : "en");
+
+function sourceChips(ids, sources) {
+  return ids
+    .map((id) => {
+      const s = sources[id];
+      if (!s) return "";
+      return s.url
+        ? `<a class="chip src-chip" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.name)}">${esc(s.label)}</a>`
+        : `<span class="chip src-chip" title="${esc(s.name)}">${esc(s.label)}</span>`;
+    })
+    .join("");
+}
+
+function guideList(items, sources) {
+  if (!items.length) return `<p class="small muted">${fh("growth.empty")}</p>`;
+  return `<ul class="g-list">${items.map((i) => `<li><span>${esc(i.text)}</span><span class="g-src">${sourceChips(i.sources, sources)}</span></li>`).join("")}</ul>`;
+}
+
+function renderGrowth(ctx) {
+  const { spaceId, you, root } = ctx;
+  const isAdmin = RANK[you.role] >= RANK.admin;
+  const canWrite = RANK[you.role] >= RANK.member;
+  root.innerHTML = `<div class="stack">
+    <div class="page-head"><div><h1>${fh("view.growth")}</h1><p class="sub" id="g-age"></p></div></div>
+    <section class="card stack-sm" id="g-agenda" hidden></section>
+    <div class="stack" id="g-body"><div class="skeleton" style="height:220px"></div></div>
+    ${isAdmin ? `<section class="card flush" id="g-settings"></section>` : ""}
+    <p class="small muted">${fh("growth.disclaimer")}</p>
+  </div>`;
+  let settingsDrawn = false;
+  let warningsOpen = location.hash === "#warnings";
+  let warningsShown = false;
+
+  function drawSettings(g) {
+    const box = $("#g-settings");
+    if (!box || settingsDrawn) return;
+    settingsDrawn = true;
+    box.innerHTML = `<div class="setting-row"><span class="text"><span class="title">${fh("growth.enabled")}</span></span>
+        <button type="button" class="switch" role="switch" id="g-enabled" aria-checked="${g.enabled}" aria-label="${fh("growth.enabled")}"></button></div>
+      <div class="setting-row" style="align-items:flex-start"><span class="text"><span class="title">${fh("growth.sources")}</span><span class="meta">${fh("growth.sourcesHint")}</span></span>
+        <div class="g-sources">${(g.allSources ?? [])
+          .map((s) => `<label class="g-source"><input type="checkbox" value="${esc(s.id)}" ${s.enabled ? "checked" : ""} /> <span title="${esc(s.name)}">${esc(s.label)}</span></label>`)
+          .join("")}</div></div>`;
+    const save = async (input) => {
+      try {
+        await tool(spaceId, "set_guide_settings", input);
+        toast(t("common.saved"), { timeout: 2500 });
+        refresh();
+      } catch (error) {
+        toastError(error);
+      }
+    };
+    const enabled = $("#g-enabled");
+    enabled.addEventListener("click", () => {
+      const on = enabled.getAttribute("aria-checked") !== "true";
+      enabled.setAttribute("aria-checked", String(on));
+      save({ guideEnabled: on });
+    });
+    $$(".g-source input", box).forEach((cb) =>
+      cb.addEventListener("change", () => {
+        const chosen = $$(".g-source input", box).filter((c) => c.checked).map((c) => c.value);
+        if (!chosen.length) {
+          cb.checked = true;
+          toast(f("growth.needOne"), { error: true });
+          return;
+        }
+        save({ guideSources: chosen });
+      }),
+    );
+  }
+
+  async function refresh() {
+    renderAgenda(spaceId, $("#g-agenda"), { canWrite, compact: false, you, timeZone: ctx.space.timezone }).catch(() => {});
+    let g;
+    try {
+      g = await tool(spaceId, "get_milestones", { lang: guideLang() });
+    } catch (error) {
+      if (error.code !== "invalid_input") throw error;
+      $("#g-age").textContent = "";
+      $("#g-body").innerHTML = `<section class="card"><p>${fh("growth.noBirth")}</p></section>`;
+      return;
+    }
+    if (!g.enabled) {
+      $("#g-age").textContent = "";
+      $("#g-body").innerHTML = `<section class="card"><p>${fh("growth.off")}</p></section>`;
+      drawSettings(g);
+      return;
+    }
+    // In the first month the age reads in days ("4 days old"), after that in months.
+    const ageText = !g.age ? "" : g.age.months === 0 ? fn("ageDay", "ageDays", Math.max(0, g.age.days)) : fn("growth.ageMonth", "growth.ageMonths", g.age.months);
+    const age = g.age ? [ageText, g.age.corrected ? f("growth.corrected") : ""].filter(Boolean).join(" · ") : "";
+    $("#g-age").textContent = [g.band.title, age].filter(Boolean).join(" · ");
+    const section = (key, items, extra = "") =>
+      `<section class="card stack-sm"><div class="card-head"><h2>${fh(key)}</h2></div>${extra}${guideList(items, g.sources)}</section>`;
+    $("#g-body").innerHTML = `
+      ${section("growth.milestones", g.milestones, `<p class="small muted">${fh("growth.milestonesHint")}</p>`)}
+      ${section("growth.activities", g.activities)}
+      ${g.notes.length ? section("growth.notes", g.notes) : ""}
+      ${g.warnings.length ? `<section class="card stack-sm" id="warnings"><details class="g-warn" ${warningsOpen ? "open" : ""}><summary><h2>${fh("growth.warnings")}</h2></summary>${guideList(g.warnings, g.sources)}</details></section>` : ""}
+      ${g.next !== null ? `<p class="small muted">${esc(fn("growth.nextOne", "growth.next", g.next))}</p>` : ""}`;
+    drawSettings(g);
+    // Opened from a warning-sign reminder (…/growth#warnings): show the section once.
+    if (warningsOpen && !warningsShown) {
+      warningsShown = true;
+      $("#warnings")?.scrollIntoView({ block: "start" });
+    }
+    $("#warnings details")?.addEventListener("toggle", (e) => (warningsOpen = e.target.open));
+  }
+
+  return { refresh };
+}
+
+/** Photos in the home page's latest-photos strip. */
+const HOME_PHOTOS = 6;
+
+/**
+ * The type's rows on the platform's family & settings page (admins only): what the web app
+ * shows. Saved through set_display_settings, like an agent would.
+ */
+export function settingsSection(ctx) {
+  const { spaceId, space, you } = ctx;
+  if (RANK[you.role] < RANK.admin) return "";
+  const on = (space.settings ?? {}).showOutdoorTime !== false;
+  return {
+    html: `<h2 class="group-title">${fh("settings.display")}</h2>
+      <section class="card flush">
+        <div class="setting-row">
+          <span class="text"><span class="title">${fh("settings.showOutdoor")}</span><span class="meta">${fh("settings.showOutdoorHint")}</span></span>
+          <button type="button" class="switch" role="switch" id="f-show-outdoor" aria-checked="${on}" aria-label="${fh("settings.showOutdoor")}"></button>
+        </div>
+      </section>`,
+    wire(root) {
+      const sw = $("#f-show-outdoor", root);
+      sw?.addEventListener("click", async () => {
+        const next = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", String(next));
+        try {
+          await tool(spaceId, "set_display_settings", { showOutdoorTime: next });
+          space.settings = { ...(space.settings ?? {}), showOutdoorTime: next };
+          toast(t("common.saved"), { timeout: 2500 });
+        } catch (error) {
+          sw.setAttribute("aria-checked", String(!next));
+          toastError(error);
+        }
+      });
+    },
+  };
+}
+
+export const views = { home: renderHome, trends: renderTrends, growth: renderGrowth, album: renderAlbum };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId, timeZone) {
