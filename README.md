@@ -204,7 +204,7 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
    `wrangler d1 create <db>`, `wrangler kv namespace create OAUTH_KV --env <env>`, `wrangler queues create <queue>`, `wrangler r2 bucket create <bucket>` (R2 has no ID to paste; the Images binding needs no setup).
 2. In the same block set `APP_URL`, `EMAIL_FROM` and the `send_email` sender for your domain; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`. Use a separate VAPID key pair and auth secrets per environment.
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
-4. Preview only: PR Previews inherit no secrets. Put the same three on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview`, likewise `CONSENT_SECRET` and `VAPID_PRIVATE_KEY`.
+4. Preview only: PR Previews inherit no secrets. Put `BETTER_AUTH_SECRET` on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview` (any 32+ character value; sessions from the preview environment don't carry over). Push notifications are off in PR Previews: they get no `VAPID_PRIVATE_KEY`.
 
 ### One-time setup in GitHub
 
