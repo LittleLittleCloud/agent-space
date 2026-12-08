@@ -55,7 +55,7 @@ export function imageTag(variant = "default") {
 export async function ensureImage(variant = "default") {
   const tag = imageTag(variant);
   if ((await docker(["image", "inspect", tag], { timeoutMs: 15_000 })).code === 0) return tag;
-  log(`building ${tag} (${variant === "cuda" ? "includes PyTorch, can take 10+ minutes" : "first run takes a few minutes"})`);
+  log(`building ${tag} (${variant === "cuda" ? "includes PyTorch (large download)" : "first run takes a few minutes"})`);
   const built = await docker(["build", "-t", tag, "-f", path.join(IMAGE_DIR, IMAGES[variant].dockerfile), IMAGE_DIR], { timeoutMs: 60 * 60_000 });
   if (built.code !== 0) throw new Error(`docker build failed: ${built.stderr.slice(-2000)}`);
   return tag;

@@ -15,6 +15,11 @@ const sameSettings = (a, b) => a.network === b.network && a.gpu === b.gpu;
 export async function runConnector(config) {
   let settings = { ...DEFAULT_SETTINGS, ...(config.settings ?? {}) };
   let pending = null;
+  /** Last container failure, so a failed GPU switch shows in status instead of going silent. */
+  let lastContainerError = null;
+  /** Failed settings changes are retried no more than once a minute. */
+  let nextRetryAt = 0;
+  const RETRY_MS = 60_000;
   let ws = null;
   let containerOk = false;
 
@@ -28,6 +33,22 @@ export async function runConnector(config) {
     if (!sameSettings(config.settings ?? {}, next)) {
       config = { ...config, settings: next };
       saveConfig({ ...(loadConfig() ?? config), settings: next });
+    }
+  }
+
+  /**
+   * Applies new container settings. A failure keeps the settings pending so the
+   * sweep retries them, instead of leaving the machine silently on the old ones.
+   */
+  async function applyWithRetry(next) {
+    try {
+      await applySettings(next);
+      lastContainerError = null;
+    } catch (error) {
+      lastContainerError = { message: error.message, at: Date.now() };
+      pending = next;
+      nextRetryAt = Date.now() + RETRY_MS;
+      log("container:", error);
     }
   }
 
@@ -48,6 +69,7 @@ export async function runConnector(config) {
         container: container ? { status: container.status, startedAt: container.startedAt, image: container.image } : { status: "missing" },
         settings,
         pendingSettings: pending,
+        containerError: lastContainerError,
         shares: (config.shares ?? []).map((share) => ({ name: share.name, path: `/shares/${share.name}`, write: share.write })),
         sharesPending,
         host: { loadavg: os.loadavg().map((n) => Math.round(n * 100) / 100), uptimeS: Math.round(os.uptime()), cpus: os.cpus().length, memTotalMb: Math.round(os.totalmem() / 1048576), memFreeMb: Math.round(os.freemem() / 1048576) },
@@ -96,7 +118,7 @@ export async function runConnector(config) {
       return;
     }
     pending = null;
-    await applySettings(next).catch((error) => log("container:", error));
+    await applyWithRetry(next);
   }
 
   // `agent-space-connector share` edits config.json; pick changed shares up from there.
@@ -119,10 +141,10 @@ export async function runConnector(config) {
       applySettings(settings).catch((error) => log("container:", error));
     }
     reportFinished((job) => send({ type: "job_finished", job }));
-    if (pending && !runningJobs().length) {
+    if (pending && !runningJobs().length && Date.now() >= nextRetryAt) {
       const next = pending;
       pending = null;
-      applySettings(next).catch((error) => log("container:", error));
+      applyWithRetry(next);
     }
     if (Date.now() - lastSweep > 3600_000) {
       lastSweep = Date.now();
