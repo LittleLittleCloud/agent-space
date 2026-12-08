@@ -146,19 +146,19 @@ export async function jobOutput({ jobId, offset = 0, wait = 20, maxBytes = 65_53
   return summary(readMeta(jobId), readOutput(jobId, { offset, maxBytes }));
 }
 
-/** SIGTERM to the job's process group, SIGKILL after 5 s if it is still there. */
+/** SIGTERM to the job's process group, SIGKILL after 5 s if it is still there. procps kill needs "--" before a negative pid. */
 export async function killJob(config, { jobId }) {
   let meta = readMeta(jobId);
   if (FINAL.has(meta.status)) return summary(meta, {});
   if (!meta.pid) throw new JobError("busy", "The job is still starting; try again in a moment.");
   setFlag(jobId, "kill");
   const ctr = containerName(config.machineId);
-  await docker(["exec", ctr, "kill", "-TERM", `-${meta.pid}`], { timeoutMs: 15_000 });
+  await docker(["exec", ctr, "kill", "-TERM", "--", `-${meta.pid}`], { timeoutMs: 15_000 });
   for (let i = 0; i < 25 && !FINAL.has(meta.status); i++) {
     await sleep(200);
     meta = readMeta(jobId);
   }
-  if (!FINAL.has(meta.status)) await docker(["exec", ctr, "kill", "-KILL", `-${meta.pid}`], { timeoutMs: 15_000 });
+  if (!FINAL.has(meta.status)) await docker(["exec", ctr, "kill", "-KILL", "--", `-${meta.pid}`], { timeoutMs: 15_000 });
   for (let i = 0; i < 10 && !FINAL.has(meta.status); i++) {
     await sleep(200);
     meta = readMeta(jobId);
