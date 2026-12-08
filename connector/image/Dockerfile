@@ -4,7 +4,9 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 
 ARG NODE_VERSION=v26.14.0
 COPY setup.sh jobrun.py /opt/agentspace/
-RUN NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh
+# Strip CR in case a Windows checkout converted line endings.
+RUN sed -i 's/\r$//' /opt/agentspace/setup.sh /opt/agentspace/jobrun.py \
+ && NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh
 
 ENV HOME=/home/agent \
     PATH=/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

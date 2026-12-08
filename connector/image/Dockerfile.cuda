@@ -4,7 +4,9 @@ FROM nvidia/cuda:13.4.3-runtime-ubuntu24.04@sha256:f58bd7a0701fae3a2160f22e1d451
 
 ARG NODE_VERSION=v26.14.0
 COPY setup.sh jobrun.py /opt/agentspace/
-RUN NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh \
+# Strip CR in case a Windows checkout converted line endings.
+RUN sed -i 's/\r$//' /opt/agentspace/setup.sh /opt/agentspace/jobrun.py \
+ && NODE_VERSION=${NODE_VERSION} sh /opt/agentspace/setup.sh \
  && pip install --break-system-packages --no-cache-dir --index-url https://download.pytorch.org/whl/cu134 torch==2.15.0
 
 ENV HOME=/home/agent \
