@@ -14,6 +14,30 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.9.0",
+    date: "2026-12-11",
+    notes: {
+      en: [
+        "Shared computer: the connector is now one small program, msc, for macOS, Windows and Linux, with nothing else to install but Docker (Node.js is no longer needed). The space page shows a one-line install command for macOS/Linux and for Windows, plus direct downloads.",
+        "Already connected with the old npx command? It keeps working. To switch, run the install command from the space page once: the computer stays paired and keeps its shared folders, work container and job history.",
+        "Pair from the computer: run msc pair --server <address> and it shows a code; enter it on the space page under Add a computer. Pairing with a code from the web page works as before.",
+        "Run msc without anything after it for a terminal app you can use with the mouse: the computer's status, pairing, shared folders, checks and the connector log.",
+        "When something is wrong, msc doctor on the computer, and the new diagnose tool for agents, check Docker, the work container, network and GPU, disk space and the connection to the space, and say what to do about each problem. diagnose also answers for offline computers, with what the space last knew.",
+        "Updates: when a newer msc matches the site, the terminal app, msc doctor and the space page say so, and msc update installs it and restarts the connector. It never updates on its own.",
+        "Pairing attempts are rate limited to stop guessing and floods; the connector waits and tries again by itself. New agent tool: diagnose.",
+      ],
+      "zh-CN": [
+        "共享电脑：connector 变成了一个小程序 msc，支持 macOS、Windows 和 Linux，除了 Docker 什么都不用装（不再需要 Node.js）。空间页面提供 macOS/Linux 和 Windows 的一行安装命令，也可以直接下载。",
+        "已经用旧的 npx 命令连上的电脑照常可用。要切换到新版，在空间页面复制安装命令运行一次即可：电脑保持配对，共享文件夹、工作容器和任务记录都会保留。",
+        "从电脑端配对：运行 msc pair --server <网址>，它会显示一个配对码，在空间页面「添加电脑」里填入即可。用网页生成的配对码配对的方式不变。",
+        "直接运行 msc 会打开一个能用鼠标操作的终端界面：这台电脑的状态、配对、共享文件夹、检查和 connector 日志。",
+        "出问题时，在电脑上运行 msc doctor，或让 agent 用新的 diagnose 工具：它们会检查 Docker、工作容器、网络和 GPU、磁盘空间以及和空间的连接，并逐项说明怎么处理。电脑离线时 diagnose 也能回答，给出空间最后掌握的情况。",
+        "更新：网站有更新的 msc 时，终端界面、msc doctor 和空间页面都会提示，运行 msc update 即可安装并重启 connector。它不会自己偷偷更新。",
+        "配对尝试有频率限制，防止猜码和刷请求；被限制时 connector 会自动等待后重试。新增 agent 工具：diagnose。",
+      ],
+    },
+  },
+  {
     version: "v0.8.1",
     date: "2026-12-08",
     notes: {
