@@ -1,0 +1,61 @@
+# Architecture
+
+How Agent Space is built: the platform layer every space type shares, the space type contract, the web app and localization. For the agent tools of each space type see [tools.md](tools.md); to run or deploy it see [development.md](development.md).
+
+## Architecture
+
+```
+agents (Claude, ChatGPT, …)          browser
+        │                               │
+  /mcp (root)  /mcp/spaces/:id     web app + /api
+        └──────────────┬────────────────┘
+               platform layer  ── OAuth & connections · membership & roles ·
+                               ── executor (minRole, idempotency, seq, activity) · Web Push
+                               ── file storage (blobs: upload, read, references, cleanup)
+                       │ ctx (space, actor, db)
+               space type layer ── feeding · ledger · machine: schema + tools (machine also MachineDO)
+                       │
+         D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
+```
+
+- **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log and push notifications.
+- **Space types** (`src/spaces/<type>`) declare a settings schema, their own tables, and a list of tools with a `minRole`. Write tools return a *plan* (statements + result + activity); the platform executes it atomically with the seq increment, activity row and idempotency record. Adding a type = a folder plus one line in `src/spaces/registry.ts`, and for the web app a module `public/types/<type>.js` (see below).
+
+### Key decisions
+
+| Topic | Decision |
+| --- | --- |
+| Endpoints | Root `/mcp` covers every space the user belongs to (tools are prefixed `feeding_…`, `spaceId` optional). `/mcp/spaces/:id` is limited to one space (unprefixed tools). |
+| Picking a space on root | explicit `spaceId` → the user's default for that type → the only space of that type → error `space_required` with candidates. |
+| Identity | Agents act **as the user**: every connection is an OAuth grant bound to a user; all of a user's agents share that user's role. |
+| Roles | `owner` > `admin` > `member` > `viewer`, re-checked on every call. Governance (invite, remove, roles, delete) is web-only, never an MCP tool. |
+| Sync | The space is the single source of truth. Every write increments `space.seq` and writes an `activity` row; `get_activity(sinceSeq)` returns what changed. |
+| Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. An activity can carry a thumbnail and a page to open (`data.push`), e.g. new album photos. |
+| Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
+| Files | Platform blobs (`src/platform/blobs.ts`, design in [#38](https://github.com/LittleLittleCloud/agent-space/issues/38)). A type declares `blobs: { kinds }`; the web app uploads raw bytes to `POST /api/spaces/:id/blobs` (same-origin, type sniffed from the bytes) and gets a *staged* blob; a write tool's `plan()` calls `claimBlobs` + `attachBlobs` to use it, `releaseBlobs` / `restoreBlobs` on soft delete and undo. Images are re-encoded to WebP `thumb` (400px) and `display` (1600px) by the Images binding, with EXIF and GPS removed; originals are not kept. Audio and documents (PDF, ≤ 10 MB) are stored as uploaded (`orig`). Reads go through `GET /api/spaces/:id/blobs/:blobId/:variant`, which checks membership. The cron sweep deletes staged blobs after 24 h, released ones after 30 days, and a deleted space's files. 5 GB per space, 200 uploads per user per hour. Agents: a `blobInput({ kinds })` parameter takes a file inline as base64 (≤ 5 MB) and the executor stores it before `plan()`, which sees the blob id; a read tool returns `withImages(result, [{ blobId }])` to add up to 4 display-size image blocks to its MCP result. |
+
+## Web app
+
+Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step. Mobile first: a top bar and bottom tabs on phones, a sidebar from 960px. Design tokens (colours per entry kind, light and dark) and shared components live in `public/styles.css`; `public/lib.js` has the helpers (API, i18n, time, sheet, toast, confirm).
+
+| Path | Rendered by |
+| --- | --- |
+| `/spaces`, `/spaces/new`, `/settings` | platform (`src/ui.tsx`, `public/app.js`) |
+| `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
+| `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
+
+A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list) and `settingsSection(ctx)` → `{ html, wire(root) }` (its own rows on the family & settings page). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
+
+## Languages (i18n)
+
+Two locales, `zh-CN` and `en`, at two levels (`src/i18n`):
+
+| Level | Decided by | Covers |
+| --- | --- | --- |
+| Viewer (app layer) | `locale` cookie (the 中文 / English switch in the sidebar and account menu), else `Accept-Language`, else English | web pages, the OAuth consent page, sign-in emails, browser strings |
+| Space (space layer) | `space.locale`, chosen at creation (defaults to the creator's language), changeable by admins | activity lines, push notifications, invitation emails |
+
+Space types localize through the contract: `displayName` and `description` are `Localized<string>`, activity text picks `ctx.space.locale`, and `uiMessages` supplies the type's web strings (served to the browser as `types.<id>.*`). Agent-facing text (tool descriptions, result data) stays locale-neutral; agents answer in their user's language. `get_space` reports the space's `locale`.
+
+Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then points at every catalog missing it.
+
