@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.10.0",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: computer use and browser use. With them, admins' agents can see the computer's screen and use its mouse and keyboard, or browse in ego lite with the computer's own logins. Both are off until the person at the computer turns them on there, with msc allow computer or msc allow browser (optionally for a few minutes), and can never be turned on from the space. msc deny turns them off, and msc's screen shows when they were used, with a Stop button.",
+        "Computer use runs cua's computer-server, which msc installs. On macOS, allow msc under Screen Recording and Accessibility; msc doctor checks both, and the new msc test computer checks everything with one screenshot. Browser use needs ego lite installed.",
+        "With the GPU setting on, a computer whose Docker can't use a GPU (every Mac, or Linux without the NVIDIA Container Toolkit) now starts its work container without the GPU instead of failing. status says why, and msc doctor says what to do.",
+      ],
+      "zh-CN": [
+        "共享电脑：新增电脑操作和浏览器操作。开启后，管理员的 agent 可以看到这台电脑的屏幕并使用鼠标和键盘，或用这台电脑自己的登录状态在 ego lite 里浏览网页。两者默认关闭，只能由电脑前的人在电脑上用 msc allow computer 或 msc allow browser 开启（可以只开几分钟），空间里永远无法开启。msc deny 可以关闭；msc 的界面会显示最近是否被使用，并提供停止按钮。",
+        "电脑操作使用 msc 安装的 cua computer-server。在 macOS 上需要在“屏幕录制”和“辅助功能”里允许 msc；msc doctor 会检查这两项，新的 msc test computer 会用一张截图检查整个流程。浏览器操作需要先安装 ego lite。",
+        "开启 GPU 设置后，如果电脑上的 Docker 无法使用 GPU（所有 Mac，或没有 NVIDIA Container Toolkit 的 Linux），工作容器现在会不带 GPU 启动，而不是启动失败。status 会说明原因，msc doctor 会说明怎么处理。",
+      ],
+    },
+  },
+  {
     version: "v0.9.2",
     date: "2026-12-11",
     notes: {
