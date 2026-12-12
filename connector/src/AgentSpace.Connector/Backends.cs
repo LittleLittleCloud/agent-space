@@ -98,6 +98,7 @@ public sealed class DockerBackend : IExecutionBackend
         var details = container is null
             ? new JsonObject { ["status"] = "missing" }
             : new JsonObject { ["status"] = container.Status, ["startedAt"] = container.StartedAt, ["image"] = container.Image };
+        if (Docker.GpuSkipped is { } skipped) details["gpu"] = $"off: {skipped}";
         return new BackendStatus(container?.Status ?? "missing", container?.Running == true, details);
     }
 
@@ -121,6 +122,7 @@ public sealed class DockerBackend : IExecutionBackend
             ? Check.Ok("image", "Work image", tag)
             : Check.Warn("image", "Work image", $"{tag} is not built yet.", "The connector builds it on start; or run: msc install"));
 
+        var effective = await Docker.Effective(settings);
         var container = await Docker.Inspect(config.MachineId);
         var name = Docker.ContainerName(config.MachineId);
         if (container is null)
@@ -133,7 +135,7 @@ public sealed class DockerBackend : IExecutionBackend
         }
         else
         {
-            var wanted = Docker.ConfigHash(config, settings, tag);
+            var wanted = Docker.ConfigHash(config, effective, tag);
             checks.Add(container.ConfigHash == wanted
                 ? Check.Ok("container", "Work container", $"{name} running since {DateTimeOffset.FromUnixTimeMilliseconds(container.StartedAt).LocalDateTime:g}")
                 : Check.Warn("container", "Work container", $"{name} runs with older settings or shares.", "It is recreated once no job is running."));
@@ -152,12 +154,17 @@ public sealed class DockerBackend : IExecutionBackend
 
         if (settings.Gpu)
         {
-            checks.Add(await Docker.HasNvidiaRuntime() switch
-            {
-                true => Check.Ok("gpu", "GPU", "Docker has the NVIDIA runtime"),
-                false => Check.Fail("gpu", "GPU", "The GPU setting is on, but Docker has no NVIDIA runtime.", "Install the NVIDIA Container Toolkit, or turn GPU off on the space page."),
-                null => Check.Warn("gpu", "GPU", "Couldn't read Docker's runtimes."),
-            });
+            if (OperatingSystem.IsMacOS())
+                checks.Add(Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker on macOS can't pass a GPU into containers; the container runs without it.", "Turn GPU off for this computer on the space page."));
+            else if (OperatingSystem.IsWindows())
+                checks.Add(Check.Ok("gpu", "GPU", "Passed through by Docker Desktop (needs WSL 2 and an NVIDIA driver)"));
+            else
+                checks.Add(await Docker.HasNvidiaRuntime() switch
+                {
+                    true => Check.Ok("gpu", "GPU", "Docker has the NVIDIA runtime"),
+                    false => Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker has no NVIDIA runtime; the container runs without it.", "Install the NVIDIA Container Toolkit and restart the service, or turn GPU off on the space page."),
+                    null => Check.Warn("gpu", "GPU", "Couldn't read Docker's runtimes."),
+                });
         }
         return checks;
     }
