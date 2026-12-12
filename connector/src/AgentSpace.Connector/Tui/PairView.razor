@@ -1,0 +1,146 @@
+@inject TuiModel Model
+
+<Rows>
+    @switch (step)
+    {
+        case Step.Choose:
+            <Markup Content="Connect this computer to a shared computer space" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
+            <Markup Content="Needs Docker running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Theme.Dim" />
+            <Markup Content=" " />
+            <TextInput Label="Address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://agentspace.example.com" FocusOrder="1"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <Markup Content=" " />
+            <Section Title="Start here">
+                <Markup Content="Get a code, then enter it on the space page under Add a computer." Foreground="@Theme.Dim" />
+                <Action Label="Get a pairing code" OnClick="GetCode" Primary="true" FocusOrder="2" />
+            </Section>
+            <Section Title="Or use a code from the web page">
+                <TextInput Label="Code" Value="@pairingCode" ValueChanged="@((string v) => pairingCode = v)" Placeholder="XXXX-XXXX" FocusOrder="3"
+                           BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+                <Action Label="Pair" OnClick="Redeem" FocusOrder="4" />
+            </Section>
+            break;
+
+        case Step.Waiting:
+            <Markup Content="Enter this code on the space page" Foreground="@Theme.Dim" />
+            <Figlet Content="@(request?.Code ?? "")" Color="@Theme.Accent" />
+            <Markup Content="@($"Code: {request?.Code}")" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
+            <Markup Content=" " />
+            <Markup Content="@($"Open {request?.ApproveUrl} → your shared computer space → Add a computer.")" />
+            <Markup Content="@($"Expires at {DateTimeOffset.FromUnixTimeMilliseconds(request?.ExpiresAt ?? 0).LocalDateTime:t}.")" Foreground="@Theme.Faint" />
+            <Markup Content=" " />
+            <Columns>
+                <Spinner Message="Waiting for the owner…" />
+                <Action Label="Cancel" OnClick="Cancel" />
+            </Columns>
+            break;
+
+        case Step.Working:
+            <Spinner Message="@status" />
+            @if (progress is not null)
+            {
+                <Markup Content="@progress" Foreground="@Theme.Faint" />
+            }
+            break;
+
+        case Step.Done:
+            <Markup Content="@status" Foreground="@Theme.Ok" Decoration="@Decoration.Bold" />
+            <Markup Content=" " />
+            <Action Label="Show status" OnClick="() => OnPaired.InvokeAsync()" Primary="true" />
+            break;
+    }
+    <Markup Content=" " />
+</Rows>
+
+@code {
+    [Parameter] public EventCallback OnPaired { get; set; }
+
+    /// <summary>Where the pairing flow is (constants, not an enum: a Razor @switch on an enum trips an AOT warning).</summary>
+    private static class Step { public const int Choose = 0, Waiting = 1, Working = 2, Done = 3; }
+    private int step = Step.Choose;
+    private string server = "";
+    private string pairingCode = "";
+    private string status = "";
+    private string? progress;
+    private PairingCode? request;
+    private CancellationTokenSource? waiting;
+
+    protected override void OnInitialized() => server = Model.Config?.Server ?? Environment.GetEnvironmentVariable("AGENT_SPACE_SERVER") ?? "";
+
+    private async Task GetCode()
+    {
+        await Guard(async () =>
+        {
+            var url = Pairing.NormalizeServer(server);
+            await RequireDocker();
+            request = await Pairing.RequestCode(url, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
+            step = Step.Waiting;
+            StateHasChanged();
+            waiting = new CancellationTokenSource();
+            await Setup(await Pairing.WaitForApproval(url, request, waiting.Token));
+        });
+    }
+
+    private async Task Redeem()
+    {
+        await Guard(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(pairingCode)) throw new UserError("Enter the code from the space page.");
+            var url = Pairing.NormalizeServer(server);
+            await RequireDocker();
+            step = Step.Working;
+            status = "Pairing…";
+            StateHasChanged();
+            await Setup(await Pairing.RedeemCode(url, pairingCode.Trim(), line => InvokeAsync(() => { status = line; StateHasChanged(); })));
+        });
+    }
+
+    private static async Task RequireDocker()
+    {
+        if (await Docker.ServerVersion() is null) throw new UserError("Docker is not running. Start Docker (Docker Desktop on macOS and Windows) and try again.");
+    }
+
+    private async Task Setup(Paired paired)
+    {
+        var config = paired.Config;
+        step = Step.Working;
+        status = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}. Building the work container (a few minutes the first time)…";
+        StateHasChanged();
+        await Docker.EnsureImage(line => InvokeAsync(() =>
+        {
+            progress = line.Length > 110 ? line[..110] : line;
+            StateHasChanged();
+        }));
+        progress = null;
+        status = "Installing the service…";
+        StateHasChanged();
+        var installed = await Service.Install();
+        status = $"Done: “{config.Name}” is set up and connects through {installed}.";
+        step = Step.Done;
+        await Model.Refresh(force: true);
+    }
+
+    private void Cancel()
+    {
+        waiting?.Cancel();
+        step = Step.Choose;
+    }
+
+    private async Task Guard(Func<Task> action)
+    {
+        Model.Message = null;
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException)
+        {
+            step = Step.Choose;
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+            step = Step.Choose;
+        }
+    }
+}

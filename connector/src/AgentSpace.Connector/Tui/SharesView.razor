@@ -1,0 +1,81 @@
+@inject TuiModel Model
+
+<Rows>
+    <Markup Content="Folders on this computer that commands see at /shares/<name>. Only you, here, can choose them." Foreground="@Theme.Dim" />
+    <Markup Content=" " />
+    @if (Model.Config is { } config)
+    {
+        <Section Title="@($"Shared · {config.Shares.Count}")">
+            @if (config.Shares.Count == 0)
+            {
+                <Markup Content="Nothing shared yet." Foreground="@Theme.Faint" />
+            }
+            @foreach (var share in config.Shares)
+            {
+                var shareName = share.Name;
+                <Columns>
+                    <Markup Content="@($"/shares/{share.Name}".PadRight(24))" Foreground="@Theme.Accent" />
+                    <Markup Content="@(share.Write ? "read-write" : "read-only ")" Foreground="@(share.Write ? Theme.Warn : Theme.Faint)" />
+                    <Markup Content="@TuiText.Middle(share.Path, 56)" Foreground="@Theme.Dim" />
+                    <TextButton Content=" Remove " OnClick="() => Remove(shareName)" BackgroundColor="@Color.Default" HoverColor="@Theme.Error" FocusedColor="@Theme.Error" />
+                </Columns>
+            }
+        </Section>
+        <Section Title="Share a folder">
+            <TextInput Label="Folder" Value="@folder" ValueChanged="@((string v) => folder = v)" Placeholder="/path/to/folder" FillWidth="true" FocusOrder="1"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <TextInput Label="Name" Value="@name" ValueChanged="@((string v) => name = v)" Placeholder="optional · defaults to the folder's name" FocusOrder="2"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <Columns>
+                <TextButton Content="@(write ? " ■ commands may write " : " □ commands may write ")" OnClick="() => write = !write" BackgroundColor="@Color.Default" HoverColor="@Theme.SurfaceHover" FocusedColor="@Theme.AccentStrong" FocusOrder="3" />
+                <Action Label="Share" OnClick="Add" Primary="true" FocusOrder="4" />
+            </Columns>
+            <Markup Content="Drives, your home folder and credential folders (~/.ssh, ~/.aws, ~/.config, ~/.docker) are refused." Foreground="@Theme.Faint" />
+        </Section>
+    }
+</Rows>
+
+@code {
+    /// <summary>Changes on every refresh so this view re-renders with the new state.</summary>
+    [Parameter] public int Tick { get; set; }
+
+    private string folder = "";
+    private string name = "";
+    private bool write;
+
+    private void Add()
+    {
+        try
+        {
+            var config = ConfigStore.RequirePaired();
+            var path = folder.Trim().StartsWith('~') ? Paths.UserHome + folder.Trim()[1..] : folder.Trim();
+            var (shares, added) = Shares.Add(config.Shares, path, name, write);
+            config.Shares = shares;
+            ConfigStore.Save(config);
+            Model.Say($"Shared {added.Path} as /shares/{added.Name} ({(added.Write ? "read-write" : "read-only")}). The container restarts to mount it once no job is running.");
+            folder = name = "";
+            write = false;
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        _ = Model.Refresh();
+    }
+
+    private void Remove(string share)
+    {
+        try
+        {
+            var config = ConfigStore.RequirePaired();
+            config.Shares = Shares.Remove(config.Shares, share);
+            ConfigStore.Save(config);
+            Model.Say($"Stopped sharing {share}. The container restarts once no job is running.");
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        _ = Model.Refresh();
+    }
+}

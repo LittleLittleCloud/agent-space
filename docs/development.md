@@ -2,7 +2,7 @@
 
 ## Local development
 
-Requires Node 24+.
+Requires Node 24+. The connector (`connector/`, the `msc` command) also needs the .NET 11 SDK: `npm run test:connector` runs its tests, and `dotnet run --project connector/src/AgentSpace.Connector` runs it (no arguments opens its terminal UI).
 
 ```sh
 npm install

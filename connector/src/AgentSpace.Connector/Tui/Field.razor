@@ -1,0 +1,11 @@
+@* One aligned key/value row. *@
+<Columns>
+    <Markup Content="@Label.PadRight(10)" Foreground="@Theme.Label" />
+    <Markup Content="@Value" Foreground="@(Color ?? Theme.Text)" />
+</Columns>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public Color? Color { get; set; }
+}

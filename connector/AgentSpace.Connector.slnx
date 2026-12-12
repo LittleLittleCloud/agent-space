@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/AgentSpace.Connector/AgentSpace.Connector.csproj" />
+  <Project Path="test/AgentSpace.Connector.Tests/AgentSpace.Connector.Tests.csproj" />
+</Solution>

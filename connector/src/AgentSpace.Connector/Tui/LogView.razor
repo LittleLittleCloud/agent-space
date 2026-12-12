@@ -1,0 +1,69 @@
+
+<Rows>
+    <Columns>
+        <Action Label="▲ Older" OnClick="() => Scroll(-Page)" />
+        <Action Label="▼ Newer" OnClick="() => Scroll(Page)" />
+        <Action Label="@(follow ? "● Following" : "Follow")" OnClick="Follow" Primary="follow" />
+        <Markup Content="@($"{TuiText.Middle(Paths.LogFile, 50)} · wheel scrolls")" Foreground="@Theme.Faint" />
+    </Columns>
+    <Markup Content=" " />
+    <div @onwheel="Wheel">
+        <Rows>
+            @if (lines.Count == 0)
+            {
+                <Markup Content="No log yet: the connector writes here once it runs." Foreground="@Theme.Faint" />
+            }
+            @foreach (var line in Visible())
+            {
+                var space = line.IndexOf(' ');
+                var time = space > 0 ? Time(line[..space]) : "";
+                var text = space > 0 ? line[(space + 1)..] : line;
+                var bad = text.Contains("fail", StringComparison.OrdinalIgnoreCase) || text.Contains("error", StringComparison.OrdinalIgnoreCase);
+                <Columns>
+                    <Markup Content="@time" Foreground="@Theme.Faint" />
+                    <Markup Content="@(text.Length > 140 ? text[..140] + "…" : text)" Foreground="@(bad ? Theme.Error : Theme.Text)" />
+                </Columns>
+            }
+            @for (var pad = Visible().Count(); pad < Page; pad++)
+            {
+                <Markup Content=" " />
+            }
+        </Rows>
+    </div>
+</Rows>
+
+@code {
+    /// <summary>Changes every refresh, so a following view reloads the log.</summary>
+    [Parameter] public int Tick { get; set; }
+
+    private const int Page = 16;
+    private List<string> lines = [];
+    private int top;
+    private bool follow = true;
+
+    protected override void OnParametersSet()
+    {
+        lines = Log.Tail(1000);
+        if (follow) top = Math.Max(0, lines.Count - Page);
+        top = Math.Clamp(top, 0, Math.Max(0, lines.Count - Page));
+    }
+
+    /// <summary>"2026-12-12T01:53:21.716Z" → local "17:53:21"; anything else as it is.</summary>
+    private static string Time(string stamp) => DateTimeOffset.TryParse(stamp, out var t) ? t.LocalDateTime.ToString("MM-dd HH:mm:ss") : stamp;
+
+    private IEnumerable<string> Visible() => lines.Skip(top).Take(Page);
+
+    private void Scroll(int delta)
+    {
+        top = Math.Clamp(top + delta, 0, Math.Max(0, lines.Count - Page));
+        follow = top >= lines.Count - Page;
+    }
+
+    private void Wheel(WheelEventArgs e) => Scroll(Math.Sign(e.DeltaY) * 3);
+
+    private void Follow()
+    {
+        follow = true;
+        top = Math.Max(0, lines.Count - Page);
+    }
+}

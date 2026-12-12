@@ -1,0 +1,120 @@
+@implements IDisposable
+@inject TuiModel Model
+@inject Microsoft.Extensions.Hosting.IHostApplicationLifetime Lifetime
+
+<Padder Padding="@(new Padding(1, 0, 1, 0))">
+    <Rows>
+        <Columns>
+            <Markup Content="msc" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
+            <Markup Content="@($"Agent Space connector · v{Versions.Connector}")" Foreground="@Theme.Faint" />
+            <Markup Content="@(" " + Model.Headline().Text)" Foreground="@Model.Headline().Color" />
+        </Columns>
+        @if (Model.Update is { Available: true } update)
+        {
+            <Columns>
+                <Markup Content="@($"↑ msc {update.Latest} is available (this is {update.Current})")" Foreground="@Theme.Accent" />
+                <Action Label="@(updating ? "Updating…" : "Update now")" OnClick="RunUpdate" Primary="true" />
+            </Columns>
+        }
+        <Markup Content=" " />
+        <Columns>
+            @foreach (var tab in Tabs)
+            {
+                var id = tab.Id;
+                <TextButton Content="@($" {tab.Label} ")"
+                            OnClick="() => Select(id)"
+                            BackgroundColor="@(current == id ? Theme.Surface : Color.Default)"
+                            HoverColor="@Theme.SurfaceHover"
+                            FocusedColor="@Theme.AccentStrong" />
+            }
+            <TextButton Content=" Quit " OnClick="Quit" BackgroundColor="@Color.Default" HoverColor="@Theme.Error" FocusedColor="@Theme.Error" />
+        </Columns>
+        <Markup Content="@Theme.RuleLine()" Foreground="@Theme.Rule" />
+        <Markup Content=" " />
+        @switch (current)
+        {
+            case "status":
+                <StatusView OnNavigate="Select" Tick="tick" />
+                break;
+            case "pair":
+                <PairView OnPaired="Paired" />
+                break;
+            case "shares":
+                <SharesView Tick="tick" />
+                break;
+            case "doctor":
+                <DoctorView />
+                break;
+            case "log":
+                <LogView Tick="tick" />
+                break;
+        }
+        <Markup Content="@Theme.RuleLine()" Foreground="@Theme.Rule" />
+        @if (Model.Message is not null)
+        {
+            <Markup Content="@Model.Message" Foreground="@(Model.MessageIsError ? Theme.Error : Theme.Ok)" />
+        }
+        <Markup Content="click or Tab · Enter · Ctrl+C quits" Foreground="@Theme.Faint" />
+    </Rows>
+</Padder>
+
+@code {
+    private record Tab(string Id, string Label);
+    private string current = "status";
+    private int tick;
+    private Timer? timer;
+
+    private IEnumerable<Tab> Tabs => Model.Paired
+        ? [new("status", "Status"), new("shares", "Shared folders"), new("doctor", "Doctor"), new("log", "Log"), new("pair", "Pair again")]
+        : [new("pair", "Pair"), new("doctor", "Doctor"), new("log", "Log")];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Model.Refresh(force: true);
+        if (!Model.Paired) current = "pair";
+        timer = new Timer(_ => InvokeAsync(async () =>
+        {
+            await Model.Refresh();
+            tick++;
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    private void Select(string id)
+    {
+        current = id;
+        Model.Message = null;
+    }
+
+    private async Task Paired()
+    {
+        await Model.Refresh(force: true);
+        current = "status";
+    }
+
+    private bool updating;
+
+    private async Task RunUpdate()
+    {
+        if (updating || Model.Update?.Latest is not { } latest || Model.Config?.Server is not { } server) return;
+        updating = true;
+        try
+        {
+            await Updates.Apply(server, latest, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
+            Model.Updated();
+            Model.Say($"Updated to msc {latest}. Quit and run msc again to use it here.");
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            updating = false;
+        }
+    }
+
+    private void Quit() => Lifetime.StopApplication();
+
+    public void Dispose() => timer?.Dispose();
+}

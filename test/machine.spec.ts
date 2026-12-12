@@ -78,7 +78,7 @@ describe("machine space", () => {
     const path = `/mcp/spaces/${spaceId}`;
 
     const tools = await listTools(memberToken, path);
-    expect(tools.map((t) => t.name).sort()).toEqual(["exec", "exec_kill", "exec_output", "get_activity", "get_space", "power", "status"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["diagnose", "exec", "exec_kill", "exec_output", "get_activity", "get_space", "power", "status"]);
     expect(tools.find((t) => t.name === "exec")?.annotations).toMatchObject({ destructiveHint: true, openWorldHint: true });
 
     const offline = await callTool(memberToken, path, "exec", { command: "ls" });
@@ -88,10 +88,11 @@ describe("machine space", () => {
       if (frame.method === "exec") return { jobId: "job-1", status: "exited", exitCode: 0, output: "hello\n", nextOffset: 6 };
       if (frame.method === "status") return { container: "running", jobs: [] };
       if (frame.method === "power") return { accepted: true };
+      if (frame.method === "diagnose") return { summary: "All checks passed.", checks: [{ id: "docker", status: "ok" }] };
       return {};
     });
     await settle();
-    expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false } });
+    expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false, backend: "docker" } });
 
     const ran = await callTool(memberToken, path, "exec", { command: "echo hello", wait: 5 });
     expect(ran.isError).toBe(false);
@@ -101,6 +102,9 @@ describe("machine space", () => {
 
     const status = await callTool(memberToken, path, "status", { machine: "studio pc" });
     expect(status.value).toMatchObject({ machine: { online: true }, live: { container: "running" } });
+
+    const diagnosed = await callTool(memberToken, path, "diagnose", {});
+    expect(diagnosed.value).toMatchObject({ online: true, machine: { name: "Studio PC" }, summary: "All checks passed.", checks: [{ id: "docker" }] });
 
     const viewerToken = await connectAgent(viewer, spaceId);
     expect((await callTool(viewerToken, path, "exec", { command: "ls" })).value.error.code).toBe("forbidden");
@@ -160,7 +164,7 @@ describe("machine space", () => {
     const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { network: false } });
     expect(patched.status).toBe(200);
     await settle();
-    expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false } });
+    expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false, backend: "docker" } });
 
     const removed = await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${machineId}`, {});
     expect(removed.status).toBe(200);
@@ -169,5 +173,99 @@ describe("machine space", () => {
     const again = await request(`/machines/${machineId}/connect`, { headers: { upgrade: "websocket", authorization: `Bearer ${secret}` } });
     expect(again.status).toBe(401);
     expect((await apiCall<{ machines: unknown[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines).toEqual([]);
+  });
+
+  it("pairs from the computer: the connector shows a code, the owner enters it, the connector gets its secret", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const member = await addMember(owner, spaceId, "member", "Sam");
+    const post = (path: string, body: unknown) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    const asked = await post("/machines/requests", { host: { hostname: "omen", os: "Windows 10.0.26100", arch: "x64", connectorVersion: "0.9.0" } });
+    expect(asked.status).toBe(201);
+    const ask = await asked.json<{ requestId: string; code: string; token: string; expiresAt: number; url: string }>();
+    expect(ask.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    expect(ask.url).toContain("/spaces");
+
+    const poll = () => post(`/machines/requests/${ask.requestId}/poll`, { token: ask.token });
+    expect(await (await poll()).json()).toMatchObject({ status: "pending" });
+    expect((await post(`/machines/requests/${ask.requestId}/poll`, { token: "wrong-token-123" })).status).toBe(404);
+
+    expect((await apiCall(member, "POST", `/spaces/${spaceId}/machines/claim`, { code: ask.code })).status).toBe(403);
+    expect((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: "ZZZZ-ZZZZ" })).status).toBe(404);
+    const claimed = await apiCall<{ id: string; name: string; host: { hostname: string } }>(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: ask.code.toLowerCase() });
+    expect(claimed.status, JSON.stringify(claimed.body)).toBe(201);
+    expect(claimed.body).toMatchObject({ name: "omen", host: { hostname: "omen" } });
+    expect((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: ask.code })).status).toBe(404);
+
+    const approved = await (await poll()).json<{ status: string; machineId: string; name: string; secret: string; spaceName: string }>();
+    expect(approved).toMatchObject({ status: "approved", machineId: claimed.body.id, name: "omen", spaceName: "Home lab" });
+    expect(approved.secret.length).toBeGreaterThan(30);
+    expect((await poll()).status).toBe(404); // the secret is handed out once
+
+    const check = await request(`/machines/${approved.machineId}/check`, { headers: { authorization: `Bearer ${approved.secret}` } });
+    expect(check.status).toBe(200);
+    expect(await check.json()).toMatchObject({ name: "omen", settings: { backend: "docker" } });
+    expect((await request(`/machines/${approved.machineId}/check`, { headers: { authorization: "Bearer nope" } })).status).toBe(401);
+
+    const { ws } = await connect(approved.machineId, approved.secret);
+    const list = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
+    expect(list.body.machines[0]).toMatchObject({ name: "omen", paired: true, online: true, host: { hostname: "omen" } });
+    const activity = await apiCall<{ items: { summary: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
+    expect(activity.body.items.map((i) => i.summary)).toContain("Machine omen is now connected to omen");
+    ws.close();
+  });
+
+  it("serves connector downloads, install scripts and offline diagnosis", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const added = await apiCall<{ commands: { unix: string; windows: string }; connector: { downloads: { target: string; url: string }[] } }>(owner, "POST", `/spaces/${spaceId}/machines`, { name: "Mac" });
+    expect(added.body.commands.unix).toMatch(/^curl -fsSL .*\/connector\/install\.sh \| sh -s -- pair [0-9A-Z]{4}-[0-9A-Z]{4} --server /);
+    expect(added.body.commands.windows).toContain("/connector/install.ps1");
+    expect(added.body.connector.downloads.map((d) => d.target)).toContain("osx-arm64");
+
+    const download = await request("/connector/download/osx-arm64", { redirect: "manual" });
+    expect(download.status).toBe(302);
+    expect(download.headers.get("location")).toMatch(/^https:\/\/github\.com\/LittleLittleCloud\/agent-space\/releases\/(latest\/download|download\/v[^/]+)\/msc-osx-arm64$/);
+    expect((await request("/connector/download/win-x64", { redirect: "manual" })).headers.get("location")).toMatch(/msc-win-x64\.exe$/);
+    expect((await request("/connector/download/plan9")).status).toBe(404);
+
+    const latest = await (await request("/connector/latest")).json<{ version: string | null; releasesUrl: string }>();
+    expect(latest.releasesUrl).toContain("/releases");
+    expect(latest.version === null || /^\d+\.\d+\.\d+/.test(latest.version)).toBe(true);
+
+    const sh = await (await request("/connector/install.sh")).text();
+    expect(sh).toContain("/connector/download/$os-$arch");
+    expect(sh.startsWith("#!/bin/sh")).toBe(true);
+    expect(await (await request("/connector/install.ps1")).text()).toContain("/connector/download/win-$arch");
+
+    const ownerToken = await connectAgent(owner, spaceId);
+    const diagnosed = await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "diagnose", { machine: "Mac" });
+    expect(diagnosed.value).toMatchObject({ online: false, summary: "Not paired yet." });
+
+    const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${(await apiCall<{ machines: { id: string }[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]!.id}`, { settings: { backend: "vm" } });
+    expect(patched.status).toBe(400); // only docker exists so far
+  });
+
+  it("rate-limits pairing with Cloudflare's rate limiter: 429 with Retry-After", async () => {
+    const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
+    const ask = () => request("/machines/requests", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ host: { hostname: "x" } }) });
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await ask()).status);
+    expect(statuses.slice(0, 10).every((s) => s === 201)).toBe(true);
+    const limited = await ask();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(await limited.json()).toMatchObject({ error: { code: "rate_limited", retryAfter: 60 } });
+    // Another address isn't affected.
+    const other = await request("/machines/requests", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.7" }, body: JSON.stringify({}) });
+    expect(other.status).toBe(201);
+
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const claims: number[] = [];
+    for (let i = 0; i < 11; i++) claims.push((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: "ZZZZ-ZZZZ" })).status);
+    expect(claims.slice(0, 10).every((s) => s === 404)).toBe(true);
+    expect(claims[10]).toBe(429);
   });
 });

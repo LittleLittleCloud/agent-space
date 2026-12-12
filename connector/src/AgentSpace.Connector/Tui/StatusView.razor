@@ -1,0 +1,85 @@
+@inject TuiModel Model
+
+@if (Model.Config is { } config)
+{
+    var settings = config.Settings ?? new MachineSettings();
+    var state = Model.State;
+    var online = state is { IsFresh: true, Connected: true };
+    <Section Title="This computer">
+        <Field Label="Machine" Value="@($"{config.Name}  {config.MachineId[..Math.Min(8, config.MachineId.Length)]}")" />
+        <Field Label="Server" Value="@config.Server" />
+        <Field Label="Folder" Value="@($"{TuiText.Middle(Paths.WorkspaceDir(config.Name), 70)}  → /workspace")" />
+        <Field Label="Settings" Value="@($"{(state?.Settings ?? settings)}{(state?.PendingSettings == true ? "  · changes wait for running jobs" : "")}")" />
+        <Field Label="Shares" Value="@(config.Shares.Count == 0 ? "none" : string.Join(", ", config.Shares.Select(s => s.Name + (s.Write ? " (rw)" : ""))))" />
+    </Section>
+    <Section Title="Connection">
+        <Field Label="Online" Value="@Cli.DescribeConnection(config)" Color="@(online ? Theme.Ok : Theme.Warn)" />
+        <Field Label="Service" Value="@(Model.Service is { } svc ? $"{svc.Kind}: {svc.Detail}" : "checking…")" Color="@(Model.Service is { Running: false } ? Theme.Warn : null)" />
+        <Field Label="Backend" Value="@($"{state?.Backend ?? settings.BackendId} · {(state is { IsFresh: true } ? (state.BackendReady ? "ready" : "not ready") : "unknown")}")" />
+        @if (state?.BackendError is { } error)
+        {
+            <Field Label="" Value="@error" Color="@Theme.Error" />
+        }
+    </Section>
+    <Section Title="@($"Running jobs · {Model.Jobs.Count}")">
+        @if (Model.Jobs.Count == 0)
+        {
+            <Markup Content="Nothing running." Foreground="@Theme.Faint" />
+        }
+        @foreach (var job in Model.Jobs.Take(8))
+        {
+            var command = (string?)job["command"] ?? "";
+            <Columns>
+                <Markup Content="@($"{Diagnostics.Ago((long?)job["startedAt"] ?? 0),-10}")" Foreground="@Theme.Faint" />
+                <Markup Content="@($"{(string?)job["actor"]?["displayName"] ?? "",-12}")" Foreground="@Theme.Dim" />
+                <Markup Content="@(command.Length > 70 ? command[..70] + "…" : command)" />
+            </Columns>
+        }
+    </Section>
+    <Columns>
+        @if (Model.Service is { Installed: true })
+        {
+            <Action Label="Restart service" OnClick="Restart" />
+        }
+        else
+        {
+            <Action Label="Install service" OnClick="Install" Primary="true" />
+        }
+        <Action Label="Run doctor" OnClick="@(() => OnNavigate.InvokeAsync("doctor"))" />
+        @if (busy)
+        {
+            <Spinner Message="Working…" />
+        }
+    </Columns>
+    <Markup Content=" " />
+}
+
+@code {
+    [Parameter] public EventCallback<string> OnNavigate { get; set; }
+
+    /// <summary>Changes on every refresh so this view re-renders with the new state.</summary>
+    [Parameter] public int Tick { get; set; }
+    private bool busy;
+
+    private Task Restart() => Act(async () => { await Service.Restart(); Model.Say("Restarted the service."); });
+
+    private Task Install() => Act(async () => Model.Say($"Installed {await Service.Install()}."));
+
+    private async Task Act(Func<Task> action)
+    {
+        busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            busy = false;
+            await Model.Refresh(force: true);
+        }
+    }
+}

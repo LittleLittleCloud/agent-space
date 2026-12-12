@@ -1,0 +1,11 @@
+@* A small dim caps label over a block of rows; no box around it. *@
+<Rows>
+    <Markup Content="@Title.ToUpperInvariant()" Foreground="@Theme.Dim" Decoration="@Decoration.Bold" />
+    @ChildContent
+    <Markup Content=" " />
+</Rows>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

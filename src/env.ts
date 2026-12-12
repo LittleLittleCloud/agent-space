@@ -18,6 +18,8 @@ export type Env = {
   IMAGES: ImagesBinding;
   /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */
   MACHINE: DurableObjectNamespace<import("./spaces/machine/do").MachineDO>;
+  /** Workers Rate Limiting for the pairing endpoints (wrangler.jsonc › ratelimits); absent → not limited. */
+  PAIRING_LIMIT?: RateLimit;
   EMAIL: SendEmail;
   APP_URL: string;
   APP_ENVIRONMENT: string;

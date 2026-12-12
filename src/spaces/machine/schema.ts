@@ -27,3 +27,21 @@ export const machine = sqliteTable(
   },
   (t) => [index("machine_space_idx").on(t.spaceId)],
 );
+
+/**
+ * Pairing that starts on the computer: the connector asks for a code (`POST /machines/requests`),
+ * shows it, and polls with `token` while the space owner enters the code on the space page. Entering
+ * it creates the machine and sets `machineId`; the next poll hands the connector its secret and the
+ * request is deleted. Valid for 10 minutes.
+ */
+export const machineRequest = sqliteTable("machine_request", {
+  id: text("id").primaryKey(),
+  codeHash: text("code_hash").notNull().unique(),
+  tokenHash: text("token_hash").notNull(),
+  /** JSON: what the connector reported (hostname, os, arch, connector version), shown to the owner. */
+  hostInfo: text("host_info").notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  /** Set when the owner entered the code: the machine it became. */
+  machineId: text("machine_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
