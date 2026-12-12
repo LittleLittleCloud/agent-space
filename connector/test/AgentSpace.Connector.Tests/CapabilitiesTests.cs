@@ -106,12 +106,18 @@ public class CapabilitiesTests
             var opened = await browser.Open("https://example.com/");
             Assert.Equal(42, (long)opened["spaceId"]!);
             Assert.Equal("https://example.com/", (string?)opened["url"]);
-            Assert.Equal(42, browser.SavedSpace);
-            Assert.Contains("taskSpace(\"agent-space Test Mac\")", File.ReadAllText(Path.Combine(dir, "last.js")));
+            Assert.Equal("p1", browser.SavedPage);
 
             var snap = await browser.Snapshot(full: true);
             Assert.Contains("textbox [ref=21]", (string?)snap["snapshot"]);
-            Assert.Contains("taskSpace(42)", File.ReadAllText(Path.Combine(dir, "last.js")));
+
+            // Handed to the person: other actions say so; open takes it back and moves to the page they used.
+            await browser.HandOff();
+            var waiting = await Assert.ThrowsAsync<JobError>(() => browser.Snapshot(false));
+            Assert.Contains("handed to the person", waiting.Message);
+            var back = await browser.Open(null);
+            Assert.Equal("p3", (string?)back["page"]);
+            Assert.Equal("p3", browser.SavedPage);
 
             const string sneaky = "\"); require('fs').writeFileSync('/tmp/pwned', ''); (\"";
             await browser.Fill("@21", sneaky);
@@ -125,11 +131,15 @@ public class CapabilitiesTests
             Assert.Contains("no element #missing", error.Message);
 
             await browser.Finish();
-            Assert.Null(browser.SavedSpace);
+            Assert.Null(browser.SavedPage);
+            await browser.Open(null);
 
             var calls = File.ReadAllLines(Path.Combine(dir, "calls.log"));
             Assert.Contains(calls, c => c == $"fill @21 {sneaky}");
+            Assert.Equal(["create agent-space Test Mac", "goto p1 https://example.com/", "use agent-space Test Mac"], calls.Take(3).ToArray());
+            Assert.Contains("takeover agent-space Test Mac", calls);
             Assert.Contains("finish", calls);
+            Assert.Equal("create agent-space Test Mac", calls[^1]);
             Assert.Contains((await browser.Diagnose()), c => c.Status == CheckStatus.Ok);
         }
         finally
@@ -139,40 +149,55 @@ public class CapabilitiesTests
         }
     }
 
-    /// <summary>A stand-in for ego-browser: runs the script in Node against a stub of the TaskSpace/Page API.</summary>
+    /// <summary>A stand-in for ego-browser: runs the script as an ES module in Node against a stub of the 2.3 TaskSpace/Page API.</summary>
     private static string FakeEgoBrowser(string dir)
     {
-        File.WriteAllText(Path.Combine(dir, "prelude.js"), $$"""
-            const fs = require('fs');
-            const log = (s) => fs.appendFileSync({{System.Text.Json.JsonSerializer.Serialize(Path.Combine(dir, "calls.log"))}}, s + "\n");
+        string J(string v) => System.Text.Json.JsonSerializer.Serialize(v);
+        File.WriteAllText(Path.Combine(dir, "prelude.mjs"), $$"""
+            const fs = await import("node:fs");
+            const log = (s) => fs.appendFileSync({{J(Path.Combine(dir, "calls.log"))}}, s + "\n");
+            const spacesFile = {{J(Path.Combine(dir, "spaces.json"))}};
+            const spaces = () => (fs.existsSync(spacesFile) ? JSON.parse(fs.readFileSync(spacesFile, "utf8")) : []);
+            const save = (list) => fs.writeFileSync(spacesFile, JSON.stringify(list));
             let current = "about:blank";
-            const page = {
-              label: "p1",
-              url: () => current,
+            const makePage = (label) => ({
+              label,
+              url: async () => current,
               title: async () => "Example",
-              goto: async (u) => { current = u; log("goto " + u); },
+              goto: async (u) => { current = u; log("goto " + label + " " + u); },
               snapshot: async (o) => { log("snapshot " + JSON.stringify(o ?? null)); return "textbox [ref=21]"; },
               fill: async (t, v) => log("fill " + t + " " + v),
               click: async (t) => { if (t === "#missing") throw new Error("no element #missing"); log("click " + t); },
               waitForSelector: async (s) => log("wait " + s),
-              screenshot: async ({ path }) => fs.writeFileSync(path, Buffer.from("{{OnePixelPng}}", "base64")),
-              evaluate: async (fn, arg) => { globalThis.document = { title: "Example" }; return fn(arg); },
-            };
-            globalThis.taskSpace = async (ref) => ({
-              spaceId: typeof ref === "number" ? ref : 42,
-              page: async (label) => page,
-              newPage: async () => page,
-              finish: async () => log("finish"),
-              handOff: async () => log("handoff"),
+              screenshot: async ({ path }) => { fs.writeFileSync(path, Buffer.from("{{OnePixelPng}}", "base64")); return path; },
+              evaluate: async (src) => { if (typeof src !== "string") throw new Error("expected a string"); globalThis.document = { title: "Example" }; return (0, eval)(src); },
             });
+            const makeTask = (s) => ({
+              spaceId: s.id, name: s.name, ownership: s.ownership,
+              page: (label) => makePage(label),
+              userPage: () => makePage("p3"),
+              newPage: async () => makePage("p2"),
+              finish: async () => { save(spaces().filter((x) => x.id !== s.id)); log("finish"); },
+              handOff: async () => { save(spaces().map((x) => (x.id === s.id ? { ...x, ownership: "agentDelegatedToUser" } : x))); log("handoff"); },
+            });
+            const find = (name) => spaces().find((x) => x.name === name);
+            globalThis.listTaskSpaces = async () => spaces();
+            globalThis.createTaskSpace = async (name) => { const s = { id: 42, name, ownership: "agent" }; save([...spaces(), s]); log("create " + name); return makeTask(s); };
+            globalThis.useTaskSpace = async (name) => { log("use " + name); return makeTask(find(name)); };
+            globalThis.claimTaskSpace = async (name) => makeTask(find(name));
+            globalThis.takeOverTaskSpace = async (name) => {
+              save(spaces().map((x) => (x.name === name ? { ...x, ownership: "agent" } : x)));
+              log("takeover " + name);
+              return makeTask(find(name));
+            };
             """);
         var script = Path.Combine(dir, "ego-browser");
         File.WriteAllText(script, $"""
             #!/bin/sh
-            if [ "$1" = "skill" ]; then echo "guide"; echo "{EgoBrowser.GuideEnd}"; exit 0; fi
+            if [ "$1" = "skill" ]; then echo "guide"; echo "{EgoBrowser.GuideEnd} v2.3.1"; exit 0; fi
             cat > "{dir}/last.js"
-            cat "{dir}/prelude.js" "{dir}/last.js" > "{dir}/run.js"
-            exec node "{dir}/run.js"
+            cat "{dir}/prelude.mjs" "{dir}/last.js" > "{dir}/run.mjs"
+            exec node "{dir}/run.mjs"
             """);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;

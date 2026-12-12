@@ -1,10 +1,12 @@
 // Browser use through ego lite (https://github.com/citrolabs/ego-lite), a desktop Chromium for agents
-// on macOS and Windows. Its CLI runs JavaScript from stdin (ego-browser nodejs) against Task Spaces and
-// Pages. msc writes every script itself from a fixed set of actions, so the space never gets to run
-// arbitrary Node.js on the computer; only Evaluate's expression is the caller's, and it runs inside the page.
+// on macOS and Windows. Its CLI runs a JavaScript module from stdin (ego-browser nodejs) against Task
+// Spaces and Pages (usage guide 2.3: createTaskSpace / useTaskSpace / claimTaskSpace / takeOverTaskSpace
+// by name, task.page(label)). msc writes every script itself from a fixed set of actions, so the space
+// never gets to run arbitrary Node.js on the computer; only Evaluate's expression is the caller's, and it
+// runs inside the page.
 //
-// Each machine gets one Space (named after the machine, resumed by its id, kept in browser.json).
-// Results come back on one stdout line starting with "@@msc ".
+// Each machine gets one Space, named after the machine; the label of the Page in use is kept in
+// browser.json. Results come back on one stdout line starting with "@@msc ".
 using System.Text.Json.Nodes;
 
 namespace AgentSpace.Connector;
@@ -19,23 +21,39 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
 
     public string Where => "host";
 
-    /// <summary>MSC_EGO_BROWSER overrides the CLI (tests use a fake one).</summary>
-    public static string? Cli => Environment.GetEnvironmentVariable("MSC_EGO_BROWSER") is { Length: > 0 } path ? path : Proc.Which("ego-browser");
+    /// <summary>The Space's name: one per machine.</summary>
+    public string SpaceName => $"agent-space {machineName}";
 
-    public static string StateFile => Path.Combine(Paths.Home, "browser.json");
-
-    internal long? SavedSpace
+    /// <summary>
+    /// MSC_EGO_BROWSER overrides the CLI (tests use a fake one). ego lite puts it in ~/.local/bin, which a
+    /// login service's PATH often lacks, so look there too.
+    /// </summary>
+    public static string? Cli
     {
         get
         {
-            try { return (long?)(JsonNode.Parse(File.ReadAllText(StateFile)) as JsonObject)?[machineId]; }
+            if (Environment.GetEnvironmentVariable("MSC_EGO_BROWSER") is { Length: > 0 } path) return path;
+            if (Proc.Which("ego-browser") is { } found) return found;
+            var local = Path.Combine(Paths.UserHome, ".local", "bin", OperatingSystem.IsWindows() ? "ego-browser.exe" : "ego-browser");
+            return File.Exists(local) ? local : null;
+        }
+    }
+
+    public static string StateFile => Path.Combine(Paths.Home, "browser.json");
+
+    /// <summary>The label of the Page msc works in (p1 unless a hand-back moved it), or null before the first open.</summary>
+    internal string? SavedPage
+    {
+        get
+        {
+            try { return (string?)(JsonNode.Parse(File.ReadAllText(StateFile)) as JsonObject)?[machineId]?["page"]; }
             catch { return null; }
         }
         set
         {
             JsonObject all;
             try { all = JsonNode.Parse(File.ReadAllText(StateFile)) as JsonObject ?? []; } catch { all = []; }
-            if (value is null) all.Remove(machineId); else all[machineId] = value;
+            if (value is null) all.Remove(machineId); else all[machineId] = new JsonObject { ["space"] = SpaceName, ["page"] = value };
             Directory.CreateDirectory(Paths.Home);
             File.WriteAllText(StateFile, all.ToJsonString());
         }
@@ -44,31 +62,41 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
     /// <summary>A JavaScript literal for a value (strings are JSON-escaped, so they can't break out).</summary>
     internal static string Js(string? value) => value is null ? "null" : JsonValue.Create(value).ToJsonString();
 
-    /// <summary>The script around one action: opens the Space and page p1, runs the body, prints the result.</summary>
-    internal string Script(string body)
+    /// <summary>
+    /// The script around one action: finds the machine's Space by name (creates it, claims it back after
+    /// finish, or, only for open, takes it over after a hand-off), picks the Page, runs the body, prints the result.
+    /// </summary>
+    internal string Script(string body, bool takeOver)
     {
-        var space = SavedSpace is { } id ? id.ToString() : Js($"agent-space {machineName}");
         return $$"""
             const __out = (r) => console.log({{Js(Marker)}} + JSON.stringify(r));
-            (async () => {
-              try {
-                const task = await taskSpace({{space}});
-                let page;
-                try { page = await task.page("p1"); } catch { page = null; }
-                if (!page) page = await task.newPage();
-                const info = async (extra) => ({ spaceId: task.spaceId, url: page.url(), title: await page.title(), ...extra });
-                {{body}}
-              } catch (e) {
-                __out({ error: String((e && e.message) || e) });
+            try {
+              const NAME = {{Js(SpaceName)}};
+              const entry = (await listTaskSpaces()).find((s) => s.name === NAME);
+              let task = null, page = null;
+              if (!entry) task = await createTaskSpace(NAME);
+              else if (entry.ownership === "user") task = await claimTaskSpace(NAME);
+              else if (entry.ownership === "agentDelegatedToUser") {
+                if ({{(takeOver ? "true" : "false")}}) { task = await takeOverTaskSpace(NAME); page = task.userPage(); }
               }
-            })();
+              else task = await useTaskSpace(NAME);
+              if (!task) {
+                __out({ error: "The browser is handed to the person at the computer. Once they say they are done, call open to take it back." });
+              } else {
+                page = page ?? task.page({{Js(SavedPage ?? "p1")}});
+                const info = async (extra) => ({ spaceId: task.spaceId, page: page.label, url: await page.url(), title: await page.title(), ...extra });
+                {{body}}
+              }
+            } catch (e) {
+              __out({ error: String((e && e.message) || e) });
+            }
             """;
     }
 
-    internal async Task<JsonObject> Run(string body, int timeoutMs = 60_000)
+    internal async Task<JsonObject> Run(string body, int timeoutMs = 60_000, bool takeOver = false)
     {
         var cli = Cli ?? throw new JobError("browser", "ego lite's ego-browser command is not on this computer. Install ego lite (https://github.com/citrolabs/ego-lite) and run: msc allow browser");
-        var result = await Proc.Run(cli, ["nodejs"], TimeSpan.FromMilliseconds(timeoutMs), stdin: Script(body));
+        var result = await Proc.Run(cli, ["nodejs"], TimeSpan.FromMilliseconds(timeoutMs), stdin: Script(body, takeOver));
         var line = result.Stdout.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(Marker));
         if (line is null)
         {
@@ -77,13 +105,13 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
         }
         var answer = JsonNode.Parse(line[Marker.Length..]) as JsonObject ?? throw new JobError("browser", "ego-browser sent an unreadable result.");
         if ((string?)answer["error"] is { } error) throw new JobError("browser", error);
-        if ((long?)answer["spaceId"] is { } spaceId && spaceId != SavedSpace) SavedSpace = spaceId;
+        if ((string?)answer["page"] is { Length: > 0 } label && label != SavedPage) SavedPage = label;
         return answer;
     }
 
     public Task<JsonObject> Open(string? url) => Run(url is null
         ? "__out(await info({}));"
-        : $"await page.goto({Js(url)}); __out(await info({{}}));");
+        : $"await page.goto({Js(url)}); __out(await info({{}}));", takeOver: true);
 
     public Task<JsonObject> Goto(string url) => Run($"await page.goto({Js(url)}); __out(await info({{}}));");
 
@@ -123,7 +151,7 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
     }
 
     public Task<JsonObject> Evaluate(string expression) => Run($$"""
-        const value = await page.evaluate((src) => { const v = (0, eval)(src); return v; }, {{Js(expression)}});
+        const value = await page.evaluate({{Js(expression)}});
         let json;
         try { json = JSON.parse(JSON.stringify(value ?? null)); } catch { json = String(value); }
         __out(await info({ value: json }));
@@ -142,7 +170,7 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
             await task.finish({ keep: [] });
             __out({ spaceId, finished: true });
             """);
-        SavedSpace = null;
+        SavedPage = null;
         return result;
     }
 
@@ -157,8 +185,8 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
         }
         var guide = await Proc.Run(cli, ["skill"], TimeSpan.FromSeconds(30));
         checks.Add(guide.Stdout.Contains(GuideEnd)
-            ? Check.Ok("browser", "Browser use", $"ego lite answers ({cli}){(SavedSpace is { } id ? $"; Space {id}" : "")}")
-            : Check.Fail("browser", "Browser use", $"ego-browser skill didn't finish its guide (exit {guide.Code}).", "Open ego lite once, then run: ego-browser skill"));
+            ? Check.Ok("browser", "Browser use", $"ego lite answers ({cli}); Space \"{SpaceName}\"")
+            : Check.Fail("browser", "Browser use", $"ego-browser skill didn't finish its guide (exit {guide.Code}): {(guide.Stdout.Length > 200 ? guide.Stdout[..200] : guide.Stdout)}", "Open ego lite and finish its onboarding, then run: ego-browser skill"));
         return checks;
     }
 }
