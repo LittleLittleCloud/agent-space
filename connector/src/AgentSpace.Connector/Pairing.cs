@@ -18,14 +18,26 @@ public static class Http
         return client;
     }
 
-    public static async Task<(HttpStatusCode Status, JsonNode? Body)> PostJson(HttpClient http, string url, JsonObject body, CancellationToken ct = default)
+    public static async Task<(HttpStatusCode Status, JsonNode? Body)> PostJson(HttpClient http, string url, JsonObject body, CancellationToken ct = default, Action<string>? onWait = null)
     {
-        using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
-        using var response = await http.PostAsync(url, content, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
-        JsonNode? parsed = null;
-        try { parsed = JsonNode.Parse(text); } catch { /* not JSON */ }
-        return (response.StatusCode, parsed);
+        for (var attempt = 0; ; attempt++)
+        {
+            using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync(url, content, ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            JsonNode? parsed = null;
+            try { parsed = JsonNode.Parse(text); } catch { /* not JSON */ }
+            // Rate limited (Cloudflare's limiter answers 429 + Retry-After): wait once, then give up with its message.
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt == 0)
+            {
+                var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(60);
+                if (wait > TimeSpan.FromMinutes(2)) wait = TimeSpan.FromMinutes(2);
+                (onWait ?? (_ => { }))($"Too many pairing attempts from this network; trying again in {wait.TotalSeconds:0} s…");
+                await Task.Delay(wait, ct);
+                continue;
+            }
+            return (response.StatusCode, parsed);
+        }
     }
 
     public static string ErrorMessage(JsonNode? body, HttpStatusCode status, string fallback) =>
@@ -61,19 +73,19 @@ public static class Pairing
     }
 
     /// <summary>Web first: redeems the code from the space page.</summary>
-    public static async Task<Paired> RedeemCode(string server, string code)
+    public static async Task<Paired> RedeemCode(string server, string code, Action<string>? onWait = null)
     {
         using var http = Http.Client(TimeSpan.FromSeconds(30));
-        var (status, body) = await Reach(server, () => Http.PostJson(http, $"{server}/machines/pair", new JsonObject { ["code"] = code, ["host"] = HostFacts.Info(null) }));
+        var (status, body) = await Reach(server, () => Http.PostJson(http, $"{server}/machines/pair", new JsonObject { ["code"] = code, ["host"] = HostFacts.Info(null) }, onWait: onWait));
         if (status != HttpStatusCode.OK) throw new UserError(Http.ErrorMessage(body, status, "Pairing failed"));
         return await Complete(server, body!);
     }
 
     /// <summary>Computer first: asks the server for a code to enter on the space page.</summary>
-    public static async Task<PairingCode> RequestCode(string server)
+    public static async Task<PairingCode> RequestCode(string server, Action<string>? onWait = null)
     {
         using var http = Http.Client(TimeSpan.FromSeconds(30));
-        var (status, body) = await Reach(server, () => Http.PostJson(http, $"{server}/machines/requests", new JsonObject { ["host"] = HostFacts.Info(null) }));
+        var (status, body) = await Reach(server, () => Http.PostJson(http, $"{server}/machines/requests", new JsonObject { ["host"] = HostFacts.Info(null) }, onWait: onWait));
         if (status == HttpStatusCode.NotFound && body?["error"] is null)
             throw new UserError($"{server} doesn't support pairing from the computer yet. Add the computer on the space page and run: msc pair <CODE> --server {server}");
         if (status != HttpStatusCode.Created) throw new UserError(Http.ErrorMessage(body, status, "Couldn't get a pairing code"));

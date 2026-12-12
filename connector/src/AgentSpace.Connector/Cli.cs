@@ -93,11 +93,11 @@ public static class Cli
         Paired paired;
         if (code is not null)
         {
-            paired = await Pairing.RedeemCode(server, code);
+            paired = await Pairing.RedeemCode(server, code, Console.WriteLine);
         }
         else
         {
-            var request = await Pairing.RequestCode(server);
+            var request = await Pairing.RequestCode(server, Console.WriteLine);
             Console.WriteLine();
             Console.WriteLine($"  Pairing code:  {request.Code}");
             Console.WriteLine();

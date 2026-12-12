@@ -246,4 +246,26 @@ describe("machine space", () => {
     const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${(await apiCall<{ machines: { id: string }[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]!.id}`, { settings: { backend: "vm" } });
     expect(patched.status).toBe(400); // only docker exists so far
   });
+
+  it("rate-limits pairing with Cloudflare's rate limiter: 429 with Retry-After", async () => {
+    const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
+    const ask = () => request("/machines/requests", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ host: { hostname: "x" } }) });
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await ask()).status);
+    expect(statuses.slice(0, 10).every((s) => s === 201)).toBe(true);
+    const limited = await ask();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(await limited.json()).toMatchObject({ error: { code: "rate_limited", retryAfter: 60 } });
+    // Another address isn't affected.
+    const other = await request("/machines/requests", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.7" }, body: JSON.stringify({}) });
+    expect(other.status).toBe(201);
+
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const claims: number[] = [];
+    for (let i = 0; i < 11; i++) claims.push((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: "ZZZZ-ZZZZ" })).status);
+    expect(claims.slice(0, 10).every((s) => s === 404)).toBe(true);
+    expect(claims[10]).toBe(429);
+  });
 });

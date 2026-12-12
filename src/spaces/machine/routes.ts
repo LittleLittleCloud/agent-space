@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import * as z from "zod/v4";
 
 import type { SessionUser } from "../../auth";
@@ -95,6 +95,42 @@ function publicMachine(row: typeof machine.$inferSelect, live: { online: boolean
 }
 
 // ---------------------------------------------------------------------------
+// Rate limits: Cloudflare's Workers Rate Limiting binding (PAIRING_LIMIT, 10 per 60 s per key and
+// location). Codes are 40 bits and live 10 minutes, so this mainly stops brute force and floods.
+// ---------------------------------------------------------------------------
+
+export const RETRY_AFTER_S = 60;
+
+type LimitKey = (c: Context<{ Bindings: Env; Variables: any }>) => string | null;
+
+/** By client address; Cloudflare always sets cf-connecting-ip in production (local tests don't, and aren't limited). */
+const byIp = (scope: string): LimitKey => (c) => {
+  const ip = c.req.header("cf-connecting-ip");
+  return ip ? `${scope}:ip:${ip}` : null;
+};
+
+/** By signed-in user. */
+const byUser = (scope: string): LimitKey => (c) => {
+  const user = c.get("user") as SessionUser | undefined;
+  return user ? `${scope}:user:${user.id}` : null;
+};
+
+/** Hono middleware: answers 429 with Retry-After once the key is over the limit. */
+function pairingLimit(keyOf: LimitKey): MiddlewareHandler<{ Bindings: Env; Variables: any }> {
+  return async (c, next) => {
+    const key = keyOf(c);
+    if (key && c.env.PAIRING_LIMIT) {
+      const { success } = await c.env.PAIRING_LIMIT.limit({ key });
+      if (!success) {
+        c.header("retry-after", String(RETRY_AFTER_S));
+        return c.json(new SpaceError("rate_limited", `Too many pairing attempts. Wait a minute and try again.`, { retryAfter: RETRY_AFTER_S }).toJSON(), 429);
+      }
+    }
+    await next();
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Web app (session; mounted under /api by routes/api.ts)
 // ---------------------------------------------------------------------------
 
@@ -174,7 +210,7 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/pairing", async (c) => {
  * Pairing that started on the computer: the owner enters the code the connector shows. This creates
  * the machine; the connector's next poll receives its secret (see POST /machines/requests).
  */
-machineApi.post("/spaces/:spaceId/machines/claim", async (c) => {
+machineApi.post("/spaces/:spaceId/machines/claim", pairingLimit(byUser("claim")), async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   requireOwner(actor.role);
   const parsed = z.object({ code: z.string().min(8).max(20), name: nameInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
@@ -261,7 +297,7 @@ const hostInfoInput = z
   .partial();
 
 /** Trades a one-time pairing code for the machine's long-lived secret. */
-connectorRoutes.post("/machines/pair", async (c) => {
+connectorRoutes.post("/machines/pair", pairingLimit(byIp("pair")), async (c) => {
   const parsed = z.object({ code: z.string().min(8).max(20), host: hostInfoInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) throw new SpaceError("invalid_input", "Send { code } from the space's web page.");
   const now = new Date();
@@ -298,7 +334,7 @@ connectorRoutes.post("/machines/pair", async (c) => {
 });
 
 /** Pairing from the computer, step 1: a code for the connector to show. No session: anyone may ask; only an owner can claim it. */
-connectorRoutes.post("/machines/requests", async (c) => {
+connectorRoutes.post("/machines/requests", pairingLimit(byIp("request")), async (c) => {
   const parsed = z.object({ host: hostInfoInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) throw new SpaceError("invalid_input", "Send { host }.");
   const now = Date.now();

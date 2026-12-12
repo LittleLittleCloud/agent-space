@@ -73,7 +73,7 @@
         {
             var url = Pairing.NormalizeServer(server);
             await RequireDocker();
-            request = await Pairing.RequestCode(url);
+            request = await Pairing.RequestCode(url, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
             step = Step.Waiting;
             StateHasChanged();
             waiting = new CancellationTokenSource();
@@ -91,7 +91,7 @@
             step = Step.Working;
             status = "Pairing…";
             StateHasChanged();
-            await Setup(await Pairing.RedeemCode(url, pairingCode.Trim()));
+            await Setup(await Pairing.RedeemCode(url, pairingCode.Trim(), line => InvokeAsync(() => { status = line; StateHasChanged(); })));
         });
     }
 
