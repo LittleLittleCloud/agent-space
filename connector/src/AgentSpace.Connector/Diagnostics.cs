@@ -1,4 +1,4 @@
-// Checks behind `agent-space-connector doctor`, the TUI's Doctor tab and the `diagnose` method the
+// Checks behind `msc doctor`, the TUI's Doctor tab and the `diagnose` method the
 // space calls (the diagnose MCP tool). Each check says what it found and, when it isn't fine, what to do.
 using System.Diagnostics;
 using System.Net.Http.Headers;
@@ -45,12 +45,12 @@ public static class Diagnostics
         var config = ConfigStore.Load();
         if (config is null)
         {
-            Add(Check.Fail("pairing", "Pairing", $"Not paired ({Paths.ConfigFile} is missing).", "Run: agent-space-connector pair --server <url>"));
+            Add(Check.Fail("pairing", "Pairing", $"Not paired ({Paths.ConfigFile} is missing).", "Run: msc pair --server <url>"));
             return checks;
         }
         if (!config.IsPaired)
         {
-            Add(Check.Fail("pairing", "Pairing", "config.json has no machine secret.", "Pair again: agent-space-connector pair --server <url>"));
+            Add(Check.Fail("pairing", "Pairing", "config.json has no machine secret.", "Pair again: msc pair --server <url>"));
             return checks;
         }
         if (config.IsRemoved)
@@ -67,7 +67,7 @@ public static class Diagnostics
         foreach (var share in config.Shares)
         {
             if (!Directory.Exists(share.Path))
-                Add(Check.Warn($"share-{share.Name}", $"Share {share.Name}", $"{share.Path} no longer exists.", $"Run: agent-space-connector unshare {share.Name}"));
+                Add(Check.Warn($"share-{share.Name}", $"Share {share.Name}", $"{share.Path} no longer exists.", $"Run: msc unshare {share.Name}"));
         }
         Add(DiskCheck());
 
@@ -90,9 +90,9 @@ public static class Diagnostics
             var service = await Service.Status();
             Add(service switch
             {
-                { Installed: false } => Check.Warn("service", "Service", $"No {service.Kind} service is installed, so nothing connects at login.", "Run: agent-space-connector install"),
-                { Running: false } => Check.Fail("service", "Service", $"{service.Kind}: {service.Detail}.", "Run: agent-space-connector install (reinstalls and starts it), then check the log."),
-                _ when service.Detail.Contains("npx") => Check.Warn("service", "Service", $"{service.Kind}: {service.Detail}", "Run: agent-space-connector install"),
+                { Installed: false } => Check.Warn("service", "Service", $"No {service.Kind} service is installed, so nothing connects at login.", "Run: msc install"),
+                { Running: false } => Check.Fail("service", "Service", $"{service.Kind}: {service.Detail}.", "Run: msc install (reinstalls and starts it), then check the log."),
+                _ when service.Detail.Contains("npx") => Check.Warn("service", "Service", $"{service.Kind}: {service.Detail}", "Run: msc install"),
                 _ => Check.Ok("service", "Service", $"{service.Kind}: {service.Detail}"),
             });
             Add(ConnectionCheck(config));
@@ -143,11 +143,11 @@ public static class Diagnostics
     {
         var state = ConnectorState.Load();
         if (state is null || state.MachineId != config.MachineId)
-            return Check.Warn("connection", "Connection", "The connector hasn't reported yet (no state file).", "Start it: agent-space-connector install, or run it in the foreground: agent-space-connector run");
+            return Check.Warn("connection", "Connection", "The connector hasn't reported yet (no state file).", "Start it: msc install, or run it in the foreground: msc run");
         if (!state.IsFresh)
-            return Check.Fail("connection", "Connection", $"The connector stopped reporting {Ago(state.UpdatedAt)}.", "It isn't running. Restart the service: agent-space-connector install");
+            return Check.Fail("connection", "Connection", $"The connector stopped reporting {Ago(state.UpdatedAt)}.", "It isn't running. Restart the service: msc install");
         if (state.Version != Versions.Connector)
-            return Check.Warn("connection", "Connection", $"The running connector is {state.Version}, this one is {Versions.Connector}.", "Restart it to use this version: agent-space-connector install");
+            return Check.Warn("connection", "Connection", $"The running connector is {state.Version}, this one is {Versions.Connector}.", "Restart it to use this version: msc install");
         if (!state.Connected)
             return Check.Fail("connection", "Connection", $"Running but not connected: {state.LastError ?? state.LastDisconnect ?? "connecting"}.", "Check the server checks below and the log.");
         return Check.Ok("connection", "Connection", $"Connected since {DateTimeOffset.FromUnixTimeMilliseconds(state.ConnectedSince ?? state.UpdatedAt).LocalDateTime:g}");
@@ -187,7 +187,7 @@ public static class Diagnostics
             checks.Add((int)response.StatusCode switch
             {
                 200 => Check.Ok("auth", "Machine secret", $"Accepted for \"{(string?)body?["name"] ?? config.Name}\""),
-                401 => Check.Fail("auth", "Machine secret", (string?)body?["error"]?["message"] ?? "The server doesn't accept this machine's secret.", "The machine was removed or paired elsewhere. Pair again: agent-space-connector pair --server <url>"),
+                401 => Check.Fail("auth", "Machine secret", (string?)body?["error"]?["message"] ?? "The server doesn't accept this machine's secret.", "The machine was removed or paired elsewhere. Pair again: msc pair --server <url>"),
                 404 => Check.Warn("auth", "Machine secret", "This server can't check the secret (older version)."),
                 var code => Check.Warn("auth", "Machine secret", $"HTTP {code}"),
             });

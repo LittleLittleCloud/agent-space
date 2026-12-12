@@ -222,7 +222,7 @@ const diagnose: ReadTool<{ machine: typeof machineRef }> = {
         summary: "The connector is not connected.",
         hints: [
           "The computer may be asleep, shut down or offline.",
-          "On the computer, run: agent-space-connector doctor (or open agent-space-connector and pick Doctor).",
+          "On the computer, run: msc doctor (or open msc and pick Doctor).",
           "If the connector was never updated from the npx version, reinstall it with the command on the space page.",
         ],
       };
@@ -231,7 +231,7 @@ const diagnose: ReadTool<{ machine: typeof machineRef }> = {
       return { machine: known, online: true, ...(await callMachine(ctx, target, "diagnose", {}, 60_000)) };
     } catch (error) {
       if (error instanceof SpaceError && error.details?.reason === "unsupported") {
-        return { machine: known, online: true, summary: "This connector is too old to diagnose itself.", hints: ["Reinstall the connector with the command on the space page; it then also offers agent-space-connector doctor."] };
+        return { machine: known, online: true, summary: "This connector is too old to diagnose itself.", hints: ["Reinstall the connector with the command on the space page; it then also offers msc doctor."] };
       }
       throw error;
     }

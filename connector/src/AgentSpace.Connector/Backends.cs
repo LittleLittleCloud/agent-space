@@ -113,7 +113,7 @@ public sealed class DockerBackend : IExecutionBackend
         var tag = Docker.ImageTag();
         checks.Add(await Docker.ImageExists(tag)
             ? Check.Ok("image", "Work image", tag)
-            : Check.Warn("image", "Work image", $"{tag} is not built yet.", "The connector builds it on start; or run: agent-space-connector install"));
+            : Check.Warn("image", "Work image", $"{tag} is not built yet.", "The connector builds it on start; or run: msc install"));
 
         var container = await Docker.Inspect(config.MachineId);
         var name = Docker.ContainerName(config.MachineId);
@@ -134,7 +134,7 @@ public sealed class DockerBackend : IExecutionBackend
             var probe = await Docker.Run(["exec", name, "sh", "-c", "echo ok && test -w /workspace && test -w /jobs"], TimeSpan.FromSeconds(20));
             checks.Add(probe.Ok
                 ? Check.Ok("container-exec", "Run a command", "echo works; /workspace and /jobs are writable")
-                : Check.Fail("container-exec", "Run a command", probe.Stderr.Length > 0 ? probe.Stderr : $"exit code {probe.Code}", "Restart the service; if it persists, run: agent-space-connector uninstall, then pair again."));
+                : Check.Fail("container-exec", "Run a command", probe.Stderr.Length > 0 ? probe.Stderr : $"exit code {probe.Code}", "Restart the service; if it persists, run: msc uninstall, then pair again."));
             if (settings.Network)
             {
                 var net = await Docker.Run(["exec", name, "sh", "-c", "curl -fsS -o /dev/null -m 8 https://pypi.org/simple/ && echo ok"], TimeSpan.FromSeconds(15));

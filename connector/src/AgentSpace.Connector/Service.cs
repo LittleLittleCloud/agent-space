@@ -111,7 +111,7 @@ public static class Service
             Proc.Detached("wscript.exe", StartupScript);
             return "a login item in your Startup folder (runs hidden, restarts on failure)";
         }
-        throw new UserError($"No service support for {HostFacts.Platform}; run \"agent-space-connector run\" yourself.");
+        throw new UserError($"No service support for {HostFacts.Platform}; run \"msc run\" yourself.");
     }
 
     private static async Task Must(string file, params string[] args)
@@ -144,7 +144,7 @@ public static class Service
     public static async Task Restart()
     {
         var state = await Status();
-        if (!state.Installed) throw new UserError("The service is not installed. Run: agent-space-connector install");
+        if (!state.Installed) throw new UserError("The service is not installed. Run: msc install");
         if (OperatingSystem.IsMacOS()) await Must("launchctl", "kickstart", "-k", $"{LaunchdDomain}/{Label}");
         else if (OperatingSystem.IsLinux()) await Must("systemctl", "--user", "restart", Unit);
         else if (OperatingSystem.IsWindows())

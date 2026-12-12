@@ -14,7 +14,7 @@ public static class Http
     public static HttpClient Client(TimeSpan timeout)
     {
         var client = new HttpClient { Timeout = timeout };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("agent-space-connector", Versions.Connector));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("msc", Versions.Connector));
         return client;
     }
 
@@ -75,7 +75,7 @@ public static class Pairing
         using var http = Http.Client(TimeSpan.FromSeconds(30));
         var (status, body) = await Reach(server, () => Http.PostJson(http, $"{server}/machines/requests", new JsonObject { ["host"] = HostFacts.Info(null) }));
         if (status == HttpStatusCode.NotFound && body?["error"] is null)
-            throw new UserError($"{server} doesn't support pairing from the computer yet. Add the computer on the space page and run: agent-space-connector pair <CODE> --server {server}");
+            throw new UserError($"{server} doesn't support pairing from the computer yet. Add the computer on the space page and run: msc pair <CODE> --server {server}");
         if (status != HttpStatusCode.Created) throw new UserError(Http.ErrorMessage(body, status, "Couldn't get a pairing code"));
         return new PairingCode((string)body!["requestId"]!, (string)body["code"]!, (string)body["token"]!, (long)body["expiresAt"]!, (string?)body["url"] ?? $"{server}/spaces", (int?)body["interval"] ?? 3);
     }

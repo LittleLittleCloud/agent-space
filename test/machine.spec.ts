@@ -226,8 +226,8 @@ describe("machine space", () => {
 
     const download = await request("/connector/download/osx-arm64", { redirect: "manual" });
     expect(download.status).toBe(302);
-    expect(download.headers.get("location")).toMatch(/^https:\/\/github\.com\/LittleLittleCloud\/agent-space\/releases\/(latest\/download|download\/v[^/]+)\/agent-space-connector-osx-arm64$/);
-    expect((await request("/connector/download/win-x64", { redirect: "manual" })).headers.get("location")).toMatch(/agent-space-connector-win-x64\.exe$/);
+    expect(download.headers.get("location")).toMatch(/^https:\/\/github\.com\/LittleLittleCloud\/agent-space\/releases\/(latest\/download|download\/v[^/]+)\/msc-osx-arm64$/);
+    expect((await request("/connector/download/win-x64", { redirect: "manual" })).headers.get("location")).toMatch(/msc-win-x64\.exe$/);
     expect((await request("/connector/download/plan9")).status).toBe(404);
 
     const sh = await (await request("/connector/install.sh")).text();

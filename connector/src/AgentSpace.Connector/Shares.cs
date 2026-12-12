@@ -1,5 +1,5 @@
 // Shared folders: existing folders on this computer that the work container also sees, at
-// /shares/<name>. Chosen only here, on the computer (agent-space-connector share or the TUI), never
+// /shares/<name>. Chosen only here, on the computer (msc share or the TUI), never
 // from the server: being at the machine is what decides what it exposes. Read-only unless --write.
 using System.Globalization;
 using System.Text;

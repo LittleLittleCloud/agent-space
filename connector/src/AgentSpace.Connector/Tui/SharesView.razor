@@ -22,8 +22,8 @@
         <Newline />
         <Panel Title="Share a folder" BorderColor="@Color.Grey35" Expand="true">
             <Rows>
-                <TextInput Label="Folder" @bind-Value="folder" Placeholder="/path/to/folder" Expand="true" FocusOrder="1" />
-                <TextInput Label="Name (optional)" @bind-Value="name" Placeholder="defaults to the folder's name" FocusOrder="2" />
+                <TextInput Label="Folder" Value="@folder" ValueChanged="@((string v) => folder = v)" Placeholder="/path/to/folder" Expand="true" FocusOrder="1" />
+                <TextInput Label="Name (optional)" Value="@name" ValueChanged="@((string v) => name = v)" Placeholder="defaults to the folder's name" FocusOrder="2" />
                 <Columns>
                     <TextButton Content="@(write ? " [x] Commands may write " : " [ ] Commands may write ")" OnClick="() => write = !write" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="3" />
                     <TextButton Content=" Share " OnClick="Add" BackgroundColor="@Color.DarkGreen" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Green4" FocusOrder="4" />

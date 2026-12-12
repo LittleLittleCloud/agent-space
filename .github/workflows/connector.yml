@@ -30,7 +30,7 @@ jobs:
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
-              --notes "Release notes: https://agentspace.littlelittlecloud.com/releases. The agent-space-connector-* files are the connector for each platform; the space page links to them."
+              --notes "Release notes: https://agentspace.littlelittlecloud.com/releases. The msc-* files are the connector for each platform; the space page links to them."
 
   build:
     needs: release
@@ -62,10 +62,10 @@ jobs:
           dotnet publish src/AgentSpace.Connector -c Release -r ${{ matrix.target }} -o out -p:Version="$version"
           ext=""; case "${{ matrix.target }}" in win-*) ext=".exe" ;; esac
           mkdir -p ../dist
-          cp "out/agent-space-connector$ext" "../dist/agent-space-connector-${{ matrix.target }}$ext"
+          cp "out/msc$ext" "../dist/msc-${{ matrix.target }}$ext"
       - name: Smoke test
         if: matrix.target != 'osx-x64'
-        run: ./dist/agent-space-connector-${{ matrix.target }}* version
+        run: ./dist/msc-${{ matrix.target }}* version
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}

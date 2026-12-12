@@ -318,7 +318,7 @@ public sealed class Connection(ConnectorConfig initial)
     {
         using var socket = new ClientWebSocket();
         socket.Options.SetRequestHeader("Authorization", $"Bearer {config.Secret}");
-        socket.Options.SetRequestHeader("User-Agent", $"agent-space-connector/{Versions.Connector}");
+        socket.Options.SetRequestHeader("User-Agent", $"msc/{Versions.Connector}");
         socket.Options.CollectHttpResponseDetails = true;
         Log.Write($"connecting to {config.Server}");
         try

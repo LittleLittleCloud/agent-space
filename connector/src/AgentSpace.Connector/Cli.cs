@@ -6,31 +6,31 @@ namespace AgentSpace.Connector;
 public static class Cli
 {
     public static string Help => $"""
-        Agent Space connector {Versions.Connector}
+        msc {Versions.Connector} — the Agent Space machine-space connector
 
         Usage:
-          agent-space-connector                 Open the terminal UI (status, pairing, shares, doctor, log).
-          agent-space-connector pair --server <url> [--no-service]
-              Pair from this computer: shows a code to enter on the space's page
-              (Add a computer → "The connector shows a code").
-          agent-space-connector pair <CODE> --server <url> [--no-service]
-              Pair with the code from the space's page.
-              Both build the work container and install a service that keeps it connected.
-          agent-space-connector install      Install (or reinstall) the service for the saved pairing.
-          agent-space-connector restart      Restart the service.
-          agent-space-connector run          Connect and serve in the foreground.
-          agent-space-connector supervise    Run, restarting it when it fails (what the Windows login item runs).
-          agent-space-connector status       Show this computer's pairing and connection.
-          agent-space-connector doctor [--json]
-              Check Docker, the work container, the service, the connection and the server.
-          agent-space-connector share <folder> [--name <name>] [--write]
-              Let the work container see an existing folder at /shares/<name> (read-only unless --write).
-              The running connector picks it up within seconds (after running jobs end).
-          agent-space-connector unshare <name>   Stop sharing a folder.
-          agent-space-connector shares           List the shared folders.
-          agent-space-connector uninstall    Stop the service, remove the container and the pairing.
-                                             The shared folder ~/AgentSpace/<name> is kept.
-          agent-space-connector version
+          msc                    Open the terminal UI (status, pairing, shares, doctor, log).
+          msc pair --server <url> [--no-service]
+                                 Pair from this computer: shows a code to enter on the space's page
+                                 (Add a computer → "Code shown by the connector").
+          msc pair <CODE> --server <url> [--no-service]
+                                 Pair with the code from the space's page.
+                                 Both build the work container and install a service that keeps it connected.
+          msc install            Install (or reinstall) the service for the saved pairing.
+          msc restart            Restart the service.
+          msc run                Connect and serve in the foreground.
+          msc supervise          Run, restarting it when it fails (what the Windows login item runs).
+          msc status             Show this computer's pairing and connection.
+          msc doctor [--json]    Check Docker, the work container, the service, the connection and the server.
+          msc share <folder> [--name <name>] [--write]
+                                 Let the work container see an existing folder at /shares/<name>
+                                 (read-only unless --write). The running connector picks it up within
+                                 seconds (after running jobs end).
+          msc unshare <name>     Stop sharing a folder.
+          msc shares             List the shared folders.
+          msc uninstall          Stop the service, remove the container and the pairing.
+                                 The shared folder ~/AgentSpace/<name> is kept.
+          msc version
         """;
 
     private static string? Option(string[] args, string name)
@@ -120,7 +120,7 @@ public static class Cli
         await Docker.EnsureImage();
         if (args.Contains("--no-service"))
         {
-            Console.WriteLine("Done. Start it with: agent-space-connector run");
+            Console.WriteLine("Done. Start it with: msc run");
             return;
         }
         Console.WriteLine($"Installed {await Service.Install()}. It connects now and at every login.");
@@ -176,7 +176,7 @@ public static class Cli
         Console.WriteLine($"Connector: {Versions.Connector}");
         if (config is not { IsPaired: true })
         {
-            Console.WriteLine("Not paired. Run: agent-space-connector pair --server <url>");
+            Console.WriteLine("Not paired. Run: msc pair --server <url>");
             return;
         }
         var settings = config.Settings ?? new MachineSettings();
@@ -224,7 +224,7 @@ public static class Cli
 
     private static void Share(string[] args)
     {
-        var folder = Positional(args, "--name") ?? throw new UserError("Usage: agent-space-connector share <folder> [--name <name>] [--write]");
+        var folder = Positional(args, "--name") ?? throw new UserError("Usage: msc share <folder> [--name <name>] [--write]");
         var config = ConfigStore.RequirePaired();
         var (shares, added) = Shares.Add(config.Shares, folder, Option(args, "--name"), args.Contains("--write"));
         config.Shares = shares;
@@ -236,7 +236,7 @@ public static class Cli
     private static void Unshare(string[] args)
     {
         var config = ConfigStore.RequirePaired();
-        var name = args.FirstOrDefault() ?? throw new UserError("Usage: agent-space-connector unshare <name>");
+        var name = args.FirstOrDefault() ?? throw new UserError("Usage: msc unshare <name>");
         config.Shares = Shares.Remove(config.Shares, name);
         ConfigStore.Save(config);
         Console.WriteLine($"Stopped sharing {name}. The container restarts once no job is running.");
@@ -247,7 +247,7 @@ public static class Cli
         var shares = ConfigStore.RequirePaired().Shares;
         if (shares.Count == 0)
         {
-            Console.WriteLine("No shared folders. Add one with: agent-space-connector share <folder>");
+            Console.WriteLine("No shared folders. Add one with: msc share <folder>");
             return;
         }
         foreach (var s in shares) Console.WriteLine($"/shares/{s.Name}  {(s.Write ? "read-write" : "read-only ")}  {s.Path}");

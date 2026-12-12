@@ -24,7 +24,7 @@ public static class Paths
     public static string Home => Environment.GetEnvironmentVariable("AGENT_SPACE_HOME") is { Length: > 0 } h ? h : Path.Combine(UserHome, ".agent-space");
     public static string ConfigFile => Path.Combine(Home, "config.json");
     public static string BinDir => Path.Combine(Home, "bin");
-    public static string InstalledBinary => Path.Combine(BinDir, OperatingSystem.IsWindows() ? "agent-space-connector.exe" : "agent-space-connector");
+    public static string InstalledBinary => Path.Combine(BinDir, OperatingSystem.IsWindows() ? "msc.exe" : "msc");
     /// <summary>Where the npx connector used to be copied; removed when the native one installs.</summary>
     public static string LegacyInstallDir => Path.Combine(Home, "connector");
     public static string JobsDir => Path.Combine(Home, "jobs");
@@ -100,7 +100,7 @@ public static class ConfigStore
     {
         var config = Load();
         if (config is not { IsPaired: true })
-            throw new UserError($"Not paired: run \"agent-space-connector pair --server <url>\" first ({Paths.ConfigFile}).");
+            throw new UserError($"Not paired: run \"msc pair --server <url>\" first ({Paths.ConfigFile}).");
         return config;
     }
 

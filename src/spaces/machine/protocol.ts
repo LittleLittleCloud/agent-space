@@ -39,7 +39,7 @@ export type HostInfo = {
   connectorVersion?: string;
   /** The shared folder on the host, mounted at /workspace. */
   workspace?: string;
-  /** Folders the owner shared on the computer (agent-space-connector share), at /shares/<name>. */
+  /** Folders the owner shared on the computer (msc share), at /shares/<name>. */
   shares?: { name: string; write: boolean }[];
   protocol?: number;
   /** Execution backends this connector can run (connectors before the C# one don't say: docker only). */

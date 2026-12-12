@@ -36,4 +36,4 @@ jobs:
         run: |
           dotnet publish src/AgentSpace.Connector -c Release -r linux-x64 -o out 2>&1 | tee publish.log
           if grep -E "warning IL[0-9]+" publish.log; then echo "::error::Native AOT/trimming warnings"; exit 1; fi
-      - run: ./out/agent-space-connector version
+      - run: ./out/msc version

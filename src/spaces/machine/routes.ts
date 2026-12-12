@@ -45,7 +45,7 @@ export const CONNECTOR_TARGETS = [
   { target: "linux-arm64", os: "linux", label: "Linux (ARM64)" },
 ] as const;
 
-const assetName = (target: string) => `agent-space-connector-${target}${target.startsWith("win") ? ".exe" : ""}`;
+const assetName = (target: string) => `msc-${target}${target.startsWith("win") ? ".exe" : ""}`;
 
 /** The release that matches this deployment: its tag in production ("v0.9.0"), else the latest release. */
 const releaseTag = (env: Env) => {
@@ -73,7 +73,7 @@ export const connectorInfo = (env: Env) => ({
   install: installCommands(env, `pair --server ${base(env)}`),
   downloads: CONNECTOR_TARGETS.map((t) => ({ ...t, url: `${base(env)}/connector/download/${t.target}` })),
   releasesUrl: RELEASES_URL,
-  command: "agent-space-connector",
+  command: "msc",
 });
 
 function publicMachine(row: typeof machine.$inferSelect, live: { online: boolean; lastHeartbeatAt?: number | null }) {
@@ -350,7 +350,7 @@ connectorRoutes.post("/machines/requests/:requestId/poll", async (c) => {
   return c.json({ status: "approved", machineId: row.id, name: row.name, spaceName: space?.name ?? null, secret, server: base(c.env) });
 });
 
-/** Lets `agent-space-connector doctor` check the secret without taking over the live WebSocket. */
+/** Lets `msc doctor` check the secret without taking over the live WebSocket. */
 connectorRoutes.get("/machines/:machineId/check", async (c) => {
   const secret = c.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1];
   const row = secret

@@ -7,14 +7,14 @@
             <Markup Content="Connect this computer to a shared computer space." Decoration="@Decoration.Bold" />
             <Markup Content="Docker must be installed and running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Color.Grey62" />
             <Newline />
-            <TextInput Label="Agent Space address" @bind-Value="server" Placeholder="https://…" FocusOrder="1" />
+            <TextInput Label="Agent Space address" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://…" FocusOrder="1" />
             <Newline />
             <Markup Content="Either get a code here and enter it on the space page (Add a computer)…" />
             <TextButton Content=" Get a pairing code " OnClick="GetCode" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" FocusOrder="2" />
             <Newline />
             <Markup Content="…or enter the code the space page gave you:" />
             <Columns>
-                <TextInput Label="Code from the web page" @bind-Value="code" Placeholder="XXXX-XXXX" FocusOrder="3" />
+                <TextInput Label="Code from the web page" Value="@pairingCode" ValueChanged="@((string v) => pairingCode = v)" Placeholder="XXXX-XXXX" FocusOrder="3" />
                 <TextButton Content=" Pair " OnClick="Redeem" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="4" />
             </Columns>
             break;
@@ -49,10 +49,11 @@
 @code {
     [Parameter] public EventCallback OnPaired { get; set; }
 
-    private enum Step { Choose, Waiting, Working, Done }
-    private Step step = Step.Choose;
+    /// <summary>Where the pairing flow is (constants, not an enum: a Razor @switch on an enum trips an AOT warning).</summary>
+    private static class Step { public const int Choose = 0, Waiting = 1, Working = 2, Done = 3; }
+    private int step = Step.Choose;
     private string server = "";
-    private string code = "";
+    private string pairingCode = "";
     private string status = "";
     private string? progress;
     private PairingCode? request;
@@ -78,13 +79,13 @@
     {
         await Guard(async () =>
         {
-            if (string.IsNullOrWhiteSpace(code)) throw new UserError("Enter the code from the space page.");
+            if (string.IsNullOrWhiteSpace(pairingCode)) throw new UserError("Enter the code from the space page.");
             var url = Pairing.NormalizeServer(server);
             await RequireDocker();
             step = Step.Working;
             status = "Pairing…";
             StateHasChanged();
-            await Setup(await Pairing.RedeemCode(url, code.Trim()));
+            await Setup(await Pairing.RedeemCode(url, pairingCode.Trim()));
         });
     }
 
