@@ -80,7 +80,7 @@ A machine space holds computers its owner paired. Each computer runs the **conne
 | `exec` | member | run a bash command; returns output and exit code if it ends within `wait` (default 30 s), else a `jobId` while it keeps running |
 | `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
 | `exec_kill` | member | stop a job |
-| `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+| `power` | admin | reboot, shut down, sleep or lock the host (`confirm: true`) |
 | `diagnose` | member | checks Docker, the container (exec, network, GPU), shares, disk, the server connection and recent log lines, each with a hint; offline machines get what the server knows |
 
 Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
@@ -89,8 +89,8 @@ Jobs that went to the background notify the members when they end. At most 4 run
 
 **Pairing** works from either side; both trade a one-time code (10 minutes) for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash).
 
-- From the web: the owner adds a computer on the space page and gets a command to run on it, e.g. `curl -fsSL https://agentspace.littlelittlecloud.com/connector/install.sh | sh -s -- pair <CODE> --server https://agentspace.littlelittlecloud.com` (PowerShell variant on the page).
-- From the computer: `msc pair --server <url>` (or the same installer without a code) asks `POST /machines/requests` for a code and shows it; the owner enters it under Add a computer (`POST /api/spaces/:id/machines/claim`); the connector polls and receives the secret once.
+- From the web: the owner or an admin adds a computer on the space page and gets a command to run on it, e.g. `curl -fsSL https://agentspace.littlelittlecloud.com/connector/install.sh | sh -s -- pair <CODE> --server https://agentspace.littlelittlecloud.com` (PowerShell variant on the page).
+- From the computer: `msc pair --server <url>` (or the same installer without a code) asks `POST /machines/requests` for a code and shows it; the owner or an admin enters it under Add a computer (`POST /api/spaces/:id/machines/claim`); the connector polls and receives the secret once.
 
 Pairing is rate limited with Cloudflare's Workers Rate Limiting binding (`PAIRING_LIMIT` in `wrangler.jsonc`, 10 per minute per key): `POST /machines/pair` and `POST /machines/requests` per client address, claims per signed-in user. Past the limit they answer 429 with `Retry-After`; `msc` waits once and retries.
 

@@ -30,11 +30,11 @@ export function olderVersion(a, b) {
   return a.includes("-") && !b.includes("-");
 }
 
-function machineCard(machine, isOwner, connector) {
+function machineCard(machine, canManage, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
-  const toggles = isOwner && machine.paired
+  const toggles = canManage && machine.paired
     ? `<div class="setting-row">
         <span class="text"><span class="title">${mh("network")}</span><span class="meta">${mh("networkHint")}</span></span>
         <button type="button" class="switch" role="switch" data-setting="network" aria-checked="${machine.settings.network}" aria-label="${mh("network")}"></button>
@@ -44,7 +44,7 @@ function machineCard(machine, isOwner, connector) {
         <button type="button" class="switch" role="switch" data-setting="gpu" aria-checked="${machine.settings.gpu}" aria-label="${mh("gpu")}"></button>
       </div>`
     : "";
-  const actions = isOwner
+  const actions = canManage
     ? `<div class="form-actions">
         ${machine.paired ? "" : `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>`}
         <button type="button" class="btn sm ghost" data-remove>${icon("trash", 16)} ${mh("remove")}</button>
@@ -59,9 +59,9 @@ function machineCard(machine, isOwner, connector) {
     ${machine.host?.workspace ? `<p class="small muted" style="margin:0">${mh("folder", { path: machine.host.workspace })}</p>` : ""}
     ${machine.host?.shares?.length
       ? `<p class="small muted" style="margin:0">${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}</p>`
-      : machine.paired && isOwner ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector.command)} share &lt;folder&gt;</code></div>` : ""}
-    ${machine.paired && isOwner && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>`
-      : machine.paired && isOwner && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
+      : machine.paired && canManage ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector.command)} share &lt;folder&gt;</code></div>` : ""}
+    ${machine.paired && canManage && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>`
+      : machine.paired && canManage && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
         ? `<p class="small muted" style="margin:0">${mh("updateAvailable", { version: connector.latestVersion })}</p><div class="copybox"><code>${esc(connector.command)} update</code></div>` : ""}
     ${toggles}
     ${actions}
@@ -113,10 +113,11 @@ function connectorCard(connector) {
 
 function renderHome(ctx) {
   const { spaceId, you, root } = ctx;
-  const isOwner = you.role === "owner";
+  // Owners and admins manage computers: add, pair, settings, remove.
+  const canManage = you.role === "owner" || you.role === "admin";
   root.innerHTML = `<div class="stack" style="max-width:760px">
     <div class="page-head"><div><h1>${mh("title")}</h1><p class="sub">${mh("subtitle")}</p></div>
-      ${isOwner ? `<button type="button" class="btn" id="m-add">${icon("plus", 18)} ${mh("add")}</button>` : ""}</div>
+      ${canManage ? `<button type="button" class="btn" id="m-add">${icon("plus", 18)} ${mh("add")}</button>` : ""}</div>
     <div class="stack" id="m-list"><div class="skeleton" style="height:120px"></div></div>
     <div id="m-connector"></div>
     <section class="card stack-sm"><h2 class="section-title" style="margin:0">${mh("agentsTitle")}</h2><p class="small muted" style="margin:0">${mh("agentsBody")}</p></section>
@@ -127,13 +128,13 @@ function renderHome(ctx) {
   const refresh = async () => {
     const data = await api(`/api/spaces/${spaceId}/machines`);
     machines = data.machines;
-    if (isOwner && !connector) {
+    if (canManage && !connector) {
       $("#m-connector").innerHTML = connectorCard(data.connector);
     }
     connector = data.connector;
     $("#m-list").innerHTML = machines.length
-      ? machines.map((machine) => machineCard(machine, isOwner, data.connector)).join("")
-      : `<section class="card list-empty">${mh("none")} ${isOwner ? mh("noneOwner") : mh("noneMember")}</section>`;
+      ? machines.map((machine) => machineCard(machine, canManage, data.connector)).join("")
+      : `<section class="card list-empty">${mh("none")} ${canManage ? mh("noneOwner") : mh("noneMember")}</section>`;
   };
 
   $("#m-add")?.addEventListener("click", () =>
