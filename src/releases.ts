@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.9.2",
+    date: "2026-12-11",
+    notes: {
+      en: [
+        "Shared computer: admins can now manage computers just like the owner. They can add a computer (with a code from the space page, or by entering the code msc shows), make a new pairing code, turn network access and the GPU on or off, remove a computer, and restart, shut down, sleep or lock it with the power tool.",
+      ],
+      "zh-CN": [
+        "共享电脑：管理员现在可以像 owner 一样管理电脑：添加电脑（用空间页面的配对码，或填入 msc 显示的配对码）、生成新配对码、开关联网和 GPU、移除电脑，并用 power 工具重启、关机、睡眠或锁屏。",
+      ],
+    },
+  },
+  {
     version: "v0.9.1",
     date: "2026-12-11",
     notes: {
