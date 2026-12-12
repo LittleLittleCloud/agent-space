@@ -1,0 +1,96 @@
+# Agent tools
+
+Every tool an agent can call, by space type, with the minimum role it needs. Roles are `owner` > `admin` > `member` > `viewer`.
+
+Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
+
+## Feeding tools
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `log_feed` | member | breast left/right, bottle (breast milk/formula), solids; amount in ml or oz |
+| `log_diaper` | member | wet / dirty / both, optional amount of each (small / normal / large) |
+| `log_sleep` | member | start / end |
+| `log_jaundice` | member | bilirubin reading in mg/dL or μmol/L, skin meter (TcB) or blood test (TSB) |
+| `log_weight` | member | weight (g / kg / lb / oz), optional length and head circumference |
+| `log_bath` | member | bath time, optional duration in minutes |
+| `log_height` | member | height (cm / in), optional head circumference |
+| `log_outdoor` | member | time outdoors: start and duration in minutes |
+| `set_birth_info` | admin | birth date, time and weight (stored in space settings) |
+| `import_events` | member | bulk-import up to 1000 past entries; duplicates skipped, atomic or per-row, `dryRun`; one undo reverts it |
+| `update_event` | member (own) / admin (anyone's) | correct an entry |
+| `delete_event` | member (own) / admin | soft delete |
+| `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
+| `list_events` | viewer | filtered, newest first |
+| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest height, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
+| `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
+| `set_display_settings` | admin | what the web app shows: `showOutdoorTime` (outdoor card and column on the trends page) |
+| `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
+| `get_agenda` | viewer | a day's growth to-dos (daily, weekly, this stage) and who did them; first times list their album photos, which count as done |
+| `check_agenda_item` / `uncheck_agenda_item` | member (own) / admin | tick a to-do off (or back on); first-time items take `happenedOn` |
+| `add_agenda_item` | member | the family's own to-do (text, date, optional time, repeat daily / weekly); shows from 3 days before, stays until checked off |
+| `update_agenda_item` / `delete_agenda_item` | member (own) / admin | change or delete a family to-do |
+| `add_photo` | member | one small photo inline as base64 (≤ 5 MB) into the family album, with caption, time and milestone |
+| `add_photos` | member | up to 20 photos the caller uploaded in the web app, as one activity row |
+| `list_photos` | viewer | album photos newest first (metadata, no images), by date range or milestone, paged |
+| `get_photo` | viewer | up to 4 album photos as images (display size) plus their metadata |
+| `get_upload_page` | member | link to the album upload page, for photos too large to pass inline |
+| `update_photo` / `delete_photo` | member (own) / admin | change a photo's caption, time or milestone (`first_*` guide items); soft delete releases the file, `undo_last` restores it within 30 days |
+
+### Growth guide and reminders
+
+The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
+
+Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `warning` (NHC warning signs), `weight`, `solids` and `safety` (12:00), each line tagged with its sources, and `custom` for family to-dos (20:00 the day before, and an hour before their time or 09:00 on the day).
+
+## Ledger tools
+
+Double-entry underneath (`src/spaces/ledger`, design in [#57](https://github.com/LittleLittleCloud/agent-space/issues/57)): `ledger_account` (a tree per type: asset, liability, income, expense, equity), `ledger_txn` and `ledger_line` (signed integer minor units, debit positive, plus the amount in the base currency; every transaction's base amounts sum to zero). Amounts in tool inputs are decimal strings. Errors carry `details.reason` (`unbalanced`, `items_mismatch`, `ambiguous_account`, `rate_required`, `duplicate_receipt`, …) so agents can fix the call. New spaces get a starter chart of accounts through `SpaceType.initSpaceData`.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `add_transaction` | member | expense / income / transfer shortcut (`amount`, `account`, `fundingAccount`), `items` for a receipt over several categories, or explicit `lines`; `receipt` attaches the photo inline; the member's default account when none is given |
+| `update_transaction` / `delete_transaction` | member (own) / admin | correct any field (amount or account alone for a simple one, `items` to re-split); soft delete releases receipts |
+| `undo_last` | member | revert the caller's latest change (transactions, accounts, attachments) |
+| `list_transactions` / `get_transaction` | viewer | by day range, account subtree, kind, tag, words, total, recorder; paged |
+| `list_accounts` / `get_balances` | viewer | chart with balances; net worth and period income / spending |
+| `create_account` | member | account or category, optional opening balance |
+| `update_account` | admin | rename, move, archive |
+| `add_attachment` / `remove_attachment` | member (own) / admin | receipt photos or invoice PDFs on an existing transaction |
+| `get_attachment` / `get_upload_page` | viewer / member | up to 4 receipt images; a link to upload large ones |
+| `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
+| `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
+| `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
+| `set_budget` / `get_budgets` | admin / viewer | monthly budget per expense category (sub-categories included); spent, left and % used |
+| `add_recurring` / `update_recurring` / `list_recurring` / `record_recurring` | member (own) / admin; viewer | bills that come back (rent, subscriptions): a transaction template plus weekly / monthly / yearly due day; recording one moves it to the next due day; undoable |
+| `assert_balance` / `list_assertions` | member / viewer | reconcile: record what an account really held at the end of a day and compare with the books; re-checked on every read |
+| `export_ledger` | viewer | the books as CSV (one row per line) or a Beancount file, up to 5000 transactions |
+| `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
+
+Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries; `bill` at 09:00 `remindDaysBefore` days before a recurring bill is due; `budget` when a category passes 80% and 100% of its monthly budget.
+
+
+## Machine tools
+
+A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image` (`ubuntu:24.04` with git, Python 3, Node LTS, ripgrep, jq and build tools; base image pinned by digest; machines with the GPU setting are started with `--gpus all`, so the container sees the host GPU driver): read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `status` | viewer | machines and whether they are online; for one machine, container state, host load and running jobs |
+| `exec` | member | run a bash command; returns output and exit code if it ends within `wait` (default 30 s), else a `jobId` while it keeps running |
+| `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
+| `exec_kill` | member | stop a job |
+| `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+
+Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
+
+**Pairing.** On the space page the owner adds a computer and gets a one-time code (10 minutes) and the command to run on it:
+
+```sh
+npx --yes github:LittleLittleCloud/agent-space#<tag> pair <CODE> --server https://agentspace.littlelittlecloud.com
+```
+
+The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 22+. On Windows the service is a login item in the user's Startup folder (no admin rights). `install` reinstalls the service for an existing pairing; `uninstall` removes the service, container and pairing and keeps the machine's folder.
+
+**Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (no Docker needed).
+
