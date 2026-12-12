@@ -85,6 +85,9 @@ public static class Cli
                 case "deny": Deny(args); return 0;
                 case "test": return await TestComputer(args);
                 case "jobrun": return await HostJob.Run(args);
+                case "permissions": // for doctor: what macOS allows this process (run through launchd)
+                    Console.WriteLine(Native.MacPermissions() is var (screen, ax) ? $"{screen} {ax}" : "unknown");
+                    return 0;
                 case "update": return await Update(args);
                 case "uninstall": await Uninstall(); return 0;
                 case "version" or "--version": Console.WriteLine(Versions.Connector); return 0;
