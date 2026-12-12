@@ -149,6 +149,7 @@ public static class Docker
     public static async Task<bool> EnsureContainer(ConnectorConfig config, MachineSettings settings)
     {
         if (await ServerVersion() is null) throw new UserError("Docker is not running on this computer");
+        settings = await Effective(settings);
         var tag = await EnsureImage();
         var wanted = ConfigHash(config, settings, tag);
         var current = await Inspect(config.MachineId);
@@ -168,6 +169,38 @@ public static class Docker
     }
 
     public static Task RemoveContainer(string machineId) => Run(["rm", "-f", ContainerName(machineId)]);
+
+    /// <summary>
+    /// Whether --gpus can work here. Docker on macOS has no GPU passthrough at all; on Linux it needs NVIDIA's
+    /// runtime (unknown counts as yes, so a failure still says why); Docker Desktop on Windows passes NVIDIA
+    /// GPUs through WSL 2 without listing a runtime.
+    /// </summary>
+    public static async Task<bool> GpuUsable() =>
+        !OperatingSystem.IsMacOS() && (OperatingSystem.IsWindows() || await HasNvidiaRuntime() != false);
+
+    /// <summary>Why the GPU setting is not applied on this computer, or null when it is (or is off).</summary>
+    public static string? GpuSkipped { get; private set; }
+
+    /// <summary>
+    /// The settings the container really gets: the space's GPU setting is dropped where --gpus can't work, so
+    /// the container still starts (docker run would fail) and status and doctor say why.
+    /// </summary>
+    internal static async Task<MachineSettings> Effective(MachineSettings settings, Func<Task<bool>>? gpuUsable = null)
+    {
+        if (!settings.Gpu || await (gpuUsable ?? GpuUsable)())
+        {
+            GpuSkipped = null;
+            return settings;
+        }
+        var reason = OperatingSystem.IsMacOS()
+            ? "Docker on macOS can't pass a GPU into containers"
+            : "Docker on this computer has no NVIDIA runtime";
+        if (GpuSkipped != reason) Log.Write($"GPU is on for this computer in the space, but {reason}; the container runs without it");
+        GpuSkipped = reason;
+        var without = settings.Clone();
+        without.Gpu = false;
+        return without;
+    }
 
     /// <summary>Whether Docker knows the NVIDIA runtime (needed for --gpus all).</summary>
     public static async Task<bool?> HasNvidiaRuntime()
