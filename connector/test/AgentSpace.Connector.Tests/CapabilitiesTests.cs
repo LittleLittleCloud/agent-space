@@ -161,7 +161,7 @@ public class CapabilitiesTests
         }
     }
 
-    /// <summary>A stand-in for ego-browser: runs the script as an ES module in Node against a stub of the 2.3 TaskSpace/Page API.</summary>
+    /// <summary>A stand-in for ego-browser: runs the script as an ES module in Node against a stub of the 2.3 TaskSpace/Page API, printing to stderr like the real one.</summary>
     private static string FakeEgoBrowser(string dir)
     {
         string J(string v) => System.Text.Json.JsonSerializer.Serialize(v);
@@ -181,7 +181,7 @@ public class CapabilitiesTests
               fill: async (t, v) => log("fill " + t + " " + v),
               click: async (t) => { if (t === "#missing") throw new Error("no element #missing"); log("click " + t); },
               waitForSelector: async (s) => log("wait " + s),
-              screenshot: async ({ path }) => { fs.writeFileSync(path, Buffer.from("{{OnePixelPng}}", "base64")); return path; },
+              screenshot: async (o) => { const bad = Object.keys(o ?? {}).filter((k) => !["path", "fullPage", "clip", "scale", "raw"].includes(k)); if (bad.length) throw new Error("page.screenshot received unknown option: " + bad[0]); const path = o.path; fs.writeFileSync(path, Buffer.from("{{OnePixelPng}}", "base64")); return path; },
               evaluate: async (src) => { if (typeof src !== "string") throw new Error("expected a string"); globalThis.document = { title: "Example" }; return (0, eval)(src); },
             });
             const makeTask = (s) => ({
@@ -209,7 +209,7 @@ public class CapabilitiesTests
             if [ "$1" = "skill" ]; then echo "guide"; echo "{EgoBrowser.GuideEnd} v2.3.1"; exit 0; fi
             cat > "{dir}/last.js"
             cat "{dir}/prelude.mjs" "{dir}/last.js" > "{dir}/run.mjs"
-            exec node "{dir}/run.mjs"
+            exec node "{dir}/run.mjs" 1>&2
             """);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;

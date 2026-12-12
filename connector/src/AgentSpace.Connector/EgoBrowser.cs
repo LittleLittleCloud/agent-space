@@ -97,7 +97,8 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
     {
         var cli = Cli ?? throw new JobError("browser", "ego lite's ego-browser command is not on this computer. Install ego lite (https://github.com/citrolabs/ego-lite) and run: msc allow browser");
         var result = await Proc.Run(cli, ["nodejs"], TimeSpan.FromMilliseconds(timeoutMs), stdin: Script(body, takeOver));
-        var line = result.Stdout.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(Marker));
+        // ego-browser forwards the script's console.log to stderr (2.3.1); look at both streams.
+        var line = (result.Stdout + "\n" + result.Stderr).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(Marker));
         if (line is null)
         {
             var detail = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
@@ -133,11 +134,21 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
 
     public async Task<Screenshot> Screenshot()
     {
-        // JPEG keeps it small enough for one WebSocket frame; the bytes say what we actually got.
-        var file = Path.Combine(Path.GetTempPath(), $"msc-shot-{Guid.NewGuid():N}.jpg");
+        // ego 2.3.1 writes a PNG of the viewport (it takes only path / fullPage / clip / scale / raw); the
+        // bytes say what we actually got.
+        var file = Path.Combine(Path.GetTempPath(), $"msc-shot-{Guid.NewGuid():N}.png");
         try
         {
-            await Run($"await page.screenshot({{ path: {Js(file)}, type: 'jpeg', quality: 75 }}); __out(await info({{}}));");
+            // A Page that hasn't rendered a frame yet times out once; ego's advice is to wait for load and retry once.
+            await Run($$"""
+                try { await page.screenshot({ path: {{Js(file)}} }); }
+                catch (e) {
+                  if (!String((e && e.message) || e).includes("captureScreenshot")) throw e;
+                  await page.waitForLoadState();
+                  await page.screenshot({ path: {{Js(file)}} });
+                }
+                __out(await info({}));
+                """, 75_000);
             return CuaComputer.Shot(await File.ReadAllBytesAsync(file));
         }
         catch (FileNotFoundException)
