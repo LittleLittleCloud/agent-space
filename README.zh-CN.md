@@ -63,7 +63,7 @@
 | **任何设备都能用** | 移动优先的网页应用，可添加到主屏幕，想点不想说的时候也方便。 |
 | **中英双语** | 应用和每个空间都完整支持简体中文和 English。 |
 | **重视隐私** | 照片会去除位置信息；文件只有空间成员能看到。 |
-| **开源** | 整个服务都在这个仓库里。可以读代码、审计，也可以自己部署。 |
+| **开源** | 整个服务都在这个仓库里，采用 MIT 许可证。可以读代码、审计，也可以自己部署。 |
 
 ## 2 分钟上手
 
@@ -95,3 +95,7 @@ npm install && cp .dev.vars.example .dev.vars && npm run db:migrate:local && npm
 欢迎提 issue 和 pull request。所有改动都通过 PR：CI 会跑类型检查和测试，并在 PR 上贴出在线预览地址。新增一种空间类型只需在 `src/spaces/` 下加一个文件夹，再在 registry 里加一行——见[架构](docs/architecture.md)。
 
 **你的企业、诊所、学校或社区想要专属的空间类型？** [提个 issue](https://github.com/LittleLittleCloud/agent-space/issues) 告诉我们。
+
+## 许可证
+
+[MIT](LICENSE) © LittleLittleCloud

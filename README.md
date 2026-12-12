@@ -63,7 +63,7 @@ Pair a computer once, and the members' agents can run commands on it — like SS
 | **Works on any device** | A mobile-first web app you can add to your home screen, for when you'd rather tap than talk. |
 | **Bilingual** | Full English and 简体中文, for the app and for each space. |
 | **Private by design** | Photos are stripped of location data; files are only visible to the space's members. |
-| **Open source** | The whole service is in this repository. Read the code, audit it, or run your own. |
+| **Open source** | The whole service is in this repository under the MIT license. Read the code, audit it, or run your own. |
 
 ## Get started in 2 minutes
 
@@ -95,3 +95,7 @@ See [docs/development.md](docs/development.md) for the full setup and deployment
 Issues and pull requests are welcome. Every change goes through a pull request: CI runs typecheck and tests and posts a live preview URL on the PR. New space types are a folder under `src/spaces/` plus one line in the registry — see [Architecture](docs/architecture.md).
 
 **Running a business, clinic, school or community that wants its own space type?** [Open an issue](https://github.com/LittleLittleCloud/agent-space/issues) and tell us about it.
+
+## License
+
+[MIT](LICENSE) © LittleLittleCloud
