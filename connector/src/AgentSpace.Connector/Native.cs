@@ -14,6 +14,32 @@ internal static partial class Native
     [LibraryImport("libc", EntryPoint = "getloadavg")]
     private static partial int GetLoadAvg([Out] double[] loadavg, int nelem);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CGRect { public double X, Y, Width, Height; }
+
+    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+    [LibraryImport(CoreGraphics)]
+    private static partial uint CGMainDisplayID();
+
+    [LibraryImport(CoreGraphics)]
+    private static partial CGRect CGDisplayBounds(uint display);
+
+    /// <summary>The main display's size in points (what mouse events use) on macOS; null elsewhere or on failure. Needs no permission.</summary>
+    public static (int Width, int Height)? MainDisplayPoints()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            var bounds = CGDisplayBounds(CGMainDisplayID());
+            return bounds.Width > 0 && bounds.Height > 0 ? ((int)bounds.Width, (int)bounds.Height) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static uint Uid => OperatingSystem.IsWindows() ? 0 : GetUid();
     public static uint Gid => OperatingSystem.IsWindows() ? 0 : GetGid();
 

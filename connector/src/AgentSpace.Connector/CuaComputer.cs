@@ -17,9 +17,19 @@ public sealed class CuaComputer : IComputerUse
 {
     public static readonly CuaComputer Host = new();
 
-    /// <summary>Screenshots and coordinates are scaled to this size; computer-server maps them to the real screen.</summary>
-    public const int Width = 1280, Height = 800;
+    /// <summary>
+    /// Screenshots are at most this wide (keeping the screen's shape), so the model sees them unscaled and
+    /// its coordinates match; msc maps those coordinates to screen points itself, because computer-server's
+    /// own --width/--height scaling only applies to its MCP endpoint, not to /cmd.
+    /// </summary>
+    public const int MaxWidth = 1280;
     public const string Package = "cua-computer-server";
+    /// <summary>
+    /// What `allow` installs. Pinned to the version msc was tested with. computer-server passes
+    /// websocket_max_size to FastAPI, which only FastAPI up to 0.143 accepts (later ones dropped **extra),
+    /// but it asks for fastapi>=0.111, so without the cap the newest FastAPI makes it crash at start.
+    /// </summary>
+    public static readonly string[] Requirements = ["cua-computer-server==0.3.46", "fastapi<0.144"];
     private static readonly TimeSpan IdleStop = TimeSpan.FromMinutes(10);
 
     private readonly SemaphoreSlim startLock = new(1, 1);
@@ -49,7 +59,7 @@ public sealed class CuaComputer : IComputerUse
             if (!venv.Ok) throw new UserError($"uv venv failed: {venv.Stderr}");
         }
         progress($"Installing {Package}…");
-        var pip = await Proc.Run(uv, ["pip", "install", "--python", Python, "--upgrade", Package], TimeSpan.FromMinutes(10), progress);
+        var pip = await Proc.Run(uv, ["pip", "install", "--python", Python, .. Requirements], TimeSpan.FromMinutes(10), progress);
         if (!pip.Ok) throw new UserError($"Installing {Package} failed: {pip.Stderr}");
     }
 
@@ -74,7 +84,7 @@ public sealed class CuaComputer : IComputerUse
             if (!Installed) throw new JobError("computer", "cua's computer-server is not installed on this computer. The owner runs there: msc allow computer");
             var port = FreePort();
             var info = new ProcessStartInfo(Python) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var arg in new[] { "-m", "computer_server", "--host", "127.0.0.1", "--port", port.ToString(), "--width", Width.ToString(), "--height", Height.ToString(), "--log-level", "warning" })
+            foreach (var arg in new[] { "-m", "computer_server", "--host", "127.0.0.1", "--port", port.ToString(), "--log-level", "warning" })
                 info.ArgumentList.Add(arg);
             info.Environment["CUA_TELEMETRY"] = "0";
             info.Environment["DO_NOT_TRACK"] = "1";
@@ -126,6 +136,7 @@ public sealed class CuaComputer : IComputerUse
         var running = process;
         process = null;
         baseUrl = null;
+        scale = null;
         if (running is { HasExited: false })
         {
             try { running.Kill(entireProcessTree: true); } catch { /* gone */ }
@@ -146,18 +157,83 @@ public sealed class CuaComputer : IComputerUse
         if (!response.IsSuccessStatusCode) throw new JobError("computer", $"computer-server answered HTTP {(int)response.StatusCode}: {Trim(text)}");
         var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("data:")) ?? text;
         var result = JsonNode.Parse(line.StartsWith("data:") ? line[5..] : line) as JsonObject ?? throw new JobError("computer", "computer-server sent no result.");
-        if ((bool?)result["success"] != true) throw new JobError("computer", $"{command} failed: {(string?)result["error"] ?? "unknown error"}");
+        if ((bool?)result["success"] != true)
+        {
+            var error = (string?)result["error"] ?? "unknown error";
+            if (OperatingSystem.IsMacOS() && (error.Contains("screencapture") || error.Contains("could not create image") || error.Contains("Screen Recording")))
+                throw new JobError("computer", $"macOS didn't allow the screenshot. The owner gives Screen Recording to {RealPython} in System Settings → Privacy & Security → Screen Recording (and Accessibility, for clicks and typing). It also fails while the screen is locked.");
+            throw new JobError("computer", $"{command} failed: {error}");
+        }
         return result;
     }
 
     private static string Trim(string s) => s.Length > 300 ? s[..300] : s;
 
+    /// <summary>Screen points (what mouse events use) and the screenshot coordinate space the space works in.</summary>
+    internal sealed record Scale(int ScreenWidth, int ScreenHeight, int Width, int Height)
+    {
+        public static Scale For(int screenWidth, int screenHeight)
+        {
+            var width = Math.Min(MaxWidth, screenWidth);
+            return new(screenWidth, screenHeight, width, Math.Max(1, (int)Math.Round(screenHeight * (double)width / screenWidth)));
+        }
+
+        public (int X, int Y) ToScreen(int x, int y) => ((int)Math.Round(x * (double)ScreenWidth / Width), (int)Math.Round(y * (double)ScreenHeight / Height));
+        public (int X, int Y) FromScreen(int x, int y) => ((int)Math.Round(x * (double)Width / ScreenWidth), (int)Math.Round(y * (double)Height / ScreenHeight));
+    }
+
+    private Scale? scale;
+
+    /// <summary>
+    /// macOS: the main display in points, from CoreGraphics. Elsewhere the raw screenshot's size is the
+    /// mouse's space (Windows with a DPI-aware Python), so it takes one when none was taken yet.
+    /// </summary>
+    private async Task<Scale> GetScale()
+    {
+        if (scale is not null) return scale;
+        if (Native.MainDisplayPoints() is { } points) return scale = Scale.For(points.Width, points.Height);
+        await Screenshot();
+        return scale ?? throw new JobError("computer", "Couldn't read the screen size.");
+    }
+
+    private async Task<(int X, int Y)> ToScreen(int x, int y) => (await GetScale()).ToScreen(x, y);
+
     public async Task<Screenshot> Screenshot()
     {
-        // JPEG keeps a 1280×800 screen around 100–200 KB, well under what one WebSocket frame should carry.
-        var result = await Cmd("screenshot", new JsonObject { ["format"] = "jpeg", ["quality"] = 75 });
+        var result = await Cmd("screenshot", new JsonObject { ["format"] = "png" });
         var data = (string?)result["image_data"] ?? throw new JobError("computer", "The screenshot was empty.");
-        return Shot(Convert.FromBase64String(data), data);
+        var raw = Convert.FromBase64String(data);
+        if (scale is null)
+        {
+            if (Native.MainDisplayPoints() is { } points) scale = Scale.For(points.Width, points.Height);
+            else if (ImageInfo(raw).Size is { } size) scale = Scale.For(size.Item1, size.Item2);
+        }
+        // Without the venv (MSC_CUA_URL in tests) there is no Pillow: pass it on as it came.
+        if (!Installed || scale is null) return Shot(raw, data);
+        return Shot(await Resize(raw, scale.Width, scale.Height));
+    }
+
+    private const string ResizeScript = """
+        import sys, base64, io
+        from PIL import Image
+        w, h = int(sys.argv[1]), int(sys.argv[2])
+        img = Image.open(io.BytesIO(base64.b64decode(sys.stdin.read()))).convert("RGB")
+        if img.size != (w, h):
+            img = img.resize((w, h), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=75, optimize=True)
+        sys.stdout.write(base64.b64encode(out.getvalue()).decode())
+        """;
+
+    /// <summary>
+    /// Scales a screenshot to w×h and makes it a JPEG (100–200 KB, small enough for one WebSocket frame),
+    /// with the Pillow that computer-server's venv already has.
+    /// </summary>
+    internal static async Task<byte[]> Resize(byte[] image, int width, int height)
+    {
+        var result = await Proc.Run(Python, ["-c", ResizeScript, width.ToString(), height.ToString()], TimeSpan.FromSeconds(30), stdin: Convert.ToBase64String(image));
+        if (!result.Ok) throw new JobError("computer", $"Couldn't scale the screenshot: {(result.Stderr.Length > 300 ? result.Stderr[^300..] : result.Stderr)}");
+        return Convert.FromBase64String(result.Stdout);
     }
 
     /// <summary>A screenshot from image bytes: type and size read from the bytes themselves.</summary>
@@ -189,22 +265,34 @@ public sealed class CuaComputer : IComputerUse
         return ("image/png", null);
     }
 
+    /// <summary>The coordinate space actions and screenshots use.</summary>
     public async Task<(int Width, int Height)> ScreenSize()
     {
-        var size = (await Cmd("get_screen_size"))["size"];
-        return ((int?)size?["width"] ?? Width, (int?)size?["height"] ?? Height);
+        var current = await GetScale();
+        return (current.Width, current.Height);
+    }
+
+    /// <summary>The Python binary macOS asks permissions for (the venv's python is a link to uv's).</summary>
+    public static string RealPython
+    {
+        get
+        {
+            try { return File.ResolveLinkTarget(Python, returnFinalTarget: true)?.FullName ?? Python; }
+            catch { return Python; }
+        }
     }
 
     public async Task<(int X, int Y)> CursorPosition()
     {
         var position = (await Cmd("get_cursor_position"))["position"];
-        return ((int?)position?["x"] ?? 0, (int?)position?["y"] ?? 0);
+        return (await GetScale()).FromScreen((int?)position?["x"] ?? 0, (int?)position?["y"] ?? 0);
     }
 
     private static JsonObject At(int x, int y) => new() { ["x"] = x, ["y"] = y };
 
     public async Task Click(int x, int y, string button, int count)
     {
+        (x, y) = await ToScreen(x, y);
         switch (button, count)
         {
             case ("left", 1): await Cmd("left_click", At(x, y)); break;
@@ -220,16 +308,23 @@ public sealed class CuaComputer : IComputerUse
         }
     }
 
-    public Task Move(int x, int y) => Cmd("move_cursor", At(x, y));
+    public async Task Move(int x, int y)
+    {
+        (x, y) = await ToScreen(x, y);
+        await Cmd("move_cursor", At(x, y));
+    }
 
     public async Task Drag(int fromX, int fromY, int toX, int toY)
     {
+        (fromX, fromY) = await ToScreen(fromX, fromY);
+        (toX, toY) = await ToScreen(toX, toY);
         await Cmd("move_cursor", At(fromX, fromY));
         await Cmd("drag_to", new JsonObject { ["x"] = toX, ["y"] = toY, ["button"] = "left", ["duration"] = 0.5 });
     }
 
     public async Task Scroll(int x, int y, int dx, int dy)
     {
+        (x, y) = await ToScreen(x, y);
         await Cmd("move_cursor", At(x, y));
         // computer-server: positive y scrolls up.
         await Cmd("scroll", new JsonObject { ["x"] = dx, ["y"] = -dy });
@@ -262,7 +357,7 @@ public sealed class CuaComputer : IComputerUse
         checks.Add(Check.Ok("computer", "Computer use", process is { HasExited: false } ? $"computer-server running on {baseUrl}" : "computer-server installed; starts on the first call"));
         if (OperatingSystem.IsMacOS())
             checks.Add(Check.Ok("computer-permissions", "Computer use permissions",
-                $"macOS needs Accessibility and Screen Recording for {Python}; if clicks or screenshots fail, allow it in System Settings → Privacy & Security."));
+                $"macOS needs Accessibility and Screen Recording for {RealPython}; if clicks or screenshots fail, allow it in System Settings → Privacy & Security."));
         return Task.FromResult(checks);
     }
 }

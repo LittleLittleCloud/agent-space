@@ -52,6 +52,18 @@ public class CapabilitiesTests
     }
 
     [Fact]
+    public void ScalesScreenshotCoordinatesToScreenPointsKeepingTheShape()
+    {
+        var retina = CuaComputer.Scale.For(1512, 982);
+        Assert.Equal((1280, 831), (retina.Width, retina.Height));
+        Assert.Equal((756, 492), retina.ToScreen(640, 416));
+        Assert.Equal((640, 416), retina.FromScreen(756, 492));
+        Assert.Equal((1512, 982), retina.ToScreen(1280, 831));
+        var small = CuaComputer.Scale.For(1024, 768);
+        Assert.Equal((1024, 768, 100, 200), (small.Width, small.Height, small.ToScreen(100, 200).X, small.ToScreen(100, 200).Y));
+    }
+
+    [Fact]
     public async Task ComputerActionsBecomeComputerServerCommands()
     {
         Reset();
@@ -73,10 +85,10 @@ public class CapabilitiesTests
             await Act(new JsonObject { ["action"] = "scroll", ["x"] = 5, ["y"] = 6, ["dy"] = 3 });
             await Act(new JsonObject { ["action"] = "type", ["text"] = "hi" });
             var size = await Act(new JsonObject { ["action"] = "screen_size" });
-            Assert.Equal(1280, (int)size["width"]!);
+            Assert.InRange((int)size["width"]!, 1, CuaComputer.MaxWidth);
 
             Assert.Equal(
-                ["screenshot", "double_click", "hotkey", "press_key", "move_cursor", "scroll", "type_text", "get_screen_size"],
+                ["screenshot", "double_click", "hotkey", "press_key", "move_cursor", "scroll", "type_text"],
                 commands.Select(c => (string)c["command"]!).ToArray());
             Assert.Equal("""["cmd","s"]""", commands[2]["params"]!["keys"]!.ToJsonString());
             Assert.Equal(-3, (int)commands[5]["params"]!["y"]!);
