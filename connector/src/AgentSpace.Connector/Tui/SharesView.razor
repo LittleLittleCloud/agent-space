@@ -1,36 +1,37 @@
 @inject TuiModel Model
 
 <Rows>
-    <Markup Content="Folders on this computer that commands can see at /shares/<name>. Only you, here, can choose them." Foreground="@Color.Grey62" />
-    <Newline />
+    <Markup Content="Folders on this computer that commands see at /shares/<name>. Only you, here, can choose them." Foreground="@Theme.Dim" />
+    <Markup Content=" " />
     @if (Model.Config is { } config)
     {
-        @if (config.Shares.Count == 0)
-        {
-            <Markup Content="No shared folders yet." Foreground="@Color.Grey50" />
-        }
-        @foreach (var share in config.Shares)
-        {
-            var name = share.Name;
-            <Columns>
-                <TextButton Content=" Remove " OnClick="() => Remove(name)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
-                <Markup Content="@($"/shares/{share.Name,-20}")" Foreground="@Color.DeepSkyBlue1" />
-                <Markup Content="@(share.Write ? "read-write" : "read-only ")" Foreground="@(share.Write ? Color.Yellow : Color.Grey62)" />
-                <Markup Content="@TuiText.Middle(share.Path, 60)" />
-            </Columns>
-        }
-        <Newline />
-        <Panel Title="Share a folder" BorderColor="@Color.Grey35" FillWidth="true">
-            <Rows>
-                <TextInput Label="Folder" Value="@folder" ValueChanged="@((string v) => folder = v)" Placeholder="/path/to/folder" Expand="true" FocusOrder="1" />
-                <TextInput Label="Name (optional)" Value="@name" ValueChanged="@((string v) => name = v)" Placeholder="defaults to the folder's name" FocusOrder="2" />
+        <Section Title="@($"Shared · {config.Shares.Count}")">
+            @if (config.Shares.Count == 0)
+            {
+                <Markup Content="Nothing shared yet." Foreground="@Theme.Faint" />
+            }
+            @foreach (var share in config.Shares)
+            {
+                var shareName = share.Name;
                 <Columns>
-                    <TextButton Content="@(write ? " [x] Commands may write " : " [ ] Commands may write ")" OnClick="() => write = !write" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="3" />
-                    <TextButton Content=" Share " OnClick="Add" BackgroundColor="@Color.DarkGreen" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Green4" FocusOrder="4" />
+                    <Markup Content="@($"/shares/{share.Name}".PadRight(24))" Foreground="@Theme.Accent" />
+                    <Markup Content="@(share.Write ? "read-write" : "read-only ")" Foreground="@(share.Write ? Theme.Warn : Theme.Faint)" />
+                    <Markup Content="@TuiText.Middle(share.Path, 56)" Foreground="@Theme.Dim" />
+                    <TextButton Content=" Remove " OnClick="() => Remove(shareName)" BackgroundColor="@Color.Default" HoverColor="@Theme.Error" FocusedColor="@Theme.Error" />
                 </Columns>
-                <Markup Content="Drives, your home folder and credential folders (~/.ssh, ~/.aws, ~/.config, ~/.docker) are refused." Foreground="@Color.Grey50" />
-            </Rows>
-        </Panel>
+            }
+        </Section>
+        <Section Title="Share a folder">
+            <TextInput Label="Folder" Value="@folder" ValueChanged="@((string v) => folder = v)" Placeholder="/path/to/folder" FillWidth="true" FocusOrder="1"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <TextInput Label="Name" Value="@name" ValueChanged="@((string v) => name = v)" Placeholder="optional · defaults to the folder's name" FocusOrder="2"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <Columns>
+                <TextButton Content="@(write ? " ■ commands may write " : " □ commands may write ")" OnClick="() => write = !write" BackgroundColor="@Color.Default" HoverColor="@Theme.SurfaceHover" FocusedColor="@Theme.AccentStrong" FocusOrder="3" />
+                <Action Label="Share" OnClick="Add" Primary="true" FocusOrder="4" />
+            </Columns>
+            <Markup Content="Drives, your home folder and credential folders (~/.ssh, ~/.aws, ~/.config, ~/.docker) are refused." Foreground="@Theme.Faint" />
+        </Section>
     }
 </Rows>
 

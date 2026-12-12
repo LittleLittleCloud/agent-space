@@ -2,51 +2,54 @@
 @inject TuiModel Model
 @inject Microsoft.Extensions.Hosting.IHostApplicationLifetime Lifetime
 
-<Rows>
-    <Columns>
-        <Markup Content="Agent Space connector" Foreground="@Color.DeepSkyBlue1" Decoration="@Decoration.Bold" />
-        <Markup Content="@($"v{Versions.Connector}  ")" Foreground="@Color.Grey50" />
-        <Markup Content="@Model.Headline().Text" Foreground="@Model.Headline().Color" />
-    </Columns>
-    <Newline />
-    <Columns>
-        @foreach (var tab in Tabs)
+<Padder Padding="@(new Padding(1, 0, 1, 0))">
+    <Rows>
+        <Columns>
+            <Markup Content="msc" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
+            <Markup Content="@($"Agent Space connector · v{Versions.Connector}")" Foreground="@Theme.Faint" />
+            <Markup Content="@(" " + Model.Headline().Text)" Foreground="@Model.Headline().Color" />
+        </Columns>
+        <Markup Content=" " />
+        <Columns>
+            @foreach (var tab in Tabs)
+            {
+                var id = tab.Id;
+                <TextButton Content="@($" {tab.Label} ")"
+                            OnClick="() => Select(id)"
+                            BackgroundColor="@(current == id ? Theme.Surface : Color.Default)"
+                            HoverColor="@Theme.SurfaceHover"
+                            FocusedColor="@Theme.AccentStrong" />
+            }
+            <TextButton Content=" Quit " OnClick="Quit" BackgroundColor="@Color.Default" HoverColor="@Theme.Error" FocusedColor="@Theme.Error" />
+        </Columns>
+        <Markup Content="@Theme.RuleLine()" Foreground="@Theme.Rule" />
+        <Markup Content=" " />
+        @switch (current)
         {
-            var id = tab.Id;
-            <TextButton Content="@($" {tab.Label} ")"
-                        OnClick="() => Select(id)"
-                        BackgroundColor="@(current == id ? Color.DeepSkyBlue3 : Color.Grey19)"
-                        FocusedColor="@Color.SteelBlue"
-                        HoverColor="@Color.Grey35" />
+            case "status":
+                <StatusView OnNavigate="Select" Tick="tick" />
+                break;
+            case "pair":
+                <PairView OnPaired="Paired" />
+                break;
+            case "shares":
+                <SharesView Tick="tick" />
+                break;
+            case "doctor":
+                <DoctorView />
+                break;
+            case "log":
+                <LogView Tick="tick" />
+                break;
         }
-        <TextButton Content=" Quit " OnClick="Quit" BackgroundColor="@Color.Grey19" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
-    </Columns>
-    <Newline />
-    @switch (current)
-    {
-        case "status":
-            <StatusView OnNavigate="Select" Tick="tick" />
-            break;
-        case "pair":
-            <PairView OnPaired="Paired" />
-            break;
-        case "shares":
-            <SharesView Tick="tick" />
-            break;
-        case "doctor":
-            <DoctorView />
-            break;
-        case "log":
-            <LogView Tick="tick" />
-            break;
-    }
-    <Newline />
-    @if (Model.Message is not null)
-    {
-        <Markup Content="@Model.Message" Foreground="@(Model.MessageIsError ? Color.Red : Color.Green)" />
-    }
-    <Markup Content="Click with the mouse, or Tab / Enter · Ctrl+C quits" Foreground="@Color.Grey42" />
-</Rows>
+        <Markup Content="@Theme.RuleLine()" Foreground="@Theme.Rule" />
+        @if (Model.Message is not null)
+        {
+            <Markup Content="@Model.Message" Foreground="@(Model.MessageIsError ? Theme.Error : Theme.Ok)" />
+        }
+        <Markup Content="click or Tab · Enter · Ctrl+C quits" Foreground="@Theme.Faint" />
+    </Rows>
+</Padder>
 
 @code {
     private record Tab(string Id, string Label);

@@ -1,0 +1,14 @@
+@* A flat button: quiet surface, accent when primary or focused. *@
+<TextButton Content="@($" {Label} ")"
+            OnClick="OnClick"
+            BackgroundColor="@(Primary ? Theme.AccentStrong : Theme.Surface)"
+            HoverColor="@(Primary ? Theme.Accent : Theme.SurfaceHover)"
+            FocusedColor="@Theme.Accent"
+            FocusOrder="FocusOrder" />
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public EventCallback OnClick { get; set; }
+    [Parameter] public bool Primary { get; set; }
+    [Parameter] public int? FocusOrder { get; set; }
+}

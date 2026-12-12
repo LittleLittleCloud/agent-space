@@ -2,29 +2,30 @@
 
 <Rows>
     <Columns>
-        <TextButton Content="@(running ? " Checking… " : " Run checks again ")" OnClick="RunChecks" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" />
+        <Action Label="@(running ? "Checking…" : "Run checks again")" OnClick="RunChecks" Primary="true" />
         @if (running)
         {
-            <Spinner Message="Checking Docker, the container, the service and the server…" />
+            <Spinner Message="Docker, container, service, server…" />
         }
         else if (checks.Count > 0)
         {
-            <Markup Content="@Diagnostics.Summary(checks)" Foreground="@(checks.Any(c => c.Status == CheckStatus.Fail) ? Color.Red : checks.Any(c => c.Status == CheckStatus.Warn) ? Color.Yellow : Color.Green)" />
+            <Markup Content="@Diagnostics.Summary(checks)" Foreground="@(checks.Any(c => c.Status == CheckStatus.Fail) ? Theme.Error : checks.Any(c => c.Status == CheckStatus.Warn) ? Theme.Warn : Theme.Ok)" />
         }
     </Columns>
-    <Newline />
+    <Markup Content=" " />
     @foreach (var check in checks.ToArray())
     {
         <Columns>
             <Markup Content="@check.Icon" Foreground="@ColorOf(check)" Decoration="@Decoration.Bold" />
-            <Markup Content="@($"{check.Title,-16}")" Decoration="@Decoration.Bold" />
-            <Markup Content="@check.Detail" />
+            <Markup Content="@check.Title.PadRight(16)" Foreground="@Theme.Text" />
+            <Markup Content="@check.Detail" Foreground="@Theme.Dim" />
         </Columns>
         @if (check.Hint is not null)
         {
-            <Markup Content="@($"                   → {check.Hint}")" Foreground="@Color.Grey62" />
+            <Markup Content="@($"{"",19}→ {check.Hint}")" Foreground="@Theme.Faint" />
         }
     }
+    <Markup Content=" " />
 </Rows>
 
 @code {

@@ -1,23 +1,34 @@
+
 <Rows>
     <Columns>
-        <TextButton Content=" ▲ Older " OnClick="() => Scroll(-Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
-        <TextButton Content=" ▼ Newer " OnClick="() => Scroll(Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
-        <TextButton Content="@(follow ? " ● Following " : " Follow ")" OnClick="Follow" BackgroundColor="@(follow ? Color.DeepSkyBlue3 : Color.Grey23)" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
-        <Markup Content="@($"{TuiText.Middle(Paths.LogFile, 50)} · mouse wheel scrolls")" Foreground="@Color.Grey50" />
+        <Action Label="▲ Older" OnClick="() => Scroll(-Page)" />
+        <Action Label="▼ Newer" OnClick="() => Scroll(Page)" />
+        <Action Label="@(follow ? "● Following" : "Follow")" OnClick="Follow" Primary="follow" />
+        <Markup Content="@($"{TuiText.Middle(Paths.LogFile, 50)} · wheel scrolls")" Foreground="@Theme.Faint" />
     </Columns>
+    <Markup Content=" " />
     <div @onwheel="Wheel">
-        <Panel BorderColor="@Color.Grey35" FillWidth="true" Height="@(Page + 2)">
-            <Rows>
-                @if (lines.Count == 0)
-                {
-                    <Markup Content="No log yet: the connector writes here once it runs." Foreground="@Color.Grey50" />
-                }
-                @foreach (var line in Visible())
-                {
-                    <Markup Content="@(line.Length > 160 ? line[..160] + "…" : line)" Foreground="@(line.Contains("fail", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase) ? Color.Red : Color.Default)" />
-                }
-            </Rows>
-        </Panel>
+        <Rows>
+            @if (lines.Count == 0)
+            {
+                <Markup Content="No log yet: the connector writes here once it runs." Foreground="@Theme.Faint" />
+            }
+            @foreach (var line in Visible())
+            {
+                var space = line.IndexOf(' ');
+                var time = space > 0 ? Time(line[..space]) : "";
+                var text = space > 0 ? line[(space + 1)..] : line;
+                var bad = text.Contains("fail", StringComparison.OrdinalIgnoreCase) || text.Contains("error", StringComparison.OrdinalIgnoreCase);
+                <Columns>
+                    <Markup Content="@time" Foreground="@Theme.Faint" />
+                    <Markup Content="@(text.Length > 140 ? text[..140] + "…" : text)" Foreground="@(bad ? Theme.Error : Theme.Text)" />
+                </Columns>
+            }
+            @for (var pad = Visible().Count(); pad < Page; pad++)
+            {
+                <Markup Content=" " />
+            }
+        </Rows>
     </div>
 </Rows>
 
@@ -36,6 +47,9 @@
         if (follow) top = Math.Max(0, lines.Count - Page);
         top = Math.Clamp(top, 0, Math.Max(0, lines.Count - Page));
     }
+
+    /// <summary>"2026-12-12T01:53:21.716Z" → local "17:53:21"; anything else as it is.</summary>
+    private static string Time(string stamp) => DateTimeOffset.TryParse(stamp, out var t) ? t.LocalDateTime.ToString("MM-dd HH:mm:ss") : stamp;
 
     private IEnumerable<string> Visible() => lines.Skip(top).Take(Page);
 

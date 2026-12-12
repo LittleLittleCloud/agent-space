@@ -4,31 +4,34 @@
     @switch (step)
     {
         case Step.Choose:
-            <Markup Content="Connect this computer to a shared computer space." Decoration="@Decoration.Bold" />
-            <Markup Content="Docker must be installed and running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Color.Grey62" />
-            <Newline />
-            <TextInput Label="Agent Space address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://…" FocusOrder="1" />
-            <Newline />
-            <Markup Content="Either get a code here and enter it on the space page (Add a computer)…" />
-            <TextButton Content=" Get a pairing code " OnClick="GetCode" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" FocusOrder="2" />
-            <Newline />
-            <Markup Content="…or enter the code the space page gave you:" />
-            <Rows>
-                <TextInput Label="Code from the web page" Value="@pairingCode" ValueChanged="@((string v) => pairingCode = v)" Placeholder="XXXX-XXXX" FocusOrder="3" />
-                <TextButton Content=" Pair " OnClick="Redeem" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="4" />
-            </Rows>
+            <Markup Content="Connect this computer to a shared computer space" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
+            <Markup Content="Needs Docker running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Theme.Dim" />
+            <Markup Content=" " />
+            <TextInput Label="Address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://agentspace.example.com" FocusOrder="1"
+                       BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+            <Markup Content=" " />
+            <Section Title="Start here">
+                <Markup Content="Get a code, then enter it on the space page under Add a computer." Foreground="@Theme.Dim" />
+                <Action Label="Get a pairing code" OnClick="GetCode" Primary="true" FocusOrder="2" />
+            </Section>
+            <Section Title="Or use a code from the web page">
+                <TextInput Label="Code" Value="@pairingCode" ValueChanged="@((string v) => pairingCode = v)" Placeholder="XXXX-XXXX" FocusOrder="3"
+                           BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
+                <Action Label="Pair" OnClick="Redeem" FocusOrder="4" />
+            </Section>
             break;
 
         case Step.Waiting:
-            <Markup Content="Enter this code on the space page:" />
-            <Figlet Content="@(request?.Code ?? "")" Color="@Color.DeepSkyBlue1" />
-            <Markup Content="@($"Code: {request?.Code}")" Foreground="@Color.DeepSkyBlue1" Decoration="@Decoration.Bold" />
-            <Markup Content="@($"Open {request?.ApproveUrl}, go to your shared computer space, choose “Add a computer” and enter the code.")" />
-            <Markup Content="@($"It expires at {DateTimeOffset.FromUnixTimeMilliseconds(request?.ExpiresAt ?? 0).LocalDateTime:t}.")" Foreground="@Color.Grey62" />
-            <Newline />
+            <Markup Content="Enter this code on the space page" Foreground="@Theme.Dim" />
+            <Figlet Content="@(request?.Code ?? "")" Color="@Theme.Accent" />
+            <Markup Content="@($"Code: {request?.Code}")" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
+            <Markup Content=" " />
+            <Markup Content="@($"Open {request?.ApproveUrl} → your shared computer space → Add a computer.")" />
+            <Markup Content="@($"Expires at {DateTimeOffset.FromUnixTimeMilliseconds(request?.ExpiresAt ?? 0).LocalDateTime:t}.")" Foreground="@Theme.Faint" />
+            <Markup Content=" " />
             <Columns>
-                <Spinner Message="Waiting for the owner to enter it…" />
-                <TextButton Content=" Cancel " OnClick="Cancel" BackgroundColor="@Color.Grey23" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
+                <Spinner Message="Waiting for the owner…" />
+                <Action Label="Cancel" OnClick="Cancel" />
             </Columns>
             break;
 
@@ -36,15 +39,17 @@
             <Spinner Message="@status" />
             @if (progress is not null)
             {
-                <Markup Content="@progress" Foreground="@Color.Grey50" />
+                <Markup Content="@progress" Foreground="@Theme.Faint" />
             }
             break;
 
         case Step.Done:
-            <Markup Content="@status" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
-            <TextButton Content=" Show status " OnClick="() => OnPaired.InvokeAsync()" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" />
+            <Markup Content="@status" Foreground="@Theme.Ok" Decoration="@Decoration.Bold" />
+            <Markup Content=" " />
+            <Action Label="Show status" OnClick="() => OnPaired.InvokeAsync()" Primary="true" />
             break;
     }
+    <Markup Content=" " />
 </Rows>
 
 @code {
