@@ -33,8 +33,9 @@ public static class Cli
                                  (computer: cua computer-server, installed with uv) or a browser Space in
                                  ego lite (browser: your real logins). Only possible here, never from the
                                  space. shell: commands from the space run directly on this computer, with
-                                 no container (for a VM or a dedicated computer; the space must also choose
-                                 "Run commands directly"). Without --for it stays on until: msc deny <kind>
+                                 no container (bash; PowerShell 7 on Windows; for a VM or a dedicated computer;
+                                 the space must also choose "Run commands directly").
+                                 Without --for it stays on until: msc deny <kind>
           msc deny computer|browser|shell
                                  Turn it off again.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
