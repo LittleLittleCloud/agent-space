@@ -28,12 +28,14 @@ public static class Cli
                                  seconds (after running jobs end).
           msc unshare <name>     Stop sharing a folder.
           msc shares             List the shared folders.
-          msc allow computer|browser [--for <minutes>]
+          msc allow computer|browser|shell [--for <minutes>]
                                  Let the space's agents use this computer's screen, mouse and keyboard
                                  (computer: cua computer-server, installed with uv) or a browser Space in
                                  ego lite (browser: your real logins). Only possible here, never from the
-                                 space. Without --for it stays on until: msc deny computer|browser
-          msc deny computer|browser
+                                 space. shell: commands from the space run directly on this computer, with
+                                 no container (for a VM or a dedicated computer; the space must also choose
+                                 "Run commands directly"). Without --for it stays on until: msc deny <kind>
+          msc deny computer|browser|shell
                                  Turn it off again.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
@@ -82,6 +84,7 @@ public static class Cli
                 case "allow": await Allow(args); return 0;
                 case "deny": Deny(args); return 0;
                 case "test": return await TestComputer(args);
+                case "jobrun": return await HostJob.Run(args);
                 case "update": return await Update(args);
                 case "uninstall": await Uninstall(); return 0;
                 case "version" or "--version": Console.WriteLine(Versions.Connector); return 0;
@@ -100,8 +103,9 @@ public static class Cli
     {
         var code = Positional(args, "--server");
         var server = Pairing.NormalizeServer(Option(args, "--server") ?? ConfigStore.Load()?.Server ?? "");
-        if (await Docker.ServerVersion() is null)
-            throw new UserError("Docker is not available. Install Docker (Docker Desktop on macOS and Windows), start it and try again.");
+        // Docker is optional: a VM or dedicated computer can run commands directly (msc allow shell) or only
+        // offer computer and browser use.
+        var docker = await Docker.ServerVersion() is not null;
 
         Paired paired;
         if (code is not null)
@@ -131,8 +135,16 @@ public static class Cli
         }
         var config = paired.Config;
         Console.WriteLine($"Paired as \"{config.Name}\"{(paired.SpaceName is { } space ? $" in the space \"{space}\"" : "")}. Shared folder: {Paths.WorkspaceDir(config.Name)}");
-        Console.WriteLine("Building the work container (a few minutes the first time)…");
-        await Docker.EnsureImage();
+        if (docker)
+        {
+            Console.WriteLine("Building the work container (a few minutes the first time)…");
+            await Docker.EnsureImage();
+        }
+        else
+        {
+            Console.WriteLine("Docker is not available, so there is no work container. To let the space run commands, either install Docker, or");
+            Console.WriteLine("(in a VM or on a dedicated computer) run: msc allow shell, and choose \"Run commands directly\" for this computer on the space page.");
+        }
         if (args.Contains("--no-service"))
         {
             Console.WriteLine("Done. Start it with: msc run");
@@ -144,7 +156,7 @@ public static class Cli
 
     private static string Kind(string[] args) => Positional(args, "--for") is { } kind && Grants.Kinds.Contains(kind)
         ? kind
-        : throw new UserError("Say which: computer or browser.");
+        : throw new UserError("Say which: computer, browser or shell.");
 
     private static async Task Allow(string[] args)
     {
@@ -158,9 +170,12 @@ public static class Cli
         }
         await Capabilities.Allow(kind, config, until, Console.WriteLine);
         var grant = Grants.Get(kind);
-        Console.WriteLine(kind == Grants.Computer
-            ? $"Computer use is {Grants.Describe(grant)}. Admins of the space can now see the screen and use the mouse and keyboard of this computer."
-            : $"Browser use is {Grants.Describe(grant)}. Admins of the space can now browse in an ego lite Space with this computer's logins.");
+        Console.WriteLine(kind switch
+        {
+            Grants.Computer => $"Computer use is {Grants.Describe(grant)}. Admins of the space can now see the screen and use the mouse and keyboard of this computer.",
+            Grants.Browser => $"Browser use is {Grants.Describe(grant)}. Admins of the space can now browse in an ego lite Space with this computer's logins.",
+            _ => $"Running commands directly is {Grants.Describe(grant)}. With \"Run commands directly\" chosen for this computer on the space page, members' commands run here as {Environment.UserName}, with no container: use it in a VM or on a dedicated computer.",
+        });
         Console.WriteLine($"Turn it off with: msc deny {kind}");
     }
 
@@ -225,7 +240,7 @@ public static class Cli
     {
         var kind = Kind(args);
         Grants.Set(kind, null);
-        Console.WriteLine($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is off. The running connector stops it within seconds.");
+        Console.WriteLine($"{Grants.Label(kind)} is off. The running connector stops it within seconds.");
     }
 
     private static async Task Install()

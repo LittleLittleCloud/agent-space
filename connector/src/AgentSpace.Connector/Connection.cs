@@ -85,7 +85,9 @@ public sealed class Connection(ConnectorConfig initial)
         catch (Exception error)
         {
             backendOk = false;
-            throw new JobError("container", $"The work container on this machine is not available: {error.Message}");
+            throw new JobError("container", Backend is HostBackend
+                ? error.Message
+                : $"The work container on this machine is not available: {error.Message}");
         }
     }
 

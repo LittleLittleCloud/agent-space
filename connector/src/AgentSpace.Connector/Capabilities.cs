@@ -64,7 +64,16 @@ public static class Grants
 {
     public const string Computer = "computer";
     public const string Browser = "browser";
-    public static readonly string[] Kinds = [Computer, Browser];
+    /// <summary>Commands run directly on this computer (the host backend), with no container. For VMs and dedicated computers.</summary>
+    public const string Shell = "shell";
+    public static readonly string[] Kinds = [Computer, Browser, Shell];
+
+    public static string Label(string kind) => kind switch
+    {
+        Computer => "Computer use",
+        Browser => "Browser use",
+        _ => "Running commands directly on this computer",
+    };
 
     public static string File => Path.Combine(Paths.Home, "local.json");
 
@@ -218,6 +227,10 @@ public static class Capabilities
         if (kind == Grants.Computer)
         {
             await CuaComputer.Install(progress);
+        }
+        else if (kind == Grants.Shell)
+        {
+            if (OperatingSystem.IsWindows()) throw new UserError("Running commands directly is not available on Windows yet; use Docker there.");
         }
         else if (EgoBrowser.Cli is null)
         {
