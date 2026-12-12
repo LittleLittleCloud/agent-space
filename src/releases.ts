@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.9.1",
+    date: "2026-12-11",
+    notes: {
+      en: [
+        "Shared computer: the Copy buttons next to the install commands on the space page now copy the whole command (they copied only the word unix or windows). The commands are shown in full instead of being cut off, and one click selects all of a command.",
+      ],
+      "zh-CN": [
+        "共享电脑：空间页面安装命令旁的「复制」按钮现在会复制完整命令（之前只复制了 unix 或 windows 一个词）。命令完整显示，不再被截断，点一下即可全选。",
+      ],
+    },
+  },
+  {
     version: "v0.9.0",
     date: "2026-12-11",
     notes: {
