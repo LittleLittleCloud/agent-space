@@ -40,6 +40,32 @@ internal static partial class Native
         }
     }
 
+    [LibraryImport(CoreGraphics)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool CGPreflightScreenCaptureAccess();
+
+    [LibraryImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool AXIsProcessTrusted();
+
+    /// <summary>
+    /// macOS privacy permissions as this process sees them (no prompt), or null elsewhere. macOS checks the
+    /// "responsible" process: for computer-server started by the msc service that is msc itself, so these
+    /// answer for it too.
+    /// </summary>
+    public static (bool ScreenRecording, bool Accessibility)? MacPermissions()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            return (CGPreflightScreenCaptureAccess(), AXIsProcessTrusted());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static uint Uid => OperatingSystem.IsWindows() ? 0 : GetUid();
     public static uint Gid => OperatingSystem.IsWindows() ? 0 : GetGid();
 

@@ -161,7 +161,7 @@ public sealed class CuaComputer : IComputerUse
         {
             var error = (string?)result["error"] ?? "unknown error";
             if (OperatingSystem.IsMacOS() && (error.Contains("screencapture") || error.Contains("could not create image") || error.Contains("Screen Recording")))
-                throw new JobError("computer", $"macOS didn't allow the screenshot. The owner gives Screen Recording to {RealPython} in System Settings → Privacy & Security → Screen Recording (and Accessibility, for clicks and typing). It also fails while the screen is locked.");
+                throw new JobError("computer", $"macOS didn't allow the screenshot (it also fails while the screen is locked). {PermissionHelp}");
             throw new JobError("computer", $"{command} failed: {error}");
         }
         return result;
@@ -272,15 +272,15 @@ public sealed class CuaComputer : IComputerUse
         return (current.Width, current.Height);
     }
 
-    /// <summary>The Python binary macOS asks permissions for (the venv's python is a link to uv's).</summary>
-    public static string RealPython
-    {
-        get
-        {
-            try { return File.ResolveLinkTarget(Python, returnFinalTarget: true)?.FullName ?? Python; }
-            catch { return Python; }
-        }
-    }
+    /// <summary>
+    /// The app macOS asks for Screen Recording and Accessibility. macOS checks the process responsible for
+    /// computer-server, not python: msc itself when it runs as the service (python's own entry does nothing).
+    /// </summary>
+    public static string PermissionHolder => Environment.ProcessPath ?? "msc";
+
+    public static string PermissionHelp =>
+        $"In System Settings → Privacy & Security, allow {PermissionHolder} under Screen Recording (screenshots) and Accessibility (clicks and typing), then run: msc restart. " +
+        "If you run msc in a terminal instead of the service, macOS asks for that terminal app. msc is signed ad hoc, so after an update macOS may ask again.";
 
     public async Task<(int X, int Y)> CursorPosition()
     {
@@ -355,9 +355,13 @@ public sealed class CuaComputer : IComputerUse
             return Task.FromResult(checks);
         }
         checks.Add(Check.Ok("computer", "Computer use", process is { HasExited: false } ? $"computer-server running on {baseUrl}" : "computer-server installed; starts on the first call"));
-        if (OperatingSystem.IsMacOS())
-            checks.Add(Check.Ok("computer-permissions", "Computer use permissions",
-                $"macOS needs Accessibility and Screen Recording for {RealPython}; if clicks or screenshots fail, allow it in System Settings → Privacy & Security."));
+        if (Native.MacPermissions() is var (screen, accessibility))
+        {
+            var missing = new[] { screen ? null : "Screen Recording", accessibility ? null : "Accessibility" }.OfType<string>().ToArray();
+            checks.Add(missing.Length == 0
+                ? Check.Ok("computer-permissions", "Computer use permissions", $"Screen Recording and Accessibility allowed for {PermissionHolder}")
+                : Check.Fail("computer-permissions", "Computer use permissions", $"macOS hasn't allowed {string.Join(" or ", missing)} for {PermissionHolder}.", PermissionHelp));
+        }
         return Task.FromResult(checks);
     }
 }

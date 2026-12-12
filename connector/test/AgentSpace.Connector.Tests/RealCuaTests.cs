@@ -32,7 +32,7 @@ public class RealCuaTests
             catch (JobError denied) when (OperatingSystem.IsMacOS() && denied.Message.Contains("Screen Recording"))
             {
                 Console.WriteLine($"screenshot not allowed: {denied.Message}");
-                Assert.Contains(CuaComputer.RealPython, denied.Message);
+                Assert.Contains(CuaComputer.PermissionHolder, denied.Message);
             }
 
             var (w, h) = await computer.ScreenSize();
