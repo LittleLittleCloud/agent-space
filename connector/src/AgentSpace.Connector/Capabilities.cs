@@ -230,7 +230,7 @@ public static class Capabilities
         }
         else if (kind == Grants.Shell)
         {
-            if (OperatingSystem.IsWindows()) throw new UserError("Running commands directly is not available on Windows yet; use Docker there.");
+            if (OperatingSystem.IsWindows() && HostJob.PowerShell is null) throw new UserError($"Commands run with PowerShell 7 (pwsh) on Windows, and it isn't on this computer. {HostJob.InstallPowerShell}, then run this again.");
         }
         else if (EgoBrowser.Cli is null)
         {
