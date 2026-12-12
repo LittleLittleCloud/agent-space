@@ -284,6 +284,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .setting-row .meta { font-size: 13px; color: var(--muted); }
 .copybox { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--sunken); }
 .copybox code { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Commands people run as they are: shown whole (wrapped), and one click selects all of it. */
+.copybox.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; user-select: all; line-height: 1.5; }
 
 /* Tables ------------------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; }
