@@ -269,7 +269,7 @@ describe("machine space", () => {
     expect(claims[10]).toBe(429);
   });
 
-  it("lets admins add computers; settings and removal stay with the owner", async () => {
+  it("lets admins manage computers: add, pair, settings, remove and power", async () => {
     const owner = await signUp("Owner");
     const spaceId = await createMachineSpace(owner);
     const admin = await addMember(owner, spaceId, "admin", "Ada");
@@ -284,8 +284,17 @@ describe("machine space", () => {
     const { code } = await asked.json<{ code: string }>();
     expect((await apiCall(admin, "POST", `/spaces/${spaceId}/machines/claim`, { code })).status).toBe(201);
 
-    expect((await apiCall(admin, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: false } })).status).toBe(403);
-    expect((await apiCall(admin, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(403);
-    expect((await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(200);
+    const { machineId, secret } = await addAndPair(owner, spaceId, "Studio PC");
+    const { ws } = await connect(machineId, secret, (frame) => (frame.method === "power" ? { accepted: true } : {}));
+    const adminToken = await connectAgent(admin, spaceId);
+    expect((await callTool(adminToken, `/mcp/spaces/${spaceId}`, "power", { machine: "Studio PC", action: "lock", confirm: true })).value).toMatchObject({ accepted: true });
+    const memberToken = await connectAgent(member, spaceId);
+    expect((await callTool(memberToken, `/mcp/spaces/${spaceId}`, "power", { machine: "Studio PC", action: "lock", confirm: true })).value.error.code).toBe("forbidden");
+    ws.close();
+
+    expect((await apiCall(admin, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: false } })).status).toBe(200);
+    expect((await apiCall(member, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: true } })).status).toBe(403);
+    expect((await apiCall(member, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(403);
+    expect((await apiCall(admin, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(200);
   });
 });

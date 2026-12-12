@@ -145,13 +145,9 @@ async function machineSpaceOf(env: Env, spaceId: string, userId: string) {
   return loaded;
 }
 
-function requireOwner(role: Role) {
-  if (role !== "owner") throw new SpaceError("forbidden", "Only the space owner can change or remove its machines.");
-}
-
-/** Adding a computer (either way) and new pairing codes: owners and admins. */
+/** Managing computers (add, pair, settings, remove): owners and admins. */
 function requireAdmin(role: Role) {
-  if (!hasRole(role, "admin")) throw new SpaceError("forbidden", "Only the space owner or an admin can add computers.");
+  if (!hasRole(role, "admin")) throw new SpaceError("forbidden", "Only the space owner or an admin can manage its computers.");
 }
 
 async function loadMachine(env: Env, spaceId: string, machineId: string) {
@@ -255,7 +251,7 @@ machineApi.post("/spaces/:spaceId/machines/claim", pairingLimit(byUser("claim"))
 
 machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
-  requireOwner(actor.role);
+  requireAdmin(actor.role);
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
   const parsed = z.object({ name: nameInput.optional(), settings: machineSettingsSchema.optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
@@ -270,7 +266,7 @@ machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
 
 machineApi.delete("/spaces/:spaceId/machines/:machineId", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
-  requireOwner(actor.role);
+  requireAdmin(actor.role);
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
   const now = new Date();
   await commitActivity(

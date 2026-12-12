@@ -245,9 +245,9 @@ const power: ActionTool<{ machine: typeof machineRef; action: z.ZodEnum<{ [K in 
   name: "power",
   title: "Restart, shut down, sleep or lock the machine",
   description:
-    "Acts on the host computer itself, not the container. Confirm with the user first and pass confirm: true. Running jobs end on reboot and shutdown; after shutdown or sleep the machine stays offline until someone wakes it locally. Owner only.",
+    "Acts on the host computer itself, not the container. Confirm with the user first and pass confirm: true. Running jobs end on reboot and shutdown; after shutdown or sleep the machine stays offline until someone wakes it locally. Owner or admin only.",
   input: { machine: machineRef, action: z.enum(POWER_ACTIONS), confirm: z.literal(true).describe("Must be true: the user confirmed.") },
-  minRole: "owner",
+  minRole: "admin",
   destructive: true,
   async run(ctx, input) {
     const target = await resolveMachine(ctx, input.machine);
@@ -277,7 +277,7 @@ export const machineSpace = defineSpaceType({
     "Each machine is a computer the space owner or an admin added. Commands run in a sandboxed Linux container on it (bash, git, Python, Node, ripgrep), not on the host. /workspace is the machine's own folder on the host; folders the owner chose to share are under /shares/<name> (status lists them; most are read-only).",
     "Use exec for everything you would do over SSH: read files with cat/sed/rg, edit with heredocs or sed, install packages with pip/npm into /workspace or your home. Keep commands non-interactive.",
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
-    "status shows whether a machine is online. power (owner only) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
+    "status shows whether a machine is online. power (owner or admin) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
     "If a call fails with unavailable, the machine is offline (asleep, shut down or its connector stopped); say so instead of retrying in a loop.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
   ].join("\n"),

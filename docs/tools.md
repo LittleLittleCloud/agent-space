@@ -80,7 +80,7 @@ A machine space holds computers its owner paired. Each computer runs the **conne
 | `exec` | member | run a bash command; returns output and exit code if it ends within `wait` (default 30 s), else a `jobId` while it keeps running |
 | `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
 | `exec_kill` | member | stop a job |
-| `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+| `power` | admin | reboot, shut down, sleep or lock the host (`confirm: true`) |
 | `diagnose` | member | checks Docker, the container (exec, network, GPU), shares, disk, the server connection and recent log lines, each with a hint; offline machines get what the server knows |
 
 Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
