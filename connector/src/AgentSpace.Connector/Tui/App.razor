@@ -9,6 +9,13 @@
             <Markup Content="@($"Agent Space connector · v{Versions.Connector}")" Foreground="@Theme.Faint" />
             <Markup Content="@(" " + Model.Headline().Text)" Foreground="@Model.Headline().Color" />
         </Columns>
+        @if (Model.Update is { Available: true } update)
+        {
+            <Columns>
+                <Markup Content="@($"↑ msc {update.Latest} is available (this is {update.Current})")" Foreground="@Theme.Accent" />
+                <Action Label="@(updating ? "Updating…" : "Update now")" OnClick="RunUpdate" Primary="true" />
+            </Columns>
+        }
         <Markup Content=" " />
         <Columns>
             @foreach (var tab in Tabs)
@@ -83,6 +90,28 @@
     {
         await Model.Refresh(force: true);
         current = "status";
+    }
+
+    private bool updating;
+
+    private async Task RunUpdate()
+    {
+        if (updating || Model.Update?.Latest is not { } latest || Model.Config?.Server is not { } server) return;
+        updating = true;
+        try
+        {
+            await Updates.Apply(server, latest, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
+            Model.Updated();
+            Model.Say($"Updated to msc {latest}. Quit and run msc again to use it here.");
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            updating = false;
+        }
     }
 
     private void Quit() => Lifetime.StopApplication();

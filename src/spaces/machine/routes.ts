@@ -67,8 +67,12 @@ const installCommands = (env: Env, args: string) => ({
 const pairCommands = (env: Env, code: string) => installCommands(env, `pair ${code} --server ${base(env)}`);
 
 /** What the space page shows to get the connector onto a computer. */
+/** "v0.9.0" → "0.9.0": the connector version that matches this deployment, or null (previews have no release). */
+export const latestConnectorVersion = (env: Env) => releaseTag(env)?.slice(1) ?? null;
+
 export const connectorInfo = (env: Env) => ({
   version: releaseTag(env),
+  latestVersion: latestConnectorVersion(env),
   /** Pairing from the computer: it shows a code that the owner enters on the space page. */
   install: installCommands(env, `pair --server ${base(env)}`),
   downloads: CONNECTOR_TARGETS.map((t) => ({ ...t, url: `${base(env)}/connector/download/${t.target}` })),
@@ -363,6 +367,11 @@ connectorRoutes.get("/machines/:machineId/check", async (c) => {
   if (!row) return c.json({ error: { code: "unauthenticated", message: "The server doesn't accept this machine's secret: it was removed from its space or paired with another computer." } }, 401);
   return c.json({ machineId: row.id, name: row.name, settings: settingsOf(row) });
 });
+
+/** What `msc update` and the TUI compare their version with. */
+connectorRoutes.get("/connector/latest", (c) =>
+  c.json({ version: latestConnectorVersion(c.env), tag: releaseTag(c.env), releasesUrl: RELEASES_URL }, 200, { "cache-control": "no-cache" }),
+);
 
 /** Redirects to the connector binary for one platform, from the release that matches this deployment. */
 connectorRoutes.get("/connector/download/:target", (c) => {

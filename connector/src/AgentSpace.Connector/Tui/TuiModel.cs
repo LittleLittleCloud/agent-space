@@ -8,6 +8,9 @@ public sealed class TuiModel
     public ServiceState? Service { get; private set; }
     public List<System.Text.Json.Nodes.JsonObject> Jobs { get; private set; } = [];
     public string? Message { get; set; }
+    /// <summary>The server's connector version when it is newer than this one; checked at start and every 6 hours.</summary>
+    public UpdateInfo? Update { get; private set; }
+    private long updateCheckedAt;
     public bool MessageIsError { get; set; }
     private long serviceCheckedAt;
 
@@ -19,6 +22,11 @@ public sealed class TuiModel
         State = ConnectorState.Load();
         if (State is not null && State.MachineId != Config?.MachineId) State = null;
         Jobs = Connector.Jobs.Running();
+        if (Config?.Server is { Length: > 0 } server && Connector.Jobs.Now - updateCheckedAt > 6 * 3_600_000L)
+        {
+            updateCheckedAt = Connector.Jobs.Now;
+            _ = Task.Run(async () => Update = await Updates.Check(server));
+        }
         // launchctl/systemctl are processes; don't spawn them every tick.
         if (force || Connector.Jobs.Now - serviceCheckedAt > 5000)
         {
@@ -26,6 +34,9 @@ public sealed class TuiModel
             Service = await Connector.Service.Status();
         }
     }
+
+    /// <summary>After an update the running TUI is the old program: say so instead of offering it again.</summary>
+    public void Updated() => Update = null;
 
     public void Say(string message, bool error = false)
     {

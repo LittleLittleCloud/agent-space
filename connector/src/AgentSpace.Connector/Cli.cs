@@ -28,6 +28,7 @@ public static class Cli
                                  seconds (after running jobs end).
           msc unshare <name>     Stop sharing a folder.
           msc shares             List the shared folders.
+          msc update [--check]   Update to the version that matches the server (--check: only say whether one is available).
           msc uninstall          Stop the service, remove the container and the pairing.
                                  The shared folder ~/AgentSpace/<name> is kept.
           msc version
@@ -68,6 +69,7 @@ public static class Cli
                 case "share": Share(args); return 0;
                 case "unshare": Unshare(args); return 0;
                 case "shares": ListShares(); return 0;
+                case "update": return await Update(args);
                 case "uninstall": await Uninstall(); return 0;
                 case "version" or "--version": Console.WriteLine(Versions.Connector); return 0;
                 case "help" or "--help" or "-h": Console.WriteLine(Help); return 0;
@@ -251,6 +253,31 @@ public static class Cli
             return;
         }
         foreach (var s in shares) Console.WriteLine($"/shares/{s.Name}  {(s.Write ? "read-write" : "read-only ")}  {s.Path}");
+    }
+
+    private static async Task<int> Update(string[] args)
+    {
+        Log.Quiet(); // progress lines are printed already
+        var server = Pairing.NormalizeServer(Option(args, "--server") ?? ConfigStore.Load()?.Server ?? "");
+        var info = await Updates.Check(server);
+        if (info.Latest is null)
+        {
+            Console.WriteLine($"{server} doesn't name a connector release (a preview deployment, or it can't be reached). This is msc {info.Current}.");
+            return args.Contains("--check") ? 0 : 1;
+        }
+        if (!info.Available)
+        {
+            Console.WriteLine($"msc {info.Current} is up to date (the server's version is {info.Latest}).");
+            return 0;
+        }
+        if (args.Contains("--check"))
+        {
+            Console.WriteLine($"msc {info.Latest} is available (this is {info.Current}). Update with: msc update");
+            return 10;
+        }
+        await Updates.Apply(server, info.Latest, Console.WriteLine);
+        Console.WriteLine($"Updated to msc {info.Latest}.");
+        return 0;
     }
 
     private static async Task Uninstall()

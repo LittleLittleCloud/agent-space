@@ -172,6 +172,12 @@ public static class Diagnostics
             ? Check.Ok("server", "Server", $"{config.Server} answers ({watch.ElapsedMilliseconds} ms)")
             : Check.Fail("server", "Server", $"{config.Server}/health answered HTTP {(int)health.StatusCode}."));
 
+        var update = await Updates.Check(config.Server);
+        if (update.Available)
+            checks.Add(Check.Warn("update", "Update", $"msc {update.Latest} is available (this is {update.Current}).", "Run: msc update (or choose Update in the msc terminal UI)."));
+        else if (update.Latest is not null)
+            checks.Add(Check.Ok("update", "Update", $"Up to date with the server ({update.Latest})"));
+
         if (health.Headers.Date is DateTimeOffset date)
         {
             var skew = Math.Abs((DateTimeOffset.UtcNow - date).TotalSeconds);

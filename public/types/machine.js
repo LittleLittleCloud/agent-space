@@ -21,6 +21,15 @@ function stateOf(machine) {
   return { tone: "off", label: mh("offline") + seen };
 }
 
+/** True when version a is older than b ("0.8.1" < "0.9.0"); a pre-release such as "0.0.0-dev" counts as older. */
+export function olderVersion(a, b) {
+  if (!a || !b) return false;
+  const parts = (v) => v.split("-")[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return a.includes("-") && !b.includes("-");
+}
+
 function machineCard(machine, isOwner, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
@@ -51,7 +60,9 @@ function machineCard(machine, isOwner, connector) {
     ${machine.host?.shares?.length
       ? `<p class="small muted" style="margin:0">${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}</p>`
       : machine.paired && isOwner ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector.command)} share &lt;folder&gt;</code></div>` : ""}
-    ${machine.paired && isOwner && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>` : ""}
+    ${machine.paired && isOwner && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>`
+      : machine.paired && isOwner && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
+        ? `<p class="small muted" style="margin:0">${mh("updateAvailable", { version: connector.latestVersion })}</p><div class="copybox"><code>${esc(connector.command)} update</code></div>` : ""}
     ${toggles}
     ${actions}
   </section>`;

@@ -140,6 +140,20 @@ public static class Service
         }
     }
 
+    /// <summary>Whether the installed service runs ~/.agent-space/bin/msc (not an npx connector or another copy).</summary>
+    public static bool RunsInstalledBinary()
+    {
+        var file = OperatingSystem.IsMacOS() ? Plist : OperatingSystem.IsLinux() ? UnitFile : OperatingSystem.IsWindows() ? StartupScript : null;
+        try
+        {
+            return file is not null && File.ReadAllText(file).Contains(Paths.InstalledBinary, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>Restarts the installed service (picks up a new binary or config).</summary>
     public static async Task Restart()
     {

@@ -230,6 +230,10 @@ describe("machine space", () => {
     expect((await request("/connector/download/win-x64", { redirect: "manual" })).headers.get("location")).toMatch(/msc-win-x64\.exe$/);
     expect((await request("/connector/download/plan9")).status).toBe(404);
 
+    const latest = await (await request("/connector/latest")).json<{ version: string | null; releasesUrl: string }>();
+    expect(latest.releasesUrl).toContain("/releases");
+    expect(latest.version === null || /^\d+\.\d+\.\d+/.test(latest.version)).toBe(true);
+
     const sh = await (await request("/connector/install.sh")).text();
     expect(sh).toContain("/connector/download/$os-$arch");
     expect(sh.startsWith("#!/bin/sh")).toBe(true);
