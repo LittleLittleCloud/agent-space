@@ -265,6 +265,144 @@ const power: ActionTool<{ machine: typeof machineRef; action: z.ZodEnum<{ [K in 
   },
 };
 
+/** Screenshot image from a connector answer, as an inline MCP image; the JSON result keeps only its size. */
+function splitScreenshot(result: Record<string, unknown>) {
+  const { image, ...rest } = result as { image?: { data?: unknown; mimeType?: unknown } } & Record<string, unknown>;
+  const images = image && typeof image.data === "string" && typeof image.mimeType === "string" ? [{ inline: { data: image.data, mimeType: image.mimeType } }] : [];
+  return { rest, images };
+}
+
+const COMPUTER_ACTIONS = [
+  "screenshot",
+  "left_click",
+  "right_click",
+  "middle_click",
+  "double_click",
+  "triple_click",
+  "mouse_move",
+  "left_click_drag",
+  "scroll",
+  "type",
+  "key",
+  "cursor_position",
+] as const;
+const coordinate = z.tuple([z.number().int().min(0).max(10_000), z.number().int().min(0).max(10_000)]);
+
+const computerInput = {
+  machine: machineRef,
+  action: z.enum(COMPUTER_ACTIONS),
+  coordinate: coordinate.optional().describe("[x, y] in screenshot pixels: where to click, move, scroll, or where a drag ends."),
+  start_coordinate: coordinate.optional().describe("left_click_drag: where the drag starts."),
+  text: z.string().min(1).max(4000).optional().describe('type: the text to type. key: a key or combination, e.g. "enter", "cmd+s", "ctrl+shift+t".'),
+  scroll_direction: z.enum(["up", "down", "left", "right"]).optional(),
+  scroll_amount: z.number().int().min(1).max(30).optional().describe("Wheel clicks (default 3)."),
+};
+
+/** Turns Anthropic-style computer-use input into the connector's computer method. */
+function computerParams(input: z.infer<z.ZodObject<typeof computerInput>>): Record<string, unknown> {
+  const need = <T>(value: T | undefined, what: string): T => {
+    if (value === undefined) throw new SpaceError("invalid_input", `${input.action} needs ${what}.`);
+    return value;
+  };
+  const at = () => {
+    const [x, y] = need(input.coordinate, "coordinate");
+    return { x, y };
+  };
+  switch (input.action) {
+    case "screenshot":
+      return { action: "screenshot" };
+    case "cursor_position":
+      return { action: "cursor_position" };
+    case "left_click":
+    case "right_click":
+    case "middle_click":
+      return { action: "click", ...at(), button: input.action.split("_")[0], count: 1 };
+    case "double_click":
+      return { action: "click", ...at(), button: "left", count: 2 };
+    case "triple_click":
+      return { action: "click", ...at(), button: "left", count: 3 };
+    case "mouse_move":
+      return { action: "move", ...at() };
+    case "left_click_drag": {
+      const [x, y] = need(input.start_coordinate, "start_coordinate");
+      const to = at();
+      return { action: "drag", x, y, toX: to.x, toY: to.y };
+    }
+    case "scroll": {
+      const amount = input.scroll_amount ?? 3;
+      const direction = need(input.scroll_direction, "scroll_direction");
+      const dx = direction === "left" ? -amount : direction === "right" ? amount : 0;
+      const dy = direction === "up" ? -amount : direction === "down" ? amount : 0;
+      return { action: "scroll", ...at(), dx, dy };
+    }
+    case "type":
+      return { action: "type", text: need(input.text, "text") };
+    case "key":
+      return { action: "key", keys: need(input.text, "text") };
+  }
+}
+
+const computer: ActionTool<typeof computerInput> = {
+  kind: "action",
+  name: "computer",
+  title: "Use the computer's screen, mouse and keyboard",
+  description:
+    "Controls the desktop of a machine whose owner turned computer use on at the computer (status shows host.computer). Take a screenshot first; coordinates are pixels in that screenshot. Acts on the real computer (host) or the machine's VM, as host.computer says. Owner or admin only. Each screenshot comes back as an image.",
+  input: computerInput,
+  minRole: "admin",
+  destructive: true,
+  async run(ctx, input) {
+    const target = await resolveMachine(ctx, input.machine);
+    const result = await callMachine(ctx, target, "computer", { ...computerParams(input), actor: actorOf(ctx) }, 45_000);
+    const { rest, images } = splitScreenshot(result);
+    return { result: { machine: target.name, action: input.action, ...rest }, activity: null, images };
+  },
+};
+
+const BROWSER_ACTIONS = ["open", "goto", "snapshot", "click", "fill", "wait", "screenshot", "evaluate", "handoff", "finish"] as const;
+
+const browserInput = {
+  machine: machineRef,
+  action: z.enum(BROWSER_ACTIONS),
+  url: z.string().url().max(4000).optional().describe("open (optional) and goto: the address."),
+  target: z.string().min(1).max(1000).optional().describe('click and fill: an element ref from the last snapshot ("@21") or a CSS selector.'),
+  value: z.string().max(20_000).optional().describe("fill: the text to put in."),
+  selector: z.string().min(1).max(1000).optional().describe('wait: a CSS selector or "text=…" to wait for.'),
+  timeout_ms: z.number().int().min(100).max(50_000).optional().describe("wait: how long, in milliseconds (default 10000)."),
+  full: z.boolean().optional().describe("snapshot: the whole page instead of what is in view."),
+  expression: z.string().min(1).max(20_000).optional().describe("evaluate: a JavaScript expression run inside the page; its JSON value is returned."),
+};
+
+const browser: ActionTool<typeof browserInput> = {
+  kind: "action",
+  name: "browser",
+  title: "Browse the web in the machine's browser",
+  description:
+    "Drives a browser Space (ego lite) on a machine whose owner turned browser use on at the computer (status shows host.browser). On the host it is the owner's real browser with their logins. open starts or resumes the machine's Space; snapshot returns the page as structured text with element refs (@21) to click or fill; refs are only valid for the page state they came from, so snapshot again after the page changes. handoff leaves the Space to the person (sign-in, captcha); finish closes the agent's pages. Owner or admin only.",
+  input: browserInput,
+  minRole: "admin",
+  destructive: true,
+  async run(ctx, input) {
+    const target = await resolveMachine(ctx, input.machine);
+    const need = <T>(value: T | undefined, what: string): T => {
+      if (value === undefined) throw new SpaceError("invalid_input", `${input.action} needs ${what}.`);
+      return value;
+    };
+    const params: Record<string, unknown> = { action: input.action, actor: actorOf(ctx) };
+    if (input.action === "open" && input.url) params.url = input.url;
+    if (input.action === "goto") params.url = need(input.url, "url");
+    if (input.action === "click" || input.action === "fill") params.target = need(input.target, "target");
+    if (input.action === "fill") params.value = input.value ?? "";
+    if (input.action === "wait") Object.assign(params, { selector: need(input.selector, "selector"), timeoutMs: input.timeout_ms ?? 10_000 });
+    if (input.action === "snapshot") params.full = input.full ?? false;
+    if (input.action === "evaluate") params.expression = need(input.expression, "expression");
+    const timeout = input.action === "wait" ? (input.timeout_ms ?? 10_000) + 45_000 : 90_000;
+    const result = await callMachine(ctx, target, "browser", params, timeout);
+    const { rest, images } = splitScreenshot(result);
+    return { result: { machine: target.name, action: input.action, ...rest }, activity: null, images };
+  },
+};
+
 export const machineSpace = defineSpaceType({
   id: "machine",
   displayName: { en: "Shared computer", "zh-CN": "共享电脑" },
@@ -280,8 +418,9 @@ export const machineSpace = defineSpaceType({
     "status shows whether a machine is online. power (owner or admin) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
     "If a call fails with unavailable, the machine is offline (asleep, shut down or its connector stopped); say so instead of retrying in a loop.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
+    "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",
   ].join("\n"),
   settingsSchema: z.object({}),
-  tools: [status, exec, execOutput, execKill, power, diagnose],
+  tools: [status, exec, execOutput, execKill, power, diagnose, computer, browser],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM machine WHERE space_id = ?").bind(spaceId)],
 });

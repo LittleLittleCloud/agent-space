@@ -28,6 +28,16 @@ public static class Cli
                                  seconds (after running jobs end).
           msc unshare <name>     Stop sharing a folder.
           msc shares             List the shared folders.
+          msc allow computer|browser [--for <minutes>]
+                                 Let the space's agents use this computer's screen, mouse and keyboard
+                                 (computer: cua computer-server, installed with uv) or a browser Space in
+                                 ego lite (browser: your real logins). Only possible here, never from the
+                                 space. Without --for it stays on until: msc deny computer|browser
+          msc deny computer|browser
+                                 Turn it off again.
+          msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
+                                 to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
+                                 macOS allows clicks and typing. macOS checks the app that starts msc.
           msc update [--check]   Update to the version that matches the server (--check: only say whether one is available).
           msc uninstall          Stop the service, remove the container and the pairing.
                                  The shared folder ~/AgentSpace/<name> is kept.
@@ -69,6 +79,9 @@ public static class Cli
                 case "share": Share(args); return 0;
                 case "unshare": Unshare(args); return 0;
                 case "shares": ListShares(); return 0;
+                case "allow": await Allow(args); return 0;
+                case "deny": Deny(args); return 0;
+                case "test": return await TestComputer(args);
                 case "update": return await Update(args);
                 case "uninstall": await Uninstall(); return 0;
                 case "version" or "--version": Console.WriteLine(Versions.Connector); return 0;
@@ -127,6 +140,92 @@ public static class Cli
         }
         Console.WriteLine($"Installed {await Service.Install()}. It connects now and at every login.");
         Console.WriteLine($"Log: {Paths.LogFile}");
+    }
+
+    private static string Kind(string[] args) => Positional(args, "--for") is { } kind && Grants.Kinds.Contains(kind)
+        ? kind
+        : throw new UserError("Say which: computer or browser.");
+
+    private static async Task Allow(string[] args)
+    {
+        var config = ConfigStore.RequirePaired();
+        var kind = Kind(args);
+        long? until = null;
+        if (Option(args, "--for") is { } forText)
+        {
+            if (!int.TryParse(forText, out var minutes) || minutes < 1) throw new UserError("--for takes a number of minutes.");
+            until = Jobs.Now + minutes * 60_000L;
+        }
+        await Capabilities.Allow(kind, config, until, Console.WriteLine);
+        var grant = Grants.Get(kind);
+        Console.WriteLine(kind == Grants.Computer
+            ? $"Computer use is {Grants.Describe(grant)}. Admins of the space can now see the screen and use the mouse and keyboard of this computer."
+            : $"Browser use is {Grants.Describe(grant)}. Admins of the space can now browse in an ego lite Space with this computer's logins.");
+        Console.WriteLine($"Turn it off with: msc deny {kind}");
+    }
+
+    /// <summary>
+    /// The real path with no space involved: starts computer-server the way the service does, takes one
+    /// screenshot and nudges the cursor (which needs Accessibility) by 10 points and back.
+    /// </summary>
+    private static async Task<int> TestComputer(string[] args)
+    {
+        if (Positional(args) != "computer") throw new UserError("Usage: msc test computer");
+        var config = ConfigStore.RequirePaired();
+        if (Grants.Active(Grants.Computer, config.MachineId) is null) throw new UserError("Computer use is off. Turn it on first: msc allow computer --for 5");
+        var computer = CuaComputer.Host;
+        var failed = false;
+        try
+        {
+            try
+            {
+                var shot = await computer.Screenshot();
+                var file = Path.Combine(Paths.Home, "logs", $"test-screenshot{(shot.MimeType == "image/png" ? ".png" : ".jpg")}");
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                await File.WriteAllBytesAsync(file, Convert.FromBase64String(shot.Base64));
+                Console.WriteLine($"✓ Screenshot {shot.Width}x{shot.Height} ({shot.MimeType}), saved to {file}");
+            }
+            catch (JobError e)
+            {
+                failed = true;
+                Console.WriteLine($"✗ Screenshot: {e.Message}");
+            }
+
+            var (x, y) = await computer.CursorPosition();
+            var (w, h) = await computer.ScreenSize();
+            var nx = x + 10 < w ? x + 10 : x - 10;
+            await computer.Move(nx, y);
+            var moved = await computer.CursorPosition();
+            await computer.Move(x, y);
+            if (Math.Abs(moved.X - nx) <= 2 && Math.Abs(moved.Y - y) <= 2)
+                Console.WriteLine($"✓ Mouse: moved the cursor from {x},{y} to {moved.X},{moved.Y} and back");
+            else
+            {
+                failed = true;
+                Console.WriteLine($"✗ Mouse: asked for {nx},{y} but the cursor is at {moved.X},{moved.Y}. {CuaComputer.PermissionHelp}");
+            }
+            // Moving the cursor works without Accessibility; clicks and typing don't, and macOS drops them
+            // silently. Ask macOS instead of clicking something on the person's screen.
+            if (Native.MacPermissions() is { Accessibility: false })
+            {
+                failed = true;
+                Console.WriteLine($"✗ Clicks and typing: macOS hasn't allowed Accessibility. {CuaComputer.PermissionHelp}");
+            }
+            else if (Native.MacPermissions() is not null)
+                Console.WriteLine("✓ Clicks and typing: Accessibility allowed");
+        }
+        finally
+        {
+            await computer.Stop();
+        }
+        return failed ? 1 : 0;
+    }
+
+    private static void Deny(string[] args)
+    {
+        var kind = Kind(args);
+        Grants.Set(kind, null);
+        Console.WriteLine($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is off. The running connector stops it within seconds.");
     }
 
     private static async Task Install()

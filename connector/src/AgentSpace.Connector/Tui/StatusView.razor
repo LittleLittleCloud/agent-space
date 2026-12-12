@@ -21,6 +21,26 @@
             <Field Label="" Value="@error" Color="@Theme.Error" />
         }
     </Section>
+    var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var controlled = state is { IsFresh: true } && new[] { state.LastComputerUse, state.LastBrowserUse }.Any(t => t is { } at && now - at < 60_000);
+    @if (controlled)
+    {
+        <Columns>
+            <Markup Content="● The space is using this computer's screen or browser right now." Foreground="@Theme.Warn" />
+            <Action Label="Stop" OnClick="StopAll" Primary="true" />
+        </Columns>
+    }
+    <Section Title="Computer and browser use">
+        <Columns>
+            <Field Label="Computer" Value="@(Grants.Describe(Grants.Active(Grants.Computer, config.MachineId)) + Used(state?.LastComputerUse))" />
+            <Action Label="@(Grants.Active(Grants.Computer, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Computer))" />
+        </Columns>
+        <Columns>
+            <Field Label="Browser" Value="@(Grants.Describe(Grants.Active(Grants.Browser, config.MachineId)) + Used(state?.LastBrowserUse))" />
+            <Action Label="@(Grants.Active(Grants.Browser, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Browser))" />
+        </Columns>
+        <Markup Content="Lets the space's admins see and use this computer's screen, or browse with its logins (ego lite). Only you can turn it on, here." Foreground="@Theme.Faint" />
+    </Section>
     <Section Title="@($"Running jobs · {Model.Jobs.Count}")">
         @if (Model.Jobs.Count == 0)
         {
@@ -60,6 +80,31 @@
     /// <summary>Changes on every refresh so this view re-renders with the new state.</summary>
     [Parameter] public int Tick { get; set; }
     private bool busy;
+
+    private static string Used(long? at) => at is { } t ? $"  · last used {Diagnostics.Ago(t)}" : "";
+
+    private Task Toggle(string kind) => Act(async () =>
+    {
+        var config = Model.Config!;
+        if (Grants.Active(kind, config.MachineId) is null)
+        {
+            Model.Say(kind == Grants.Computer ? "Installing cua's computer-server (first time: a minute or two)…" : "Checking ego lite…");
+            await AgentSpace.Connector.Capabilities.Allow(kind, config, null, line => Log.Write($"allow {kind}: {line}"));
+            Model.Say($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is on until you turn it off.");
+        }
+        else
+        {
+            Grants.Set(kind, null);
+            Model.Say($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is off.");
+        }
+    });
+
+    private Task StopAll() => Act(() =>
+    {
+        foreach (var kind in Grants.Kinds) Grants.Set(kind, null);
+        Model.Say("Computer and browser use are off.");
+        return Task.CompletedTask;
+    });
 
     private Task Restart() => Act(async () => { await Service.Restart(); Model.Say("Restarted the service."); });
 

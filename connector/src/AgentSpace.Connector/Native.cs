@@ -14,6 +14,58 @@ internal static partial class Native
     [LibraryImport("libc", EntryPoint = "getloadavg")]
     private static partial int GetLoadAvg([Out] double[] loadavg, int nelem);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CGRect { public double X, Y, Width, Height; }
+
+    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+    [LibraryImport(CoreGraphics)]
+    private static partial uint CGMainDisplayID();
+
+    [LibraryImport(CoreGraphics)]
+    private static partial CGRect CGDisplayBounds(uint display);
+
+    /// <summary>The main display's size in points (what mouse events use) on macOS; null elsewhere or on failure. Needs no permission.</summary>
+    public static (int Width, int Height)? MainDisplayPoints()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            var bounds = CGDisplayBounds(CGMainDisplayID());
+            return bounds.Width > 0 && bounds.Height > 0 ? ((int)bounds.Width, (int)bounds.Height) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [LibraryImport(CoreGraphics)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool CGPreflightScreenCaptureAccess();
+
+    [LibraryImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool AXIsProcessTrusted();
+
+    /// <summary>
+    /// macOS privacy permissions as this process sees them (no prompt), or null elsewhere. macOS checks the
+    /// "responsible" process: for computer-server started by the msc service that is msc itself, so these
+    /// answer for it too.
+    /// </summary>
+    public static (bool ScreenRecording, bool Accessibility)? MacPermissions()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            return (CGPreflightScreenCaptureAccess(), AXIsProcessTrusted());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static uint Uid => OperatingSystem.IsWindows() ? 0 : GetUid();
     public static uint Gid => OperatingSystem.IsWindows() ? 0 : GetGid();
 

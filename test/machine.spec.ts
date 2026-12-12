@@ -78,7 +78,7 @@ describe("machine space", () => {
     const path = `/mcp/spaces/${spaceId}`;
 
     const tools = await listTools(memberToken, path);
-    expect(tools.map((t) => t.name).sort()).toEqual(["diagnose", "exec", "exec_kill", "exec_output", "get_activity", "get_space", "power", "status"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["browser", "computer", "diagnose", "exec", "exec_kill", "exec_output", "get_activity", "get_space", "power", "status"]);
     expect(tools.find((t) => t.name === "exec")?.annotations).toMatchObject({ destructiveHint: true, openWorldHint: true });
 
     const offline = await callTool(memberToken, path, "exec", { command: "ls" });
@@ -267,6 +267,53 @@ describe("machine space", () => {
     for (let i = 0; i < 11; i++) claims.push((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/claim`, { code: "ZZZZ-ZZZZ" })).status);
     expect(claims.slice(0, 10).every((s) => s === 404)).toBe(true);
     expect(claims[10]).toBe(429);
+  });
+
+  it("relays computer and browser use to admins, with screenshots as images", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const member = await addMember(owner, spaceId, "member", "Sam");
+    const { machineId, secret } = await addAndPair(owner, spaceId);
+    const path = `/mcp/spaces/${spaceId}`;
+    const { ws, frames } = await connect(machineId, secret, (frame) => {
+      const p = frame.params!;
+      if (frame.method === "computer" && p.action === "screenshot") return { image: { data: "aGVsbG8=", mimeType: "image/jpeg" }, width: 1280, height: 800 };
+      if (frame.method === "browser" && p.action === "snapshot") return { spaceId: 7, url: "https://example.com/", snapshot: "textbox [ref=21]" };
+      if (frame.method === "browser" && p.action === "click") return Promise.reject(new Error("off"));
+      return { ok: true };
+    });
+    await settle();
+    const ownerToken = await connectAgent(owner, spaceId);
+
+    const shot = await (await rpc(ownerToken, path, "tools/call", { name: "computer", arguments: { action: "screenshot" } })).json<{ result: { content: any[] } }>();
+    expect(JSON.parse(shot.result.content[0].text)).toMatchObject({ machine: "Studio PC", action: "screenshot", width: 1280, height: 800 });
+    expect(JSON.parse(shot.result.content[0].text).image).toBeUndefined();
+    expect(shot.result.content[1]).toEqual({ type: "image", data: "aGVsbG8=", mimeType: "image/jpeg" });
+
+    await callTool(ownerToken, path, "computer", { action: "double_click", coordinate: [10, 20] });
+    await callTool(ownerToken, path, "computer", { action: "scroll", coordinate: [5, 6], scroll_direction: "up", scroll_amount: 2 });
+    await callTool(ownerToken, path, "computer", { action: "left_click_drag", start_coordinate: [1, 2], coordinate: [3, 4] });
+    await callTool(ownerToken, path, "computer", { action: "key", text: "cmd+s" });
+    const sent = frames.filter((f) => f.method === "computer").map((f) => { const { actor, ...rest } = f.params!; return rest; });
+    expect(sent).toEqual([
+      { action: "screenshot" },
+      { action: "click", x: 10, y: 20, button: "left", count: 2 },
+      { action: "scroll", x: 5, y: 6, dx: 0, dy: -2 },
+      { action: "drag", x: 1, y: 2, toX: 3, toY: 4 },
+      { action: "key", keys: "cmd+s" },
+    ]);
+    expect((await callTool(ownerToken, path, "computer", { action: "left_click" })).value.error.code).toBe("invalid_input");
+
+    const snap = await callTool(ownerToken, path, "browser", { action: "snapshot", full: true });
+    expect(snap.value).toMatchObject({ action: "snapshot", snapshot: "textbox [ref=21]", spaceId: 7 });
+    expect(frames.find((f) => f.method === "browser")!.params).toMatchObject({ action: "snapshot", full: true, actor: { displayName: "Owner" } });
+    expect((await callTool(ownerToken, path, "browser", { action: "goto" })).value.error.code).toBe("invalid_input");
+    expect((await callTool(ownerToken, path, "browser", { action: "click", target: "@21" })).isError).toBe(true);
+
+    const memberToken = await connectAgent(member, spaceId);
+    expect((await callTool(memberToken, path, "computer", { action: "screenshot" })).value.error.code).toBe("forbidden");
+    expect((await callTool(memberToken, path, "browser", { action: "open" })).value.error.code).toBe("forbidden");
+    ws.close();
   });
 
   it("lets admins manage computers: add, pair, settings, remove and power", async () => {

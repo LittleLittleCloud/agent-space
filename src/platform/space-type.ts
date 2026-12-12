@@ -4,6 +4,7 @@ import type { Database } from "../db/client";
 import type { BlobKind } from "../db/schema";
 import type { Env } from "../env";
 import type { Locale, Localized } from "../i18n";
+import type { ResultImage } from "./blobs";
 import type { Role } from "./roles";
 
 export {
@@ -132,7 +133,7 @@ export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = ToolBase<S> & {
  * the activity to record. Unlike a write plan, the change already happened
  * outside D1 (e.g. a command ran on a machine), so it cannot be rolled back.
  */
-export type ActionOutcome<R = unknown> = { result: R; activity: ActivityRecord | null };
+export type ActionOutcome<R = unknown> = { result: R; activity: ActivityRecord | null; images?: ResultImage[] };
 
 /**
  * A tool whose effect lives outside the space's tables (a remote machine). The

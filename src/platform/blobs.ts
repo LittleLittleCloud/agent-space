@@ -451,7 +451,8 @@ function toBase64(bytes: Uint8Array): string {
 /** Images a read tool returns alongside its JSON result (MCP image content blocks). */
 export const MAX_RESULT_IMAGES = 4;
 
-export type ResultImage = { blobId: string; variant?: "display" | "thumb" };
+/** A stored blob (checked against the caller like the web read route), or image bytes made just now (a machine's screenshot). */
+export type ResultImage = { blobId: string; variant?: "display" | "thumb" } | { inline: { data: string; mimeType: string } };
 
 const resultImages = Symbol("resultImages");
 
@@ -484,6 +485,10 @@ export function splitImages(value: unknown): { result: unknown; images: ResultIm
 export async function imageContent(env: Env, spaceId: string, actor: Actor, images: ResultImage[]) {
   const blocks: { type: "image"; data: string; mimeType: string }[] = [];
   for (const image of images.slice(0, MAX_RESULT_IMAGES)) {
+    if ("inline" in image) {
+      if (image.inline.mimeType.startsWith("image/")) blocks.push({ type: "image", data: image.inline.data, mimeType: image.inline.mimeType });
+      continue;
+    }
     try {
       const found = await findReadableBlob(env, spaceId, actor, image.blobId, image.variant ?? "display");
       if (!found.mime.startsWith("image/")) continue;
