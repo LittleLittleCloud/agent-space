@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.11.0",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: run commands directly on a VM or a dedicated computer. Turn on Run commands directly for a computer on the space page, and the person at that computer runs msc allow shell; commands then run on the computer itself, with no container. This lets a macOS virtual machine be added as its own computer for commands, computer use and browser use, away from your own desktop.",
+        "msc no longer needs Docker to be added to a space. msc doctor run in a terminal now checks computer use permissions the way the background service has them.",
+      ],
+      "zh-CN": [
+        "共享电脑：可以在虚拟机或专用电脑上直接运行命令。在空间页面为这台电脑打开「直接运行命令」，再由电脑前的人运行 msc allow shell，命令就会直接在这台电脑上运行，不再使用容器。这样可以把一台 macOS 虚拟机作为单独的电脑加入空间，用来运行命令、电脑操作和浏览器操作，不碰你自己的桌面。",
+        "msc 加入空间不再需要 Docker。在终端里运行 msc doctor 时，电脑操作的权限会按后台服务的实际情况检查。",
+      ],
+    },
+  },
+  {
     version: "v0.10.0",
     date: "2026-12-12",
     notes: {
