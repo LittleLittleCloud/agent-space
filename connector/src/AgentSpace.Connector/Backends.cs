@@ -59,14 +59,14 @@ public static class Backends
     public const string Default = "docker";
 
     /// <summary>What this connector can run; reported to the server in hello.</summary>
-    public static readonly string[] Supported = OperatingSystem.IsWindows() ? [Default] : [Default, HostBackend.Name];
+    public static readonly string[] Supported = [Default, HostBackend.Name];
 
     public static IExecutionBackend For(MachineSettings settings) => For(settings.Backend);
 
     public static IExecutionBackend For(string? id) => (id ?? Default) switch
     {
         "docker" => DockerBackend.Instance,
-        HostBackend.Name when !OperatingSystem.IsWindows() => HostBackend.Instance,
+        HostBackend.Name => HostBackend.Instance,
         var other => throw new JobError("unsupported", $"This connector ({Versions.Connector}) can't run the \"{other}\" backend; it supports {string.Join(", ", Supported)}. Update the connector or switch the machine back to docker."),
     };
 }

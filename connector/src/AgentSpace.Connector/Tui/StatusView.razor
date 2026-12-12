@@ -39,13 +39,10 @@
             <Field Label="Browser" Value="@(Grants.Describe(Grants.Active(Grants.Browser, config.MachineId)) + Used(state?.LastBrowserUse))" />
             <Action Label="@(Grants.Active(Grants.Browser, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Browser))" />
         </Columns>
-        @if (!OperatingSystem.IsWindows())
-        {
-            <Columns>
-                <Field Label="Shell" Value="@Grants.Describe(Grants.Active(Grants.Shell, config.MachineId))" />
-                <Action Label="@(Grants.Active(Grants.Shell, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Shell))" />
-            </Columns>
-        }
+        <Columns>
+            <Field Label="Shell" Value="@Grants.Describe(Grants.Active(Grants.Shell, config.MachineId))" />
+            <Action Label="@(Grants.Active(Grants.Shell, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Shell))" />
+        </Columns>
         <Markup Content="Lets the space's admins see and use this computer's screen, or browse with its logins (ego lite). Shell runs the space's commands directly here, with no container (for a VM or a dedicated computer). Only you can turn these on, here." Foreground="@Theme.Faint" />
     </Section>
     <Section Title="@($"Running jobs · {Model.Jobs.Count}")">
