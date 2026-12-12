@@ -50,7 +50,7 @@ async function resolveMachine(ctx: ToolContext, ref: string | undefined): Promis
   }
   const paired = machines.filter((m) => m.pairedAt);
   if (paired.length === 1) return paired[0]!;
-  if (!paired.length) throw new SpaceError("not_found", "This space has no connected machine yet. The owner adds one on the space's web page.");
+  if (!paired.length) throw new SpaceError("not_found", "This space has no connected machine yet. The owner or an admin adds one on the space's web page.");
   throw new SpaceError("invalid_input", "This space has several machines; pass machine (its name or id).", { candidates });
 }
 
@@ -274,7 +274,7 @@ export const machineSpace = defineSpaceType({
   },
   uiMessages: machineUiMessages,
   agentGuide: [
-    "Each machine is a computer the space owner added. Commands run in a sandboxed Linux container on it (bash, git, Python, Node, ripgrep), not on the host. /workspace is the machine's own folder on the host; folders the owner chose to share are under /shares/<name> (status lists them; most are read-only).",
+    "Each machine is a computer the space owner or an admin added. Commands run in a sandboxed Linux container on it (bash, git, Python, Node, ripgrep), not on the host. /workspace is the machine's own folder on the host; folders the owner chose to share are under /shares/<name> (status lists them; most are read-only).",
     "Use exec for everything you would do over SSH: read files with cat/sed/rg, edit with heredocs or sed, install packages with pip/npm into /workspace or your home. Keep commands non-interactive.",
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
     "status shows whether a machine is online. power (owner only) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",

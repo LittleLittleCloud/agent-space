@@ -89,8 +89,8 @@ Jobs that went to the background notify the members when they end. At most 4 run
 
 **Pairing** works from either side; both trade a one-time code (10 minutes) for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash).
 
-- From the web: the owner adds a computer on the space page and gets a command to run on it, e.g. `curl -fsSL https://agentspace.littlelittlecloud.com/connector/install.sh | sh -s -- pair <CODE> --server https://agentspace.littlelittlecloud.com` (PowerShell variant on the page).
-- From the computer: `msc pair --server <url>` (or the same installer without a code) asks `POST /machines/requests` for a code and shows it; the owner enters it under Add a computer (`POST /api/spaces/:id/machines/claim`); the connector polls and receives the secret once.
+- From the web: the owner or an admin adds a computer on the space page and gets a command to run on it, e.g. `curl -fsSL https://agentspace.littlelittlecloud.com/connector/install.sh | sh -s -- pair <CODE> --server https://agentspace.littlelittlecloud.com` (PowerShell variant on the page).
+- From the computer: `msc pair --server <url>` (or the same installer without a code) asks `POST /machines/requests` for a code and shows it; the owner or an admin enters it under Add a computer (`POST /api/spaces/:id/machines/claim`); the connector polls and receives the secret once.
 
 Pairing is rate limited with Cloudflare's Workers Rate Limiting binding (`PAIRING_LIMIT` in `wrangler.jsonc`, 10 per minute per key): `POST /machines/pair` and `POST /machines/requests` per client address, claims per signed-in user. Past the limit they answer 429 with `Retry-After`; `msc` waits once and retries.
 

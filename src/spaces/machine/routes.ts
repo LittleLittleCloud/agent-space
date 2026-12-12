@@ -3,6 +3,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import * as z from "zod/v4";
 
 import type { SessionUser } from "../../auth";
+import { hasRole, type Role } from "../../platform/roles";
 import { createDb } from "../../db/client";
 import { space as spaceTable } from "../../db/schema";
 import type { Env } from "../../env";
@@ -144,8 +145,13 @@ async function machineSpaceOf(env: Env, spaceId: string, userId: string) {
   return loaded;
 }
 
-function requireOwner(role: string) {
-  if (role !== "owner") throw new SpaceError("forbidden", "Only the space owner can manage its machines.");
+function requireOwner(role: Role) {
+  if (role !== "owner") throw new SpaceError("forbidden", "Only the space owner can change or remove its machines.");
+}
+
+/** Adding a computer (either way) and new pairing codes: owners and admins. */
+function requireAdmin(role: Role) {
+  if (!hasRole(role, "admin")) throw new SpaceError("forbidden", "Only the space owner or an admin can add computers.");
 }
 
 async function loadMachine(env: Env, spaceId: string, machineId: string) {
@@ -169,7 +175,7 @@ const nameInput = z.string().trim().min(1).max(40);
 
 machineApi.post("/spaces/:spaceId/machines", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
-  requireOwner(actor.role);
+  requireAdmin(actor.role);
   const parsed = z.object({ name: nameInput }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
   const taken = (await listActiveMachines(c.env, space.id)).some((m) => m.name.toLowerCase() === parsed.data.name.toLowerCase());
@@ -197,7 +203,7 @@ machineApi.post("/spaces/:spaceId/machines", async (c) => {
 /** A fresh one-time code, e.g. to move the machine to another computer or after losing its secret. */
 machineApi.post("/spaces/:spaceId/machines/:machineId/pairing", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
-  requireOwner(actor.role);
+  requireAdmin(actor.role);
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
   const code = newPairingCode();
   const expiresAt = Date.now() + PAIRING_TTL_MS;
@@ -212,7 +218,7 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/pairing", async (c) => {
  */
 machineApi.post("/spaces/:spaceId/machines/claim", pairingLimit(byUser("claim")), async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
-  requireOwner(actor.role);
+  requireAdmin(actor.role);
   const parsed = z.object({ code: z.string().min(8).max(20), name: nameInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) throw new SpaceError("invalid_input", "Send { code } as shown by the connector, and optionally a name.");
   const now = new Date();

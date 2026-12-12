@@ -268,4 +268,24 @@ describe("machine space", () => {
     expect(claims.slice(0, 10).every((s) => s === 404)).toBe(true);
     expect(claims[10]).toBe(429);
   });
+
+  it("lets admins add computers; settings and removal stay with the owner", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const admin = await addMember(owner, spaceId, "admin", "Ada");
+    const member = await addMember(owner, spaceId, "member", "Sam");
+
+    const added = await apiCall<{ id: string; pairingCode: string }>(admin, "POST", `/spaces/${spaceId}/machines`, { name: "Lab box" });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    expect((await apiCall(admin, "POST", `/spaces/${spaceId}/machines/${added.body.id}/pairing`, {})).status).toBe(200);
+    expect((await apiCall(member, "POST", `/spaces/${spaceId}/machines`, { name: "Nope" })).status).toBe(403);
+
+    const asked = await request("/machines/requests", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ host: { hostname: "omen" } }) });
+    const { code } = await asked.json<{ code: string }>();
+    expect((await apiCall(admin, "POST", `/spaces/${spaceId}/machines/claim`, { code })).status).toBe(201);
+
+    expect((await apiCall(admin, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: false } })).status).toBe(403);
+    expect((await apiCall(admin, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(403);
+    expect((await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(200);
+  });
 });
