@@ -1,7 +1,8 @@
 name: Deploy
 
 # main      → CI, then the `preview` environment (agent-space-preview)
-# tag v*    → CI, then the `production` environment (agent-space)
+# tag v*    → CI and the msc binaries for that release (connector.yml), then the `production`
+#             environment (agent-space): the site goes live only once its download links work
 #
 # Deploy jobs are skipped until the repository variable CLOUDFLARE_ACCOUNT_ID is set,
 # so main stays green before Cloudflare is configured. Each GitHub environment also
@@ -41,8 +42,30 @@ jobs:
       - name: Deploy
         run: npx wrangler deploy --env preview --var "APP_VERSION:main@${GITHUB_SHA::7}"
 
+  # Before anything is published for a tag: it must have release notes.
+  release-notes:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require release notes for this tag
+        run: |
+          grep -q "version: \"${GITHUB_REF_NAME}\"" src/releases.ts || {
+            echo "::error::src/releases.ts has no entry for ${GITHUB_REF_NAME}. Add release notes in a PR, merge it, then tag."
+            exit 1
+          }
+
+  connector:
+    needs: [ci, release-notes]
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/connector.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: write
+
   production:
-    needs: ci
+    needs: [ci, connector]
     if: startsWith(github.ref, 'refs/tags/v') && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     environment: production
@@ -56,12 +79,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Require release notes for this tag
-        run: |
-          grep -q "version: \"${GITHUB_REF_NAME}\"" src/releases.ts || {
-            echo "::error::src/releases.ts has no entry for ${GITHUB_REF_NAME}. Add release notes in a PR, merge it, then tag."
-            exit 1
-          }
       - run: npm ci
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply DB --remote --env production

@@ -85,7 +85,7 @@ A machine space holds computers its owner paired. Each computer runs the **conne
 
 Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
 
-**Getting the connector.** Each `v*` tag builds one binary per platform (`osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`; `.github/workflows/connector.yml`) and attaches it to that tag's GitHub release as `msc-<target>`. The site serves them as `/connector/download/<target>` (a redirect to the release matching the deployed tag; previews use the latest release) and as one-line installers, `/connector/install.sh` and `/connector/install.ps1`, which download into `~/.agent-space/bin`, put `msc` on the PATH and run it with the given arguments.
+**Getting the connector.** Each `v*` tag builds one binary per platform (`osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`; `.github/workflows/connector.yml`, called by the deploy workflow) and attaches it to that tag's GitHub release as `msc-<target>`; the production deploy waits for those files. Pull requests that touch `connector/` build the same six and keep them as workflow artifacts for trying out. The site serves them as `/connector/download/<target>` (a redirect to the release matching the deployed tag; previews use the latest release) and as one-line installers, `/connector/install.sh` and `/connector/install.ps1`, which download into `~/.agent-space/bin`, put `msc` on the PATH and run it with the given arguments.
 
 **Pairing** works from either side; both trade a one-time code (10 minutes) for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash).
 
