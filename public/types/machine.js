@@ -1,6 +1,6 @@
 // Machine space type: the computers in the space, pairing new ones and their container settings.
 // Loaded by public/space.js; strings come from src/spaces/machine/ui-messages.ts.
-import { $, MINUTE, ago, api, confirmDialog, copyText, esc, icon, openSheet, t, th, toast, toastError } from "../lib.js";
+import { $, MINUTE, ago, api, confirmDialog, esc, icon, openSheet, t, th, toast, toastError } from "../lib.js";
 
 const m = (key, vars) => t(`types.machine.${key}`, vars);
 const mh = (key, vars) => th(`types.machine.${key}`, vars);
@@ -70,16 +70,16 @@ function machineCard(machine, isOwner, connector) {
 
 const onWindows = /Win/i.test(navigator.platform || navigator.userAgent);
 
-/** Copy boxes for the macOS/Linux and Windows commands, this browser's platform first. */
+/** Copy boxes for the macOS/Linux and Windows commands, this browser's platform first (app.js copies [data-copy]). */
 function commandBoxes(commands) {
   const boxes = [
-    { key: "unix", label: mh("cmdUnix"), command: commands.unix },
-    { key: "windows", label: mh("cmdWindows"), command: commands.windows },
+    { label: mh("cmdUnix"), command: commands.unix },
+    { label: mh("cmdWindows"), command: commands.windows },
   ];
   if (onWindows) boxes.reverse();
   return boxes
     .map((b) => `<p class="small" style="margin:8px 0 4px"><strong>${b.label}</strong></p>
-      <div class="copybox"><code>${esc(b.command)}</code><button type="button" class="btn sm" data-copy="${b.key}">${th("common.copy")}</button></div>`)
+      <div class="copybox wrap"><code>${esc(b.command)}</code><button type="button" class="btn sm" data-copy="${esc(b.command)}">${th("common.copy")}</button></div>`)
     .join("");
 }
 
@@ -87,10 +87,6 @@ function downloadLinks(connector) {
   return `<p class="small muted" style="margin:8px 0 0">${mh("downloads")} ${connector.downloads
     .map((d) => `<a href="${esc(d.url)}" rel="nofollow">${esc(d.label)}</a>`)
     .join(" · ")}</p>`;
-}
-
-function wireCopy(dialog, commands) {
-  dialog.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => copyText(commands[button.dataset.copy])));
 }
 
 function showPairing(name, pairing) {
@@ -102,7 +98,6 @@ function showPairing(name, pairing) {
       <p class="small muted">${mh("pairAfter")}</p>
       ${downloadLinks(pairing.connector)}`,
     submitLabel: m("done"),
-    onMount: (dialog) => wireCopy(dialog, pairing.commands),
   });
 }
 
@@ -134,7 +129,6 @@ function renderHome(ctx) {
     machines = data.machines;
     if (isOwner && !connector) {
       $("#m-connector").innerHTML = connectorCard(data.connector);
-      wireCopy($("#m-connector"), data.connector.install);
     }
     connector = data.connector;
     $("#m-list").innerHTML = machines.length
