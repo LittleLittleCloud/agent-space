@@ -9,6 +9,34 @@ namespace AgentSpace.Connector.Tests;
 public class RealEgoTests
 {
     [Fact]
+    public async Task ClicksAndFillsGitHubSearch()
+    {
+        if (Environment.GetEnvironmentVariable("MSC_REAL_EGO") != "1") return;
+        Environment.SetEnvironmentVariable("MSC_EGO_BROWSER", null);
+        var browser = new EgoBrowser("msc-real-ego-test-gh", "msc test gh");
+        try
+        {
+            await browser.Open("https://github.com/");
+
+            // The header's search button opens the search dialog; type into it, never submit.
+            var clicked = await browser.Click("button[aria-label^='Search or jump to']");
+            Console.WriteLine($"click: {clicked.ToJsonString()}");
+            await browser.Wait("input[placeholder=\"Search or jump to...\"]", 10_000);
+
+            var filled = await browser.Fill("input[placeholder=\"Search or jump to...\"]", "agent space");
+            Console.WriteLine($"fill: {filled.ToJsonString()}");
+            var value = await browser.Evaluate("document.querySelector('input[placeholder=\"Search or jump to...\"]').value");
+            Assert.Equal("agent space", (string?)value["value"]);
+            Assert.StartsWith("https://github.com/", (string?)value["url"]);
+        }
+        finally
+        {
+            try { Console.WriteLine($"finish: {(await browser.Finish()).ToJsonString()}"); }
+            catch (Exception e) { Console.WriteLine($"finish failed: {e.Message}"); }
+        }
+    }
+
+    [Fact]
     public async Task OpensReadsAndFinishesExampleCom()
     {
         if (Environment.GetEnvironmentVariable("MSC_REAL_EGO") != "1") return;
