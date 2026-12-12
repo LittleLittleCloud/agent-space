@@ -110,7 +110,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
 
 const execInput = {
   machine: machineRef,
-  command: z.string().min(1).max(16_000).describe("A bash command line. Runs as a non-root user in the machine's work container, in /workspace unless cwd says otherwise. Folders the owner shared are under /shares/<name> (see status; read-only unless marked write). No TTY or stdin: use non-interactive flags (-y)."),
+  command: z.string().min(1).max(16_000).describe("A bash command line. Runs as a non-root user in the machine's work container, in /workspace unless cwd says otherwise (on a machine whose backend is host: directly on that computer as its user, in its shared folder). Folders the owner shared are under /shares/<name> (see status; read-only unless marked write). No TTY or stdin: use non-interactive flags (-y)."),
   cwd: z.string().max(500).optional().describe("Directory to run in, relative to /workspace (or absolute inside the container)."),
   wait: z.number().int().min(0).max(60).optional().describe("Seconds to wait for the command to finish (default 30). If it is still running then, it keeps running as a background job and you get its jobId: read more with exec_output. 0 = start in the background."),
 };
@@ -120,7 +120,7 @@ const exec: ActionTool<typeof execInput> = {
   name: "exec",
   title: "Run a command on the machine",
   description:
-    "Runs a shell command in the machine's sandboxed work container (only /workspace, the machine's shared folder, is visible from the host). Returns stdout+stderr and the exit code when it finishes within wait; otherwise returns status running with a jobId and the output so far, and the job keeps running. The other members get a notification when such a job finishes.",
+    "Runs a shell command in the machine's sandboxed work container (only /workspace, the machine's shared folder, is visible from the host), or, when status shows backend host, directly on that computer (a VM or dedicated computer). Returns stdout+stderr and the exit code when it finishes within wait; otherwise returns status running with a jobId and the output so far, and the job keeps running. The other members get a notification when such a job finishes.",
   input: execInput,
   minRole: "member",
   destructive: true,
@@ -417,6 +417,7 @@ export const machineSpace = defineSpaceType({
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
     "status shows whether a machine is online. power (owner or admin) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
     "If a call fails with unavailable, the machine is offline (asleep, shut down or its connector stopped); say so instead of retrying in a loop.",
+    "A machine whose settings say backend host has no container: commands run directly on that computer (usually a VM or a dedicated computer) as its user, starting in its shared folder, with the host's own tools and paths. It works only while the person at that computer allows it (msc allow shell); otherwise exec says so.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
     "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",
   ].join("\n"),

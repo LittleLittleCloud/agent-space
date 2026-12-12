@@ -341,27 +341,64 @@ public sealed class CuaComputer : IComputerUse
             : Cmd("hotkey", new JsonObject { ["keys"] = new JsonArray(parts.Select(p => (JsonNode)p).ToArray()) });
     }
 
-    public Task<List<Check>> Diagnose()
+    /// <summary>
+    /// macOS permissions as msc has them when launchd starts it (the service), not as the terminal running this
+    /// has them: runs `msc permissions` through launchctl submit. Null when that isn't possible.
+    /// </summary>
+    public static async Task<(bool ScreenRecording, bool Accessibility)?> ServicePermissions()
+    {
+        if (!OperatingSystem.IsMacOS() || Environment.ProcessPath is not { } self) return null;
+        var label = $"com.agentspace.permissions.{Environment.ProcessId}";
+        var file = Path.Combine(Path.GetTempPath(), label + ".txt");
+        try
+        {
+            File.Delete(file);
+            var submitted = await Proc.Run("launchctl", ["submit", "-l", label, "-o", file, "-e", file, "--", self, "permissions"], TimeSpan.FromSeconds(10));
+            if (!submitted.Ok) return null;
+            for (var i = 0; i < 50; i++)
+            {
+                var text = File.Exists(file) ? (await File.ReadAllTextAsync(file)).Trim() : "";
+                var parts = text.Split(' ');
+                if (parts.Length == 2 && bool.TryParse(parts[0], out var screen) && bool.TryParse(parts[1], out var ax)) return (screen, ax);
+                await Task.Delay(100);
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            await Proc.Run("launchctl", ["remove", label], TimeSpan.FromSeconds(10));
+            try { File.Delete(file); } catch { /* gone */ }
+        }
+    }
+
+    public async Task<List<Check>> Diagnose()
     {
         var checks = new List<Check>();
         if (ExternalUrl is { } external)
         {
             checks.Add(Check.Ok("computer", "Computer use", $"Uses the computer-server at {external} (MSC_CUA_URL)"));
-            return Task.FromResult(checks);
+            return checks;
         }
         if (!Installed)
         {
             checks.Add(Check.Fail("computer", "Computer use", $"Allowed, but computer-server is not installed in {VenvDir}.", "Run: msc allow computer (installs it; needs uv)."));
-            return Task.FromResult(checks);
+            return checks;
         }
         checks.Add(Check.Ok("computer", "Computer use", process is { HasExited: false } ? $"computer-server running on {baseUrl}" : "computer-server installed; starts on the first call"));
-        if (Native.MacPermissions() is var (screen, accessibility))
+        // In a terminal, macOS would answer for the terminal app; ask launchd to run msc the way the service does.
+        var asService = !Console.IsOutputRedirected ? await ServicePermissions() : null;
+        if ((asService ?? Native.MacPermissions()) is var (screen, accessibility))
         {
             var missing = new[] { screen ? null : "Screen Recording", accessibility ? null : "Accessibility" }.OfType<string>().ToArray();
+            var how = asService is not null ? " (checked as the service runs it)" : "";
             checks.Add(missing.Length == 0
-                ? Check.Ok("computer-permissions", "Computer use permissions", $"Screen Recording and Accessibility allowed for {PermissionHolder}")
-                : Check.Fail("computer-permissions", "Computer use permissions", $"macOS hasn't allowed {string.Join(" or ", missing)} for {PermissionHolder}.", PermissionHelp));
+                ? Check.Ok("computer-permissions", "Computer use permissions", $"Screen Recording and Accessibility allowed for {PermissionHolder}{how}")
+                : Check.Fail("computer-permissions", "Computer use permissions", $"macOS hasn't allowed {string.Join(" or ", missing)} for {PermissionHolder}{how}.", PermissionHelp));
         }
-        return Task.FromResult(checks);
+        return checks;
     }
 }

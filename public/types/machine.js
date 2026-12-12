@@ -34,16 +34,23 @@ function machineCard(machine, canManage, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
-  const toggles = canManage && machine.paired
+  const direct = machine.settings.backend === "host";
+  // Offered when the connector can do it (msc 0.10.1+ on macOS and Linux), or to switch back.
+  const hostRow = direct || machine.host?.backends?.includes("host")
     ? `<div class="setting-row">
+        <span class="text"><span class="title">${mh("hostRun")}</span><span class="meta">${mh("hostRunHint")}</span></span>
+        <button type="button" class="switch" role="switch" data-setting="backend" aria-checked="${direct}" aria-label="${mh("hostRun")}"></button>
+      </div>`
+    : "";
+  const containerRows = direct ? "" : `<div class="setting-row">
         <span class="text"><span class="title">${mh("network")}</span><span class="meta">${mh("networkHint")}</span></span>
         <button type="button" class="switch" role="switch" data-setting="network" aria-checked="${machine.settings.network}" aria-label="${mh("network")}"></button>
       </div>
       <div class="setting-row">
         <span class="text"><span class="title">${mh("gpu")}</span><span class="meta">${mh("gpuHint")}</span></span>
         <button type="button" class="switch" role="switch" data-setting="gpu" aria-checked="${machine.settings.gpu}" aria-label="${mh("gpu")}"></button>
-      </div>`
-    : "";
+      </div>`;
+  const toggles = canManage && machine.paired ? containerRows + hostRow : "";
   const actions = canManage
     ? `<div class="form-actions">
         ${machine.paired ? "" : `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>`}
@@ -172,7 +179,8 @@ function renderHome(ctx) {
       if (toggle) {
         const value = toggle.getAttribute("aria-checked") !== "true";
         toggle.setAttribute("aria-checked", String(value));
-        await api(path, { method: "PATCH", body: { settings: { [toggle.dataset.setting]: value } } });
+        const setting = toggle.dataset.setting;
+        await api(path, { method: "PATCH", body: { settings: { [setting]: setting === "backend" ? (value ? "host" : "docker") : value } } });
         toast(m("saved"), { timeout: 2500 });
         await refresh();
       } else if (event.target.closest("[data-new-code]")) {

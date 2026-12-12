@@ -166,6 +166,11 @@ describe("machine space", () => {
     await settle();
     expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false, backend: "docker" } });
 
+    // "Run commands directly": the space picks the host backend; the connector still needs msc allow shell.
+    expect((await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { backend: "host" } })).status).toBe(200);
+    await settle();
+    expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false, backend: "host" } });
+
     const removed = await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${machineId}`, {});
     expect(removed.status).toBe(200);
     await settle();
@@ -244,7 +249,7 @@ describe("machine space", () => {
     expect(diagnosed.value).toMatchObject({ online: false, summary: "Not paired yet." });
 
     const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${(await apiCall<{ machines: { id: string }[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]!.id}`, { settings: { backend: "vm" } });
-    expect(patched.status).toBe(400); // only docker exists so far
+    expect(patched.status).toBe(400); // docker and host only so far
   });
 
   it("rate-limits pairing with Cloudflare's rate limiter: 429 with Retry-After", async () => {

@@ -20,10 +20,12 @@ export const PROTOCOL_VERSION = 1;
 export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose" | "computer" | "browser";
 
 /**
- * Where a machine's commands run. Only "docker" exists today; "host-sandbox" and "vm" are planned
- * (issue #78). The connector reports the backends it supports in hello (HostInfo.backends).
+ * Where a machine's commands run: "docker" (a sandboxed container, the default) or "host" (directly on the
+ * computer, for a VM or a dedicated computer; works only while the person at the computer allows it with
+ * msc allow shell). "host-sandbox" is planned (issue #78). The connector reports the backends it supports
+ * in hello (HostInfo.backends).
  */
-export const MACHINE_BACKENDS = ["docker"] as const;
+export const MACHINE_BACKENDS = ["docker", "host"] as const;
 export type MachineBackend = (typeof MACHINE_BACKENDS)[number];
 
 export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend };

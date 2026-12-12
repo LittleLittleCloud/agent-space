@@ -30,7 +30,7 @@
             <Action Label="Stop" OnClick="StopAll" Primary="true" />
         </Columns>
     }
-    <Section Title="Computer and browser use">
+    <Section Title="Computer, browser and shell">
         <Columns>
             <Field Label="Computer" Value="@(Grants.Describe(Grants.Active(Grants.Computer, config.MachineId)) + Used(state?.LastComputerUse))" />
             <Action Label="@(Grants.Active(Grants.Computer, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Computer))" />
@@ -39,7 +39,14 @@
             <Field Label="Browser" Value="@(Grants.Describe(Grants.Active(Grants.Browser, config.MachineId)) + Used(state?.LastBrowserUse))" />
             <Action Label="@(Grants.Active(Grants.Browser, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Browser))" />
         </Columns>
-        <Markup Content="Lets the space's admins see and use this computer's screen, or browse with its logins (ego lite). Only you can turn it on, here." Foreground="@Theme.Faint" />
+        @if (!OperatingSystem.IsWindows())
+        {
+            <Columns>
+                <Field Label="Shell" Value="@Grants.Describe(Grants.Active(Grants.Shell, config.MachineId))" />
+                <Action Label="@(Grants.Active(Grants.Shell, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Shell))" />
+            </Columns>
+        }
+        <Markup Content="Lets the space's admins see and use this computer's screen, or browse with its logins (ego lite). Shell runs the space's commands directly here, with no container (for a VM or a dedicated computer). Only you can turn these on, here." Foreground="@Theme.Faint" />
     </Section>
     <Section Title="@($"Running jobs · {Model.Jobs.Count}")">
         @if (Model.Jobs.Count == 0)
@@ -88,14 +95,14 @@
         var config = Model.Config!;
         if (Grants.Active(kind, config.MachineId) is null)
         {
-            Model.Say(kind == Grants.Computer ? "Installing cua's computer-server (first time: a minute or two)…" : "Checking ego lite…");
+            Model.Say(kind switch { Grants.Computer => "Installing cua's computer-server (first time: a minute or two)…", Grants.Browser => "Checking ego lite…", _ => "Turning it on…" });
             await AgentSpace.Connector.Capabilities.Allow(kind, config, null, line => Log.Write($"allow {kind}: {line}"));
-            Model.Say($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is on until you turn it off.");
+            Model.Say($"{Grants.Label(kind)} is on until you turn it off.");
         }
         else
         {
             Grants.Set(kind, null);
-            Model.Say($"{(kind == Grants.Computer ? "Computer" : "Browser")} use is off.");
+            Model.Say($"{Grants.Label(kind)} is off.");
         }
     });
 

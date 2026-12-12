@@ -1,8 +1,9 @@
 // Execution backends: where a machine's commands run. The server only speaks exec / exec_kill /
 // power; the connector decides how. Every backend runs jobs with the jobrun.py protocol (job files
 // in a jobs folder: meta.json + out), so Jobs, the protocol and the server stay the same.
-// Today: "docker" (one hardened Linux container per machine, the default). Planned (issue #78):
-// "host-sandbox" (native, sandboxed on the host OS) and "vm" (one VM per machine).
+// Today: "docker" (one hardened Linux container per machine, the default) and "host" (directly on the
+// computer, no container, only while the person at the computer allows it with msc allow shell; for a VM
+// or a dedicated computer). Planned (issue #78): "host-sandbox" (native, sandboxed on the host OS).
 using System.Text.Json.Nodes;
 
 namespace AgentSpace.Connector;
@@ -58,13 +59,14 @@ public static class Backends
     public const string Default = "docker";
 
     /// <summary>What this connector can run; reported to the server in hello.</summary>
-    public static readonly string[] Supported = [Default];
+    public static readonly string[] Supported = OperatingSystem.IsWindows() ? [Default] : [Default, HostBackend.Name];
 
     public static IExecutionBackend For(MachineSettings settings) => For(settings.Backend);
 
     public static IExecutionBackend For(string? id) => (id ?? Default) switch
     {
         "docker" => DockerBackend.Instance,
+        HostBackend.Name when !OperatingSystem.IsWindows() => HostBackend.Instance,
         var other => throw new JobError("unsupported", $"This connector ({Versions.Connector}) can't run the \"{other}\" backend; it supports {string.Join(", ", Supported)}. Update the connector or switch the machine back to docker."),
     };
 }
