@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.12.0",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: Run commands directly now works on Windows too. Commands run with PowerShell 7 (pwsh) instead of bash, and stopping a job ends everything it started. Install PowerShell 7 first, then run msc allow shell at the computer and turn on Run commands directly for it on the space page.",
+      ],
+      "zh-CN": [
+        "共享电脑：Windows 上现在也可以直接运行命令。命令用 PowerShell 7（pwsh）而不是 bash 运行，停止任务时会结束它启动的所有进程。先安装 PowerShell 7，再在那台电脑上运行 msc allow shell，并在空间页面为它打开「直接运行命令」。",
+      ],
+    },
+  },
+  {
     version: "v0.11.0",
     date: "2026-12-12",
     notes: {
