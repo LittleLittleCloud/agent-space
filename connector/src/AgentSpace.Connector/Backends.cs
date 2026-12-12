@@ -45,6 +45,12 @@ public interface IExecutionBackend
     /// Null means the fixed host actions in Power apply.
     /// </summary>
     Task<JsonObject?> Power(string action) => Task.FromResult<JsonObject?>(null);
+
+    /// <summary>Mouse, keyboard and screen inside the environment, when it has a desktop (a VM). Null: none.</summary>
+    IComputerUse? Computer => null;
+
+    /// <summary>A browser inside the environment (ego lite in a macOS or Windows VM). Null: none.</summary>
+    IBrowserUse? Browser => null;
 }
 
 public static class Backends

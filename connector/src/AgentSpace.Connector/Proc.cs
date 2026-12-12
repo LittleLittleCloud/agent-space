@@ -11,7 +11,7 @@ public sealed record ProcResult(int Code, string Stdout, string Stderr)
 /// <summary>Runs programs with an argument list (never through a shell).</summary>
 public static class Proc
 {
-    public static async Task<ProcResult> Run(string file, IEnumerable<string> args, TimeSpan? timeout = null, Action<string>? onLine = null, CancellationToken ct = default)
+    public static async Task<ProcResult> Run(string file, IEnumerable<string> args, TimeSpan? timeout = null, Action<string>? onLine = null, CancellationToken ct = default, string? stdin = null)
     {
         var info = new ProcessStartInfo(file)
         {
@@ -46,9 +46,13 @@ public static class Proc
         {
             return new ProcResult(-1, "", error.Message);
         }
-        process.StandardInput.Close();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        if (stdin is not null)
+        {
+            try { await process.StandardInput.WriteAsync(stdin); } catch (IOException) { /* exited early */ }
+        }
+        process.StandardInput.Close();
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout ?? TimeSpan.FromMinutes(2));

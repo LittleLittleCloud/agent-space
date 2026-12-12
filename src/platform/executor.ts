@@ -17,7 +17,7 @@ export type ToolOutcome = {
   seq?: number;
   /** True when clientRequestId matched an earlier call and nothing was written. */
   replayed?: boolean;
-  /** Images a read tool attached with withImages(); MCP sends them as image content. */
+  /** Images a read tool attached with withImages() or an action returned; MCP sends them as image content. */
   images?: ResultImage[];
 };
 
@@ -72,13 +72,14 @@ export async function executeTool(
 
   if (tool.kind === "action") {
     const outcome = await tool.run(ctx, args);
-    if (!outcome.activity) return { result: outcome.result };
+    const images = outcome.images?.length ? { images: outcome.images } : {};
+    if (!outcome.activity) return { result: outcome.result, ...images };
     try {
       const seq = await commitActivity(env, space, actor, tool.name, outcome.activity, ctx.now, [], { clientRequestId, result: outcome.result });
-      return { result: outcome.result, seq };
+      return { result: outcome.result, seq, ...images };
     } catch (error) {
       // The action itself already ran; a lost race on the key still returns its result.
-      if (clientRequestId && /idempotency_key/.test(String(error))) return { result: outcome.result };
+      if (clientRequestId && /idempotency_key/.test(String(error))) return { result: outcome.result, ...images };
       throw error;
     }
   }

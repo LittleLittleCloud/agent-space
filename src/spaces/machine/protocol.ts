@@ -17,7 +17,7 @@
 
 export const PROTOCOL_VERSION = 1;
 
-export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose";
+export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose" | "computer" | "browser";
 
 /**
  * Where a machine's commands run. Only "docker" exists today; "host-sandbox" and "vm" are planned
@@ -44,6 +44,12 @@ export type HostInfo = {
   protocol?: number;
   /** Execution backends this connector can run (connectors before the C# one don't say: docker only). */
   backends?: string[];
+  /**
+   * Set only while computer / browser use is available: "host" when it acts on the computer itself
+   * (the person there turned it on with msc allow), "vm" when it acts inside the machine's VM.
+   */
+  computer?: "host" | "vm";
+  browser?: "host" | "vm";
 };
 
 export type FinishedJob = {

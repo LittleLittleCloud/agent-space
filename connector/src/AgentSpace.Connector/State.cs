@@ -22,6 +22,9 @@ public sealed class ConnectorState
     [JsonPropertyName("settings")] public MachineSettings? Settings { get; set; }
     [JsonPropertyName("pendingSettings")] public bool PendingSettings { get; set; }
     [JsonPropertyName("runningJobs")] public int RunningJobs { get; set; }
+    /// <summary>When the space last used computer or browser use (the TUI shows "being controlled").</summary>
+    [JsonPropertyName("lastComputerUse")] public long? LastComputerUse { get; set; }
+    [JsonPropertyName("lastBrowserUse")] public long? LastBrowserUse { get; set; }
     [JsonPropertyName("updatedAt")] public long UpdatedAt { get; set; }
 
     /// <summary>Fresh means the connector wrote it in the last 15 seconds (it writes every 2).</summary>

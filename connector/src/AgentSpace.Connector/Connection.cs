@@ -140,6 +140,10 @@ public sealed class Connection(ConnectorConfig initial)
             }
             case "diagnose":
                 return await Diagnostics.Remote();
+            case "computer":
+                return await Capabilities.HandleComputer(Backend, config, p);
+            case "browser":
+                return await Capabilities.HandleBrowser(Backend, config, p);
             default:
                 throw new JobError("unsupported", $"Unknown method {method}; update the connector.");
         }
@@ -203,6 +207,27 @@ public sealed class Connection(ConnectorConfig initial)
         await ApplySettingsChecked(merged);
     }
 
+    private string grantsKey = "";
+
+    private Task<bool> SendHello()
+    {
+        var info = HostFacts.Info(config);
+        Capabilities.Describe(info, Backend, config);
+        grantsKey = GrantsKey();
+        return Send(new JsonObject { ["type"] = "hello", ["info"] = info });
+    }
+
+    private string GrantsKey() => string.Join("|", Grants.Kinds.Select(k => Grants.Active(k, config.MachineId) is null ? "-" : k));
+
+    /// <summary>`msc allow` / `deny` and the TUI edit local.json; tell the space what it may call now.</summary>
+    private async Task CheckGrants()
+    {
+        if (GrantsKey() == grantsKey) return;
+        await SendHello();
+        Log.Write($"computer use {Grants.Describe(Grants.Active(Grants.Computer, config.MachineId))}, browser use {Grants.Describe(Grants.Active(Grants.Browser, config.MachineId))}");
+        if (Grants.Active(Grants.Computer, config.MachineId) is null) await CuaComputer.Host.Stop();
+    }
+
     /// <summary>`share` and the TUI edit config.json; pick changed shares up from there.</summary>
     private async Task CheckShares()
     {
@@ -211,7 +236,7 @@ public sealed class Connection(ConnectorConfig initial)
         if (Key(saved) == Key(config.Shares)) return;
         config.Shares = saved;
         sharesPending = true;
-        await Send(new JsonObject { ["type"] = "hello", ["info"] = HostFacts.Info(config) });
+        await SendHello();
         Log.Write($"shared folders changed: {(saved.Count == 0 ? "none" : string.Join(", ", saved.Select(s => s.Name)))}");
     }
 
@@ -225,6 +250,7 @@ public sealed class Connection(ConnectorConfig initial)
             try
             {
                 await CheckShares();
+                await CheckGrants();
                 var running = Jobs.Running().Count;
                 if (sharesPending && pending is null && running == 0)
                 {
@@ -256,6 +282,8 @@ public sealed class Connection(ConnectorConfig initial)
                 state.Settings = settings.Clone();
                 state.PendingSettings = pending is not null || sharesPending;
                 state.RunningJobs = running;
+                state.LastComputerUse = Capabilities.LastComputerUse is > 0 and var c ? c : null;
+                state.LastBrowserUse = Capabilities.LastBrowserUse is > 0 and var b ? b : null;
                 state.Save();
             }
             catch (Exception error)
@@ -346,7 +374,7 @@ public sealed class Connection(ConnectorConfig initial)
         state.LastError = null;
         state.Save();
         Log.Write($"connected as \"{config.Name}\"");
-        await Send(new JsonObject { ["type"] = "hello", ["info"] = HostFacts.Info(config) });
+        await SendHello();
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var heartbeat = Task.Run(async () =>

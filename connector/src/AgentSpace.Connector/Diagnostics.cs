@@ -83,6 +83,7 @@ public static class Diagnostics
         if (backend is not null)
         {
             foreach (var check in await backend.Diagnose(config, settings)) Add(check);
+            foreach (var check in await Capabilities.Diagnose(backend, config)) Add(check);
         }
 
         if (caller == Caller.Local)
