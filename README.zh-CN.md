@@ -34,6 +34,10 @@
 - 共享的**家庭相册**：把照片发给 agent，标记第一次笑
 - 一次性导入其他 App 里的历史记录
 
+<p align="center">
+<img src="docs/images/zh-baby-home.jpg" width="240" alt="宝宝记录首页：距上次喂奶、睡眠和尿布状态、一键记录">&nbsp;&nbsp;<img src="docs/images/zh-baby-trends.jpg" width="240" alt="出生以来的体重趋势">&nbsp;&nbsp;<img src="docs/images/zh-baby-growth.jpg" width="240" alt="成长指南待办，注明来源">
+</p>
+
 ### 💰 家庭账本——给一起管钱的家庭
 把小票拍给 agent，它会识别商家、日期、金额和明细，按分类拆成一笔支出、附上照片，并复述给你确认。
 
@@ -42,6 +46,10 @@
 - 报表：分类支出、12 个月趋势、净资产变化
 - 导入微信、支付宝和银行账单，自动识别重复
 - 随时导出 CSV 或 Beancount——数据永远是你的
+
+<p align="center">
+<img src="docs/images/zh-ledger-home.jpg" width="240" alt="账本首页：本月支出、预算和支出前几类">&nbsp;&nbsp;<img src="docs/images/zh-ledger-reports.jpg" width="240" alt="报表：分类支出，导出 CSV 和 Beancount">
+</p>
 
 ### 🖥️ 共享电脑——给团队和进阶用户
 配对一次电脑，成员的 agent 就能在上面执行命令——像 SSH，但用的是你已经在用的 agent。

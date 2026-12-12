@@ -34,6 +34,10 @@ Whoever feeds the baby, changes a diaper or puts them down for a nap tells their
 - A shared **family album**: send a photo to your agent and tag the first smile
 - Import past records from another app in one go
 
+<p align="center">
+<img src="docs/images/baby-home.jpg" width="240" alt="Baby log home: time since the last feed, sleep and diaper status, one-tap logging">&nbsp;&nbsp;<img src="docs/images/baby-trends.jpg" width="240" alt="Weight trend since birth">&nbsp;&nbsp;<img src="docs/images/baby-growth.jpg" width="240" alt="Growth guide to-dos with their sources">
+</p>
+
 ### 💰 Household ledger — for families who share money
 Snap a receipt to your agent; it reads the store, date, total and items, files one expense split by category, attaches the photo and repeats it back.
 
@@ -42,6 +46,10 @@ Snap a receipt to your agent; it reads the store, date, total and items, files o
 - Reports: spending by category, 12-month trend, net worth over time
 - Import WeChat Pay, Alipay and bank statements; duplicates are caught
 - Export to CSV or Beancount any time — your data is never locked in
+
+<p align="center">
+<img src="docs/images/ledger-home.jpg" width="240" alt="Ledger home: this month's spending, budgets and top categories">&nbsp;&nbsp;<img src="docs/images/ledger-reports.jpg" width="240" alt="Reports: spending by category, CSV and Beancount export">
+</p>
 
 ### 🖥️ Shared computer — for teams and power users
 Pair a computer once, and the members' agents can run commands on it — like SSH, but through the agents you already use.
