@@ -3,10 +3,10 @@
         <TextButton Content=" ▲ Older " OnClick="() => Scroll(-Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
         <TextButton Content=" ▼ Newer " OnClick="() => Scroll(Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
         <TextButton Content="@(follow ? " ● Following " : " Follow ")" OnClick="Follow" BackgroundColor="@(follow ? Color.DeepSkyBlue3 : Color.Grey23)" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
-        <Markup Content="@($"{Paths.LogFile} · mouse wheel scrolls")" Foreground="@Color.Grey50" />
+        <Markup Content="@($"{TuiText.Middle(Paths.LogFile, 50)} · mouse wheel scrolls")" Foreground="@Color.Grey50" />
     </Columns>
     <div @onwheel="Wheel">
-        <Panel BorderColor="@Color.Grey35" Expand="true" Height="@(Page + 2)">
+        <Panel BorderColor="@Color.Grey35" FillWidth="true" Height="@(Page + 2)">
             <Rows>
                 @if (lines.Count == 0)
                 {

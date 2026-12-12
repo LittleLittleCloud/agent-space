@@ -16,11 +16,11 @@
                 <TextButton Content=" Remove " OnClick="() => Remove(name)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
                 <Markup Content="@($"/shares/{share.Name,-20}")" Foreground="@Color.DeepSkyBlue1" />
                 <Markup Content="@(share.Write ? "read-write" : "read-only ")" Foreground="@(share.Write ? Color.Yellow : Color.Grey62)" />
-                <Markup Content="@share.Path" />
+                <Markup Content="@TuiText.Middle(share.Path, 60)" />
             </Columns>
         }
         <Newline />
-        <Panel Title="Share a folder" BorderColor="@Color.Grey35" Expand="true">
+        <Panel Title="Share a folder" BorderColor="@Color.Grey35" FillWidth="true">
             <Rows>
                 <TextInput Label="Folder" Value="@folder" ValueChanged="@((string v) => folder = v)" Placeholder="/path/to/folder" Expand="true" FocusOrder="1" />
                 <TextInput Label="Name (optional)" Value="@name" ValueChanged="@((string v) => name = v)" Placeholder="defaults to the folder's name" FocusOrder="2" />
@@ -35,6 +35,9 @@
 </Rows>
 
 @code {
+    /// <summary>Changes on every refresh so this view re-renders with the new state.</summary>
+    [Parameter] public int Tick { get; set; }
+
     private string folder = "";
     private string name = "";
     private bool write;

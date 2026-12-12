@@ -25,13 +25,13 @@
     @switch (current)
     {
         case "status":
-            <StatusView OnNavigate="Select" />
+            <StatusView OnNavigate="Select" Tick="tick" />
             break;
         case "pair":
             <PairView OnPaired="Paired" />
             break;
         case "shares":
-            <SharesView />
+            <SharesView Tick="tick" />
             break;
         case "doctor":
             <DoctorView />

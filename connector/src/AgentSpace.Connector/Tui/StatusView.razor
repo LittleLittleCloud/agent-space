@@ -4,7 +4,7 @@
 {
     var settings = config.Settings ?? new MachineSettings();
     var state = Model.State;
-    <Panel Title="This computer" BorderColor="@Color.Grey35" Expand="true">
+    <Panel Title="This computer" BorderColor="@Color.Grey35" FillWidth="true">
         <Rows>
             <Markup Content="@($"Machine   {config.Name}  ({config.MachineId})")" />
             <Markup Content="@($"Server    {config.Server}")" />
@@ -13,9 +13,9 @@
             <Markup Content="@($"Shares    {(config.Shares.Count == 0 ? "none" : string.Join(", ", config.Shares.Select(s => s.Name + (s.Write ? " (rw)" : ""))))}")" />
         </Rows>
     </Panel>
-    <Panel Title="Connection" BorderColor="@Color.Grey35" Expand="true">
+    <Panel Title="Connection" BorderColor="@Color.Grey35" FillWidth="true">
         <Rows>
-            <Markup Content="@($"Service   {Model.Service?.Kind}: {Model.Service?.Detail}")" Foreground="@(Model.Service?.Running == true ? Color.Default : Color.Yellow)" />
+            <Markup Content="@($"Service   {(Model.Service is { } svc ? $"{svc.Kind}: {svc.Detail}" : "checking…")}")" Foreground="@(Model.Service?.Running == true ? Color.Default : Color.Yellow)" />
             <Markup Content="@($"Online    {Cli.DescribeConnection(config)}")" Foreground="@(state is { IsFresh: true, Connected: true } ? Color.Green : Color.Yellow)" />
             <Markup Content="@($"Backend   {state?.Backend ?? settings.BackendId}: {(state is { IsFresh: true } ? (state.BackendReady ? "ready" : "not ready") : "unknown")}")" />
             @if (state?.BackendError is { } error)
@@ -24,7 +24,7 @@
             }
         </Rows>
     </Panel>
-    <Panel Title="@($"Running jobs ({Model.Jobs.Count})")" BorderColor="@Color.Grey35" Expand="true">
+    <Panel Title="@($"Running jobs ({Model.Jobs.Count})")" BorderColor="@Color.Grey35" FillWidth="true">
         <Rows>
             @if (Model.Jobs.Count == 0)
             {
@@ -56,6 +56,9 @@
 
 @code {
     [Parameter] public EventCallback<string> OnNavigate { get; set; }
+
+    /// <summary>Changes on every refresh so this view re-renders with the new state.</summary>
+    [Parameter] public int Tick { get; set; }
     private bool busy;
 
     private Task Restart() => Act(async () => { await Service.Restart(); Model.Say("Restarted the service."); });

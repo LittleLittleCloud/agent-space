@@ -7,21 +7,22 @@
             <Markup Content="Connect this computer to a shared computer space." Decoration="@Decoration.Bold" />
             <Markup Content="Docker must be installed and running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Color.Grey62" />
             <Newline />
-            <TextInput Label="Agent Space address" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://…" FocusOrder="1" />
+            <TextInput Label="Agent Space address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://…" FocusOrder="1" />
             <Newline />
             <Markup Content="Either get a code here and enter it on the space page (Add a computer)…" />
             <TextButton Content=" Get a pairing code " OnClick="GetCode" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" FocusOrder="2" />
             <Newline />
             <Markup Content="…or enter the code the space page gave you:" />
-            <Columns>
+            <Rows>
                 <TextInput Label="Code from the web page" Value="@pairingCode" ValueChanged="@((string v) => pairingCode = v)" Placeholder="XXXX-XXXX" FocusOrder="3" />
                 <TextButton Content=" Pair " OnClick="Redeem" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="4" />
-            </Columns>
+            </Rows>
             break;
 
         case Step.Waiting:
             <Markup Content="Enter this code on the space page:" />
             <Figlet Content="@(request?.Code ?? "")" Color="@Color.DeepSkyBlue1" />
+            <Markup Content="@($"Code: {request?.Code}")" Foreground="@Color.DeepSkyBlue1" Decoration="@Decoration.Bold" />
             <Markup Content="@($"Open {request?.ApproveUrl}, go to your shared computer space, choose “Add a computer” and enter the code.")" />
             <Markup Content="@($"It expires at {DateTimeOffset.FromUnixTimeMilliseconds(request?.ExpiresAt ?? 0).LocalDateTime:t}.")" Foreground="@Color.Grey62" />
             <Newline />
