@@ -141,7 +141,7 @@ public static class HostJob
         {{command}}
         if ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }
 
-        """;
+        """.ReplaceLineEndings("\n"); // the same script whatever line endings the checkout used
 
     public static async Task<int> Run(string[] args)
     {
