@@ -1,0 +1,72 @@
+name: Connector release
+
+# tag v* → native connector binaries attached to that tag's GitHub release, which the site
+# links to (/connector/download/<target>, see src/spaces/machine/routes.ts). Native AOT
+# compiles per OS, so each target builds on its own runner. Linux builds on 22.04 so the
+# binaries run on glibc 2.35 and newer.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build the binaries for"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release if it doesn't exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+              --notes "Release notes: https://agentspace.littlelittlecloud.com/releases. The agent-space-connector-* files are the connector for each platform; the space page links to them."
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: osx-arm64, os: macos-latest }
+          - { target: osx-x64, os: macos-latest }
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish
+        working-directory: connector
+        run: |
+          version="${TAG#v}"
+          dotnet publish src/AgentSpace.Connector -c Release -r ${{ matrix.target }} -o out -p:Version="$version"
+          ext=""; case "${{ matrix.target }}" in win-*) ext=".exe" ;; esac
+          mkdir -p ../dist
+          cp "out/agent-space-connector$ext" "../dist/agent-space-connector-${{ matrix.target }}$ext"
+      - name: Smoke test
+        if: matrix.target != 'osx-x64'
+        run: ./dist/agent-space-connector-${{ matrix.target }}* version
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

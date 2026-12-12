@@ -11,15 +11,23 @@
  *   { type: "hello", info }                       once after connecting: host and connector facts
  *   { type: "job_finished", job }                 a job that went to the background has ended
  *
- * The connector (connector/ in this repo) is plain JavaScript and mirrors these shapes.
+ * The connector (connector/ in this repo, C#) mirrors these shapes. Methods an older connector doesn't
+ * know come back as { code: "unsupported" }.
  */
 
 export const PROTOCOL_VERSION = 1;
 
-export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power";
+export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose";
 
-export type MachineSettings = { network: boolean; gpu: boolean };
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false };
+/**
+ * Where a machine's commands run. Only "docker" exists today; "host-sandbox" and "vm" are planned
+ * (issue #78). The connector reports the backends it supports in hello (HostInfo.backends).
+ */
+export const MACHINE_BACKENDS = ["docker"] as const;
+export type MachineBackend = (typeof MACHINE_BACKENDS)[number];
+
+export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend };
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker" };
 
 /** Who asked for a job; the connector keeps it with the job and echoes it in job_finished. */
 export type JobActor = { userId: string; displayName: string; via: string; connectionId: string | null };
@@ -34,6 +42,8 @@ export type HostInfo = {
   /** Folders the owner shared on the computer (agent-space-connector share), at /shares/<name>. */
   shares?: { name: string; write: boolean }[];
   protocol?: number;
+  /** Execution backends this connector can run (connectors before the C# one don't say: docker only). */
+  backends?: string[];
 };
 
 export type FinishedJob = {

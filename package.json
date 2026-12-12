@@ -3,12 +3,6 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "bin": {
-    "agent-space-connector": "connector/cli.js"
-  },
-  "files": [
-    "connector"
-  ],
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
@@ -17,7 +11,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:connector": "node --test \"connector/test/*.test.js\""
+    "test:connector": "dotnet test --solution connector/AgentSpace.Connector.slnx"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.0",

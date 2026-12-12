@@ -1,0 +1,55 @@
+<Rows>
+    <Columns>
+        <TextButton Content=" ▲ Older " OnClick="() => Scroll(-Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
+        <TextButton Content=" ▼ Newer " OnClick="() => Scroll(Page)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
+        <TextButton Content="@(follow ? " ● Following " : " Follow ")" OnClick="Follow" BackgroundColor="@(follow ? Color.DeepSkyBlue3 : Color.Grey23)" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
+        <Markup Content="@($"{Paths.LogFile} · mouse wheel scrolls")" Foreground="@Color.Grey50" />
+    </Columns>
+    <div @onwheel="Wheel">
+        <Panel BorderColor="@Color.Grey35" Expand="true" Height="@(Page + 2)">
+            <Rows>
+                @if (lines.Count == 0)
+                {
+                    <Markup Content="No log yet: the connector writes here once it runs." Foreground="@Color.Grey50" />
+                }
+                @foreach (var line in Visible())
+                {
+                    <Markup Content="@(line.Length > 160 ? line[..160] + "…" : line)" Foreground="@(line.Contains("fail", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase) ? Color.Red : Color.Default)" />
+                }
+            </Rows>
+        </Panel>
+    </div>
+</Rows>
+
+@code {
+    /// <summary>Changes every refresh, so a following view reloads the log.</summary>
+    [Parameter] public int Tick { get; set; }
+
+    private const int Page = 16;
+    private List<string> lines = [];
+    private int top;
+    private bool follow = true;
+
+    protected override void OnParametersSet()
+    {
+        lines = Log.Tail(1000);
+        if (follow) top = Math.Max(0, lines.Count - Page);
+        top = Math.Clamp(top, 0, Math.Max(0, lines.Count - Page));
+    }
+
+    private IEnumerable<string> Visible() => lines.Skip(top).Take(Page);
+
+    private void Scroll(int delta)
+    {
+        top = Math.Clamp(top + delta, 0, Math.Max(0, lines.Count - Page));
+        follow = top >= lines.Count - Page;
+    }
+
+    private void Wheel(WheelEventArgs e) => Scroll(Math.Sign(e.DeltaY) * 3);
+
+    private void Follow()
+    {
+        follow = true;
+        top = Math.Max(0, lines.Count - Page);
+    }
+}

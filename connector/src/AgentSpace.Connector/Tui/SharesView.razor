@@ -1,0 +1,77 @@
+@inject TuiModel Model
+
+<Rows>
+    <Markup Content="Folders on this computer that commands can see at /shares/<name>. Only you, here, can choose them." Foreground="@Color.Grey62" />
+    <Newline />
+    @if (Model.Config is { } config)
+    {
+        @if (config.Shares.Count == 0)
+        {
+            <Markup Content="No shared folders yet." Foreground="@Color.Grey50" />
+        }
+        @foreach (var share in config.Shares)
+        {
+            var name = share.Name;
+            <Columns>
+                <TextButton Content=" Remove " OnClick="() => Remove(name)" BackgroundColor="@Color.Grey23" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
+                <Markup Content="@($"/shares/{share.Name,-20}")" Foreground="@Color.DeepSkyBlue1" />
+                <Markup Content="@(share.Write ? "read-write" : "read-only ")" Foreground="@(share.Write ? Color.Yellow : Color.Grey62)" />
+                <Markup Content="@share.Path" />
+            </Columns>
+        }
+        <Newline />
+        <Panel Title="Share a folder" BorderColor="@Color.Grey35" Expand="true">
+            <Rows>
+                <TextInput Label="Folder" @bind-Value="folder" Placeholder="/path/to/folder" Expand="true" FocusOrder="1" />
+                <TextInput Label="Name (optional)" @bind-Value="name" Placeholder="defaults to the folder's name" FocusOrder="2" />
+                <Columns>
+                    <TextButton Content="@(write ? " [x] Commands may write " : " [ ] Commands may write ")" OnClick="() => write = !write" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="3" />
+                    <TextButton Content=" Share " OnClick="Add" BackgroundColor="@Color.DarkGreen" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Green4" FocusOrder="4" />
+                </Columns>
+                <Markup Content="Drives, your home folder and credential folders (~/.ssh, ~/.aws, ~/.config, ~/.docker) are refused." Foreground="@Color.Grey50" />
+            </Rows>
+        </Panel>
+    }
+</Rows>
+
+@code {
+    private string folder = "";
+    private string name = "";
+    private bool write;
+
+    private void Add()
+    {
+        try
+        {
+            var config = ConfigStore.RequirePaired();
+            var path = folder.Trim().StartsWith('~') ? Paths.UserHome + folder.Trim()[1..] : folder.Trim();
+            var (shares, added) = Shares.Add(config.Shares, path, name, write);
+            config.Shares = shares;
+            ConfigStore.Save(config);
+            Model.Say($"Shared {added.Path} as /shares/{added.Name} ({(added.Write ? "read-write" : "read-only")}). The container restarts to mount it once no job is running.");
+            folder = name = "";
+            write = false;
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        _ = Model.Refresh();
+    }
+
+    private void Remove(string share)
+    {
+        try
+        {
+            var config = ConfigStore.RequirePaired();
+            config.Shares = Shares.Remove(config.Shares, share);
+            ConfigStore.Save(config);
+            Model.Say($"Stopped sharing {share}. The container restarts once no job is running.");
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        _ = Model.Refresh();
+    }
+}

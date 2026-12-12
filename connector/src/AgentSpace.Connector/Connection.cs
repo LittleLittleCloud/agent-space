@@ -1,0 +1,415 @@
+// The long-running part: keeps the WebSocket to the machine's Durable Object open and answers it.
+// Frames are described in src/spaces/machine/protocol.ts.
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace AgentSpace.Connector;
+
+public sealed class Connection(ConnectorConfig initial)
+{
+    private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Watch = TimeSpan.FromSeconds(2);
+
+    private ConnectorConfig config = initial;
+    private MachineSettings settings = (initial.Settings ?? new MachineSettings()).Clone();
+    private MachineSettings? pending;
+    private bool sharesPending;
+    private bool backendOk;
+    private string? lastBackendError;
+    private long lastBackendErrorAt;
+    private ClientWebSocket? ws;
+    private readonly SemaphoreSlim sendLock = new(1, 1);
+    private readonly SemaphoreSlim applyLock = new(1, 1);
+    private readonly ConnectorState state = new() { Pid = Environment.ProcessId, MachineId = initial.MachineId };
+
+    private IExecutionBackend Backend => Backends.For(settings);
+
+    /// <summary>Starts or adjusts the environment; jobs that were running in a restarted one are marked lost.</summary>
+    private async Task ApplySettings(MachineSettings next)
+    {
+        await applyLock.WaitAsync();
+        try
+        {
+            var before = Jobs.Now;
+            var oldBackend = Backends.For(settings);
+            var newBackend = Backends.For(next);
+            if (oldBackend.Id != newBackend.Id && backendOk) await oldBackend.Remove(config.MachineId);
+            var restarted = await newBackend.Ensure(config, next);
+            if (restarted) Jobs.MarkLost(before);
+            settings = next.Clone();
+            backendOk = true;
+            if (!(config.Settings ?? new MachineSettings()).SameAs(next))
+            {
+                var saved = ConfigStore.Load() ?? config;
+                saved.Settings = next.Clone();
+                ConfigStore.Save(saved);
+                config.Settings = next.Clone();
+            }
+        }
+        finally
+        {
+            applyLock.Release();
+        }
+    }
+
+    /// <summary>A failure is recorded for status and logged, not retried: the machine stays on the old settings until the next change or restart.</summary>
+    private async Task ApplySettingsChecked(MachineSettings next)
+    {
+        try
+        {
+            await ApplySettings(next);
+            lastBackendError = null;
+        }
+        catch (Exception error)
+        {
+            lastBackendError = error.Message;
+            lastBackendErrorAt = Jobs.Now;
+            Log.Write($"backend: {error.Message}");
+        }
+    }
+
+    private async Task Ready()
+    {
+        if (backendOk && await Backend.IsRunning(config)) return;
+        try
+        {
+            await ApplySettings(settings);
+        }
+        catch (JobError)
+        {
+            backendOk = false;
+            throw;
+        }
+        catch (Exception error)
+        {
+            backendOk = false;
+            throw new JobError("container", $"The work container on this machine is not available: {error.Message}");
+        }
+    }
+
+    private async Task<JsonNode?> Handle(string method, JsonObject p)
+    {
+        switch (method)
+        {
+            case "status":
+            {
+                var backend = await Backend.Status(config);
+                return new JsonObject
+                {
+                    ["backend"] = Backend.Id,
+                    ["container"] = backend.Details,
+                    ["settings"] = SettingsJson(settings),
+                    ["pendingSettings"] = pending is null ? null : SettingsJson(pending),
+                    ["containerError"] = lastBackendError is null ? null : new JsonObject { ["message"] = lastBackendError, ["at"] = lastBackendErrorAt },
+                    ["shares"] = new JsonArray(config.Shares.Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["path"] = $"/shares/{s.Name}", ["write"] = s.Write }).ToArray()),
+                    ["sharesPending"] = sharesPending,
+                    ["host"] = new JsonObject
+                    {
+                        ["loadavg"] = Native.LoadAverage() is { } load ? new JsonArray(load.Select(v => (JsonNode)v).ToArray()) : null,
+                        ["uptimeS"] = Environment.TickCount64 / 1000,
+                        ["cpus"] = Environment.ProcessorCount,
+                        ["memTotalMb"] = Native.TotalMemoryMb,
+                        ["memFreeMb"] = Native.FreeMemoryMb(),
+                    },
+                    ["jobs"] = new JsonArray(Jobs.Running().Select(j => (JsonNode)new JsonObject
+                    {
+                        ["jobId"] = (string?)j["id"],
+                        ["command"] = ((string?)j["command"] ?? "") is var c && c.Length > 200 ? c[..200] : c,
+                        ["startedAt"] = (long?)j["startedAt"],
+                        ["by"] = (string?)j["actor"]?["displayName"],
+                    }).ToArray()),
+                };
+            }
+            case "exec":
+                await Ready();
+                return await Jobs.Start(Backend, config, (string?)p["command"] ?? "", (string?)p["cwd"], (int?)p["wait"] ?? 30, p["actor"]);
+            case "exec_output":
+            {
+                var jobId = (string?)p["jobId"] ?? "";
+                Jobs.ReadMeta(jobId);
+                return await Jobs.OutputOf(jobId, (long?)p["offset"] ?? 0, (int?)p["wait"] ?? 20, (int?)p["maxBytes"] ?? 65_536);
+            }
+            case "exec_kill":
+                return await Jobs.Kill(Backend, config, (string?)p["jobId"] ?? "");
+            case "power":
+            {
+                var action = (string?)p["action"] ?? "";
+                return await Backend.Power(action) ?? Power.Schedule(action);
+            }
+            case "diagnose":
+                return await Diagnostics.Remote();
+            default:
+                throw new JobError("unsupported", $"Unknown method {method}; update the connector.");
+        }
+    }
+
+    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId };
+
+    private async Task<bool> Send(JsonNode frame)
+    {
+        var socket = ws;
+        if (socket?.State != WebSocketState.Open) return false;
+        await sendLock.WaitAsync();
+        try
+        {
+            await socket.SendAsync(Encoding.UTF8.GetBytes(frame.ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            sendLock.Release();
+        }
+    }
+
+    private async Task OnRequest(JsonObject frame)
+    {
+        var method = (string?)frame["method"] ?? "";
+        var id = frame["id"]?.DeepClone();
+        try
+        {
+            var result = await Handle(method, frame["params"] as JsonObject ?? []);
+            await Send(new JsonObject { ["type"] = "response", ["id"] = id, ["result"] = result });
+        }
+        catch (Exception error)
+        {
+            var code = error is JobError job ? job.Code : "error";
+            if (error is not JobError and not UserError) Log.Write($"{method} failed: {error}");
+            await Send(new JsonObject { ["type"] = "response", ["id"] = id, ["error"] = new JsonObject { ["code"] = code, ["message"] = error.Message } });
+        }
+    }
+
+    private async Task OnConfig(JsonObject? next)
+    {
+        var merged = new MachineSettings
+        {
+            Network = (bool?)next?["network"] ?? true,
+            Gpu = (bool?)next?["gpu"] ?? false,
+            Backend = (string?)next?["backend"],
+        };
+        if (backendOk && merged.SameAs(settings)) return;
+        if (Jobs.Running().Count > 0)
+        {
+            pending = merged;
+            Log.Write("new settings wait until the running jobs end");
+            return;
+        }
+        pending = null;
+        await ApplySettingsChecked(merged);
+    }
+
+    /// <summary>`share` and the TUI edit config.json; pick changed shares up from there.</summary>
+    private async Task CheckShares()
+    {
+        var saved = ConfigStore.Load()?.Shares ?? [];
+        string Key(IEnumerable<Share> shares) => string.Join("|", shares.Select(s => $"{s.Name}\u0000{s.Path}\u0000{s.Write}"));
+        if (Key(saved) == Key(config.Shares)) return;
+        config.Shares = saved;
+        sharesPending = true;
+        await Send(new JsonObject { ["type"] = "hello", ["info"] = HostFacts.Info(config) });
+        Log.Write($"shared folders changed: {(saved.Count == 0 ? "none" : string.Join(", ", saved.Select(s => s.Name)))}");
+    }
+
+    /// <summary>Background chores: report finished jobs, apply deferred settings and shares, drop old jobs, write the state file.</summary>
+    private async Task Chores(CancellationToken ct)
+    {
+        var lastSweep = 0L;
+        using var timer = new PeriodicTimer(Watch);
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            try
+            {
+                await CheckShares();
+                var running = Jobs.Running().Count;
+                if (sharesPending && pending is null && running == 0)
+                {
+                    sharesPending = false;
+                    await ApplySettingsChecked(settings);
+                }
+                var finished = new List<JsonObject>();
+                Jobs.ReportFinished(job =>
+                {
+                    if (ws?.State != WebSocketState.Open) return false;
+                    finished.Add(job);
+                    return true;
+                });
+                foreach (var job in finished) await Send(new JsonObject { ["type"] = "job_finished", ["job"] = job });
+                if (pending is not null && running == 0)
+                {
+                    var next = pending;
+                    pending = null;
+                    await ApplySettingsChecked(next);
+                }
+                if (Jobs.Now - lastSweep > 3_600_000)
+                {
+                    lastSweep = Jobs.Now;
+                    Jobs.SweepOld();
+                }
+                state.Backend = settings.BackendId;
+                state.BackendReady = backendOk;
+                state.BackendError = lastBackendError;
+                state.Settings = settings.Clone();
+                state.PendingSettings = pending is not null || sharesPending;
+                state.RunningJobs = running;
+                state.Save();
+            }
+            catch (Exception error)
+            {
+                Log.Write($"chores: {error.Message}");
+            }
+        }
+    }
+
+    /// <summary>Runs until the machine is removed from its space (returns) or the process is stopped.</summary>
+    public async Task Run(CancellationToken ct)
+    {
+        state.Save();
+        try
+        {
+            await Ready();
+        }
+        catch (Exception error)
+        {
+            lastBackendError = error.Message;
+            lastBackendErrorAt = Jobs.Now;
+            Log.Write(error.Message);
+        }
+        _ = Chores(ct);
+
+        var url = new Uri($"{(config.Server.StartsWith("https") ? "wss" : "ws")}{config.Server[config.Server.IndexOf(':')..]}/machines/{config.MachineId}/connect");
+        var backoff = TimeSpan.FromSeconds(1);
+        while (!ct.IsCancellationRequested)
+        {
+            var (code, reason) = await ConnectOnce(url, ct, () => backoff = TimeSpan.FromSeconds(1));
+            ws = null;
+            state.Connected = false;
+            state.ConnectedSince = null;
+            state.LastDisconnect = $"{code}{(reason.Length > 0 ? " " + reason : "")}";
+            state.Save();
+            if (code == 4003)
+            {
+                Log.Write($"stopped: {(reason.Length > 0 ? reason : "this machine was removed from its space")}");
+                var saved = ConfigStore.Load() ?? config;
+                saved.Removed = true;
+                ConfigStore.Save(saved);
+                return;
+            }
+            Log.Write($"disconnected ({state.LastDisconnect}); retrying in {backoff.TotalSeconds:0} s");
+            try
+            {
+                await Task.Delay(backoff + TimeSpan.FromMilliseconds(Random.Shared.Next(1000)), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            var max = code is 4000 or 401 ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(1);
+            backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, max.Ticks));
+        }
+    }
+
+    /// <summary>One connection: returns the close code (or HTTP status / -1 when it didn't connect) and reason.</summary>
+    private async Task<(int Code, string Reason)> ConnectOnce(Uri url, CancellationToken ct, Action onOpen)
+    {
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", $"Bearer {config.Secret}");
+        socket.Options.SetRequestHeader("User-Agent", $"agent-space-connector/{Versions.Connector}");
+        socket.Options.CollectHttpResponseDetails = true;
+        Log.Write($"connecting to {config.Server}");
+        try
+        {
+            await socket.ConnectAsync(url, ct);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            var status = socket.HttpStatusCode;
+            var message = status == HttpStatusCode.Unauthorized
+                ? "the server doesn't accept this machine's secret (removed or paired elsewhere?)"
+                : error.GetBaseException().Message;
+            state.LastError = message;
+            return (status == 0 ? -1 : (int)status, message);
+        }
+        catch (OperationCanceledException)
+        {
+            return (-1, "stopping");
+        }
+
+        ws = socket;
+        onOpen();
+        state.Connected = true;
+        state.ConnectedSince = Jobs.Now;
+        state.LastError = null;
+        state.Save();
+        Log.Write($"connected as \"{config.Name}\"");
+        await Send(new JsonObject { ["type"] = "hello", ["info"] = HostFacts.Info(config) });
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var heartbeat = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(Heartbeat);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(stop.Token))
+                {
+                    if (socket.State != WebSocketState.Open) break;
+                    await sendLock.WaitAsync(stop.Token);
+                    try { await socket.SendAsync("ping"u8.ToArray(), WebSocketMessageType.Text, true, stop.Token); }
+                    finally { sendLock.Release(); }
+                }
+            }
+            catch
+            {
+                // Closing.
+            }
+        });
+
+        var buffer = new byte[64 * 1024];
+        var pendingFrame = new MemoryStream();
+        try
+        {
+            while (socket.State == WebSocketState.Open)
+            {
+                var received = await socket.ReceiveAsync(buffer, ct);
+                if (received.MessageType == WebSocketMessageType.Close) break;
+                pendingFrame.Write(buffer, 0, received.Count);
+                if (!received.EndOfMessage) continue;
+                var text = Encoding.UTF8.GetString(pendingFrame.GetBuffer(), 0, (int)pendingFrame.Length);
+                pendingFrame.SetLength(0);
+                if (received.MessageType != WebSocketMessageType.Text || text == "pong") continue;
+                JsonObject? frame;
+                try { frame = JsonNode.Parse(text) as JsonObject; } catch { continue; }
+                switch ((string?)frame?["type"])
+                {
+                    case "request":
+                        _ = Task.Run(() => OnRequest(frame!));
+                        break;
+                    case "config":
+                        var next = frame!["settings"] as JsonObject;
+                        _ = Task.Run(() => OnConfig(next));
+                        break;
+                }
+            }
+        }
+        catch (Exception error) when (error is WebSocketException or OperationCanceledException)
+        {
+            state.LastError = error.Message;
+        }
+        finally
+        {
+            stop.Cancel();
+            await heartbeat;
+        }
+        var closeCode = (int?)socket.CloseStatus ?? 1006;
+        var closeReason = socket.CloseStatusDescription ?? "";
+        if (socket.State == WebSocketState.CloseReceived)
+        {
+            try { await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch { /* gone */ }
+        }
+        return (closeCode, closeReason);
+    }
+}

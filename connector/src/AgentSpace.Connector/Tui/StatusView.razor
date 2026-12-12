@@ -1,0 +1,82 @@
+@inject TuiModel Model
+
+@if (Model.Config is { } config)
+{
+    var settings = config.Settings ?? new MachineSettings();
+    var state = Model.State;
+    <Panel Title="This computer" BorderColor="@Color.Grey35" Expand="true">
+        <Rows>
+            <Markup Content="@($"Machine   {config.Name}  ({config.MachineId})")" />
+            <Markup Content="@($"Server    {config.Server}")" />
+            <Markup Content="@($"Folder    {Paths.WorkspaceDir(config.Name)}  → /workspace")" />
+            <Markup Content="@($"Settings  {(state?.Settings ?? settings)}{(state?.PendingSettings == true ? "  (changes wait for running jobs)" : "")}")" />
+            <Markup Content="@($"Shares    {(config.Shares.Count == 0 ? "none" : string.Join(", ", config.Shares.Select(s => s.Name + (s.Write ? " (rw)" : ""))))}")" />
+        </Rows>
+    </Panel>
+    <Panel Title="Connection" BorderColor="@Color.Grey35" Expand="true">
+        <Rows>
+            <Markup Content="@($"Service   {Model.Service?.Kind}: {Model.Service?.Detail}")" Foreground="@(Model.Service?.Running == true ? Color.Default : Color.Yellow)" />
+            <Markup Content="@($"Online    {Cli.DescribeConnection(config)}")" Foreground="@(state is { IsFresh: true, Connected: true } ? Color.Green : Color.Yellow)" />
+            <Markup Content="@($"Backend   {state?.Backend ?? settings.BackendId}: {(state is { IsFresh: true } ? (state.BackendReady ? "ready" : "not ready") : "unknown")}")" />
+            @if (state?.BackendError is { } error)
+            {
+                <Markup Content="@($"          {error}")" Foreground="@Color.Red" />
+            }
+        </Rows>
+    </Panel>
+    <Panel Title="@($"Running jobs ({Model.Jobs.Count})")" BorderColor="@Color.Grey35" Expand="true">
+        <Rows>
+            @if (Model.Jobs.Count == 0)
+            {
+                <Markup Content="Nothing running." Foreground="@Color.Grey50" />
+            }
+            @foreach (var job in Model.Jobs.Take(8))
+            {
+                var command = (string?)job["command"] ?? "";
+                <Markup Content="@($"{(string?)job["id"]}  {Diagnostics.Ago((long?)job["startedAt"] ?? 0),-10}  {(string?)job["actor"]?["displayName"] ?? "",-12}  {(command.Length > 60 ? command[..60] + "…" : command)}")" />
+            }
+        </Rows>
+    </Panel>
+    <Columns>
+        @if (Model.Service is { Installed: true })
+        {
+            <TextButton Content=" Restart service " OnClick="Restart" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
+        }
+        else
+        {
+            <TextButton Content=" Install service " OnClick="Install" BackgroundColor="@Color.DarkGreen" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Green4" />
+        }
+        <TextButton Content=" Run doctor " OnClick="@(() => OnNavigate.InvokeAsync("doctor"))" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" />
+        @if (busy)
+        {
+            <Spinner Message="Working…" />
+        }
+    </Columns>
+}
+
+@code {
+    [Parameter] public EventCallback<string> OnNavigate { get; set; }
+    private bool busy;
+
+    private Task Restart() => Act(async () => { await Service.Restart(); Model.Say("Restarted the service."); });
+
+    private Task Install() => Act(async () => Model.Say($"Installed {await Service.Install()}."));
+
+    private async Task Act(Func<Task> action)
+    {
+        busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            busy = false;
+            await Model.Refresh(force: true);
+        }
+    }
+}

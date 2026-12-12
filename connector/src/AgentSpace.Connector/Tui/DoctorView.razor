@@ -1,0 +1,70 @@
+@inject TuiModel Model
+
+<Rows>
+    <Columns>
+        <TextButton Content="@(running ? " Checking… " : " Run checks again ")" OnClick="RunChecks" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" />
+        @if (running)
+        {
+            <Spinner Message="Checking Docker, the container, the service and the server…" />
+        }
+        else if (checks.Count > 0)
+        {
+            <Markup Content="@Diagnostics.Summary(checks)" Foreground="@(checks.Any(c => c.Status == CheckStatus.Fail) ? Color.Red : checks.Any(c => c.Status == CheckStatus.Warn) ? Color.Yellow : Color.Green)" />
+        }
+    </Columns>
+    <Newline />
+    @foreach (var check in checks.ToArray())
+    {
+        <Columns>
+            <Markup Content="@check.Icon" Foreground="@ColorOf(check)" Decoration="@Decoration.Bold" />
+            <Markup Content="@($"{check.Title,-16}")" Decoration="@Decoration.Bold" />
+            <Markup Content="@check.Detail" />
+        </Columns>
+        @if (check.Hint is not null)
+        {
+            <Markup Content="@($"                   → {check.Hint}")" Foreground="@Color.Grey62" />
+        }
+    }
+</Rows>
+
+@code {
+    private readonly List<Check> checks = [];
+    private bool running;
+
+    protected override Task OnInitializedAsync()
+    {
+        _ = RunChecks();
+        return Task.CompletedTask;
+    }
+
+    private static Color ColorOf(Check check) => check.Status switch
+    {
+        CheckStatus.Ok => Color.Green,
+        CheckStatus.Warn => Color.Yellow,
+        _ => Color.Red,
+    };
+
+    private async Task RunChecks()
+    {
+        if (running) return;
+        running = true;
+        checks.Clear();
+        try
+        {
+            await Task.Run(() => Diagnostics.Run(onCheck: check => InvokeAsync(() =>
+            {
+                lock (checks) checks.Add(check);
+                StateHasChanged();
+            })));
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            running = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+}

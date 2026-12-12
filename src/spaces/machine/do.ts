@@ -163,6 +163,9 @@ export class MachineDO extends DurableObject<Env> {
         .slice(0, 20)
         .map((s) => ({ name: s.name, write: s.write === true }));
     }
+    if (Array.isArray(info?.backends)) {
+      clean.backends = info.backends.filter((b) => typeof b === "string" && /^[a-z0-9-]{1,20}$/.test(b)).slice(0, 10);
+    }
     await this.env.DB.prepare("UPDATE machine SET host_info = ?, last_seen_at = ? WHERE id = ?").bind(JSON.stringify(clean), Date.now(), machineId).run();
   }
 

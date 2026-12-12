@@ -1,0 +1,88 @@
+@implements IDisposable
+@inject TuiModel Model
+@inject Microsoft.Extensions.Hosting.IHostApplicationLifetime Lifetime
+
+<Rows>
+    <Columns>
+        <Markup Content="Agent Space connector" Foreground="@Color.DeepSkyBlue1" Decoration="@Decoration.Bold" />
+        <Markup Content="@($"v{Versions.Connector}  ")" Foreground="@Color.Grey50" />
+        <Markup Content="@Model.Headline().Text" Foreground="@Model.Headline().Color" />
+    </Columns>
+    <Newline />
+    <Columns>
+        @foreach (var tab in Tabs)
+        {
+            var id = tab.Id;
+            <TextButton Content="@($" {tab.Label} ")"
+                        OnClick="() => Select(id)"
+                        BackgroundColor="@(current == id ? Color.DeepSkyBlue3 : Color.Grey19)"
+                        FocusedColor="@Color.SteelBlue"
+                        HoverColor="@Color.Grey35" />
+        }
+        <TextButton Content=" Quit " OnClick="Quit" BackgroundColor="@Color.Grey19" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
+    </Columns>
+    <Newline />
+    @switch (current)
+    {
+        case "status":
+            <StatusView OnNavigate="Select" />
+            break;
+        case "pair":
+            <PairView OnPaired="Paired" />
+            break;
+        case "shares":
+            <SharesView />
+            break;
+        case "doctor":
+            <DoctorView />
+            break;
+        case "log":
+            <LogView Tick="tick" />
+            break;
+    }
+    <Newline />
+    @if (Model.Message is not null)
+    {
+        <Markup Content="@Model.Message" Foreground="@(Model.MessageIsError ? Color.Red : Color.Green)" />
+    }
+    <Markup Content="Click with the mouse, or Tab / Enter · Ctrl+C quits" Foreground="@Color.Grey42" />
+</Rows>
+
+@code {
+    private record Tab(string Id, string Label);
+    private string current = "status";
+    private int tick;
+    private Timer? timer;
+
+    private IEnumerable<Tab> Tabs => Model.Paired
+        ? [new("status", "Status"), new("shares", "Shared folders"), new("doctor", "Doctor"), new("log", "Log"), new("pair", "Pair again")]
+        : [new("pair", "Pair"), new("doctor", "Doctor"), new("log", "Log")];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Model.Refresh(force: true);
+        if (!Model.Paired) current = "pair";
+        timer = new Timer(_ => InvokeAsync(async () =>
+        {
+            await Model.Refresh();
+            tick++;
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    private void Select(string id)
+    {
+        current = id;
+        Model.Message = null;
+    }
+
+    private async Task Paired()
+    {
+        await Model.Refresh(force: true);
+        current = "status";
+    }
+
+    private void Quit() => Lifetime.StopApplication();
+
+    public void Dispose() => timer?.Dispose();
+}

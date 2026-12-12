@@ -50,22 +50,59 @@ function machineCard(machine, isOwner, connector) {
     ${machine.host?.workspace ? `<p class="small muted" style="margin:0">${mh("folder", { path: machine.host.workspace })}</p>` : ""}
     ${machine.host?.shares?.length
       ? `<p class="small muted" style="margin:0">${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}</p>`
-      : machine.paired && isOwner ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector)} share &lt;folder&gt;</code></div>` : ""}
+      : machine.paired && isOwner ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector.command)} share &lt;folder&gt;</code></div>` : ""}
+    ${machine.paired && isOwner && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>` : ""}
     ${toggles}
     ${actions}
   </section>`;
+}
+
+const onWindows = /Win/i.test(navigator.platform || navigator.userAgent);
+
+/** Copy boxes for the macOS/Linux and Windows commands, this browser's platform first. */
+function commandBoxes(commands) {
+  const boxes = [
+    { key: "unix", label: mh("cmdUnix"), command: commands.unix },
+    { key: "windows", label: mh("cmdWindows"), command: commands.windows },
+  ];
+  if (onWindows) boxes.reverse();
+  return boxes
+    .map((b) => `<p class="small" style="margin:8px 0 4px"><strong>${b.label}</strong></p>
+      <div class="copybox"><code>${esc(b.command)}</code><button type="button" class="btn sm" data-copy="${b.key}">${th("common.copy")}</button></div>`)
+    .join("");
+}
+
+function downloadLinks(connector) {
+  return `<p class="small muted" style="margin:8px 0 0">${mh("downloads")} ${connector.downloads
+    .map((d) => `<a href="${esc(d.url)}" rel="nofollow">${esc(d.label)}</a>`)
+    .join(" · ")}</p>`;
+}
+
+function wireCopy(dialog, commands) {
+  dialog.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => copyText(commands[button.dataset.copy])));
 }
 
 function showPairing(name, pairing) {
   openSheet({
     title: m("pairTitle", { name }),
     body: `<p>${mh("pairIntro")}</p>
-      <div class="copybox"><code>${esc(pairing.command)}</code><button type="button" class="btn sm" data-copy>${th("common.copy")}</button></div>
+      ${commandBoxes(pairing.commands)}
       <p class="small muted">${mh("pairExpires", { time: timeOf(pairing.expiresAt) })}</p>
-      <p class="small muted">${mh("pairAfter")}</p>`,
+      <p class="small muted">${mh("pairAfter")}</p>
+      ${downloadLinks(pairing.connector)}`,
     submitLabel: m("done"),
-    onMount: (dialog) => $("[data-copy]", dialog).addEventListener("click", () => copyText(pairing.command)),
+    onMount: (dialog) => wireCopy(dialog, pairing.commands),
   });
+}
+
+/** How to start from the computer: install and run `pair`, which shows a code to enter here. */
+function connectorCard(connector) {
+  return `<section class="card stack-sm"><h2 class="section-title" style="margin:0">${mh("getTitle")}</h2>
+    <p class="small muted" style="margin:0">${mh("getBody")}</p>
+    ${commandBoxes(connector.install)}
+    ${downloadLinks(connector)}
+    <p class="small muted" style="margin:0">${mh("getAfter")}</p>
+  </section>`;
 }
 
 function renderHome(ctx) {
@@ -75,13 +112,20 @@ function renderHome(ctx) {
     <div class="page-head"><div><h1>${mh("title")}</h1><p class="sub">${mh("subtitle")}</p></div>
       ${isOwner ? `<button type="button" class="btn" id="m-add">${icon("plus", 18)} ${mh("add")}</button>` : ""}</div>
     <div class="stack" id="m-list"><div class="skeleton" style="height:120px"></div></div>
+    <div id="m-connector"></div>
     <section class="card stack-sm"><h2 class="section-title" style="margin:0">${mh("agentsTitle")}</h2><p class="small muted" style="margin:0">${mh("agentsBody")}</p></section>
   </div>`;
 
   let machines = [];
+  let connector = null;
   const refresh = async () => {
     const data = await api(`/api/spaces/${spaceId}/machines`);
     machines = data.machines;
+    if (isOwner && !connector) {
+      $("#m-connector").innerHTML = connectorCard(data.connector);
+      wireCopy($("#m-connector"), data.connector.install);
+    }
+    connector = data.connector;
     $("#m-list").innerHTML = machines.length
       ? machines.map((machine) => machineCard(machine, isOwner, data.connector)).join("")
       : `<section class="card list-empty">${mh("none")} ${isOwner ? mh("noneOwner") : mh("noneMember")}</section>`;
@@ -90,10 +134,21 @@ function renderHome(ctx) {
   $("#m-add")?.addEventListener("click", () =>
     openSheet({
       title: m("addTitle"),
-      body: `<label class="field">${mh("nameLabel")}<input name="name" required maxlength="40" placeholder="${mh("namePlaceholder")}" /></label>`,
-      submitLabel: m("createCode"),
+      body: `<label class="field">${mh("nameLabel")}<input name="name" maxlength="40" placeholder="${mh("namePlaceholder")}" /></label>
+        <label class="field">${mh("codeLabel")}<input name="code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" /></label>
+        <p class="small muted" style="margin:0">${mh("codeHint")}</p>`,
+      submitLabel: m("addSubmit"),
       onSubmit: async (form) => {
-        const name = new FormData(form).get("name").trim();
+        const data = new FormData(form);
+        const name = data.get("name").trim();
+        const code = data.get("code").trim();
+        if (code) {
+          const added = await api(`/api/spaces/${spaceId}/machines/claim`, { method: "POST", body: name ? { code, name } : { code } });
+          await refresh();
+          toast(m("claimed", { name: added.name }));
+          return;
+        }
+        if (!name) throw new Error(m("nameOrCode"));
         const pairing = await api(`/api/spaces/${spaceId}/machines`, { method: "POST", body: { name } });
         await refresh();
         showPairing(name, pairing);

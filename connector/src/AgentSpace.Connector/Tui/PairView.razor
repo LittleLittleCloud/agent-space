@@ -1,0 +1,139 @@
+@inject TuiModel Model
+
+<Rows>
+    @switch (step)
+    {
+        case Step.Choose:
+            <Markup Content="Connect this computer to a shared computer space." Decoration="@Decoration.Bold" />
+            <Markup Content="Docker must be installed and running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Color.Grey62" />
+            <Newline />
+            <TextInput Label="Agent Space address" @bind-Value="server" Placeholder="https://…" FocusOrder="1" />
+            <Newline />
+            <Markup Content="Either get a code here and enter it on the space page (Add a computer)…" />
+            <TextButton Content=" Get a pairing code " OnClick="GetCode" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" FocusOrder="2" />
+            <Newline />
+            <Markup Content="…or enter the code the space page gave you:" />
+            <Columns>
+                <TextInput Label="Code from the web page" @bind-Value="code" Placeholder="XXXX-XXXX" FocusOrder="3" />
+                <TextButton Content=" Pair " OnClick="Redeem" BackgroundColor="@Color.Grey23" FocusedColor="@Color.SteelBlue" HoverColor="@Color.Grey35" FocusOrder="4" />
+            </Columns>
+            break;
+
+        case Step.Waiting:
+            <Markup Content="Enter this code on the space page:" />
+            <Figlet Content="@(request?.Code ?? "")" Color="@Color.DeepSkyBlue1" />
+            <Markup Content="@($"Open {request?.ApproveUrl}, go to your shared computer space, choose “Add a computer” and enter the code.")" />
+            <Markup Content="@($"It expires at {DateTimeOffset.FromUnixTimeMilliseconds(request?.ExpiresAt ?? 0).LocalDateTime:t}.")" Foreground="@Color.Grey62" />
+            <Newline />
+            <Columns>
+                <Spinner Message="Waiting for the owner to enter it…" />
+                <TextButton Content=" Cancel " OnClick="Cancel" BackgroundColor="@Color.Grey23" FocusedColor="@Color.Red3" HoverColor="@Color.Red3" />
+            </Columns>
+            break;
+
+        case Step.Working:
+            <Spinner Message="@status" />
+            @if (progress is not null)
+            {
+                <Markup Content="@progress" Foreground="@Color.Grey50" />
+            }
+            break;
+
+        case Step.Done:
+            <Markup Content="@status" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
+            <TextButton Content=" Show status " OnClick="() => OnPaired.InvokeAsync()" BackgroundColor="@Color.DeepSkyBlue3" FocusedColor="@Color.SteelBlue" HoverColor="@Color.DeepSkyBlue1" />
+            break;
+    }
+</Rows>
+
+@code {
+    [Parameter] public EventCallback OnPaired { get; set; }
+
+    private enum Step { Choose, Waiting, Working, Done }
+    private Step step = Step.Choose;
+    private string server = "";
+    private string code = "";
+    private string status = "";
+    private string? progress;
+    private PairingCode? request;
+    private CancellationTokenSource? waiting;
+
+    protected override void OnInitialized() => server = Model.Config?.Server ?? Environment.GetEnvironmentVariable("AGENT_SPACE_SERVER") ?? "";
+
+    private async Task GetCode()
+    {
+        await Guard(async () =>
+        {
+            var url = Pairing.NormalizeServer(server);
+            await RequireDocker();
+            request = await Pairing.RequestCode(url);
+            step = Step.Waiting;
+            StateHasChanged();
+            waiting = new CancellationTokenSource();
+            await Setup(await Pairing.WaitForApproval(url, request, waiting.Token));
+        });
+    }
+
+    private async Task Redeem()
+    {
+        await Guard(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(code)) throw new UserError("Enter the code from the space page.");
+            var url = Pairing.NormalizeServer(server);
+            await RequireDocker();
+            step = Step.Working;
+            status = "Pairing…";
+            StateHasChanged();
+            await Setup(await Pairing.RedeemCode(url, code.Trim()));
+        });
+    }
+
+    private static async Task RequireDocker()
+    {
+        if (await Docker.ServerVersion() is null) throw new UserError("Docker is not running. Start Docker (Docker Desktop on macOS and Windows) and try again.");
+    }
+
+    private async Task Setup(Paired paired)
+    {
+        var config = paired.Config;
+        step = Step.Working;
+        status = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}. Building the work container (a few minutes the first time)…";
+        StateHasChanged();
+        await Docker.EnsureImage(line => InvokeAsync(() =>
+        {
+            progress = line.Length > 110 ? line[..110] : line;
+            StateHasChanged();
+        }));
+        progress = null;
+        status = "Installing the service…";
+        StateHasChanged();
+        var installed = await Service.Install();
+        status = $"Done: “{config.Name}” is set up and connects through {installed}.";
+        step = Step.Done;
+        await Model.Refresh(force: true);
+    }
+
+    private void Cancel()
+    {
+        waiting?.Cancel();
+        step = Step.Choose;
+    }
+
+    private async Task Guard(Func<Task> action)
+    {
+        Model.Message = null;
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException)
+        {
+            step = Step.Choose;
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+            step = Step.Choose;
+        }
+    }
+}

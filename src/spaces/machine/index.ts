@@ -5,7 +5,7 @@ import { createDb } from "../../db/client";
 import type { Env } from "../../env";
 import { SpaceError } from "../../platform/errors";
 import { defineSpaceType, type ActionTool, type ReadTool, type ToolContext } from "../../platform/space-type";
-import { DEFAULT_MACHINE_SETTINGS, type CallResult, type HostInfo, type MachineMethod, type MachineSettings } from "./protocol";
+import { DEFAULT_MACHINE_SETTINGS, MACHINE_BACKENDS, type CallResult, type HostInfo, type MachineMethod, type MachineSettings } from "./protocol";
 import { machine } from "./schema";
 import { machineText, type PowerAction } from "./text";
 import { machineUiMessages } from "./ui-messages";
@@ -14,7 +14,7 @@ export { MachineDO } from "./do";
 
 type MachineRow = typeof machine.$inferSelect;
 
-export const machineSettingsSchema = z.object({ network: z.boolean(), gpu: z.boolean() }).partial();
+export const machineSettingsSchema = z.object({ network: z.boolean(), gpu: z.boolean(), backend: z.enum(MACHINE_BACKENDS) }).partial();
 
 export function settingsOf(row: Pick<MachineRow, "settings">): MachineSettings {
   return mergeSettings(DEFAULT_MACHINE_SETTINGS, JSON.parse(row.settings || "{}"));
@@ -24,7 +24,7 @@ export function settingsOf(row: Pick<MachineRow, "settings">): MachineSettings {
 export function mergeSettings(current: MachineSettings, patch: unknown): MachineSettings {
   const parsed = machineSettingsSchema.safeParse(patch);
   const p = parsed.success ? parsed.data : {};
-  return { network: p.network ?? current.network, gpu: p.gpu ?? current.gpu };
+  return { network: p.network ?? current.network, gpu: p.gpu ?? current.gpu, backend: p.backend ?? current.backend };
 }
 
 export const machineStub = (env: Env, machineId: string) => env.MACHINE.get(env.MACHINE.idFromName(machineId));
@@ -192,6 +192,52 @@ const execKill: ActionTool<{ machine: typeof machineRef; jobId: typeof jobId }> 
   },
 };
 
+const diagnose: ReadTool<{ machine: typeof machineRef }> = {
+  kind: "read",
+  name: "diagnose",
+  title: "Diagnose a machine",
+  description:
+    "Checks why a machine misbehaves: Docker, the work container (can it run a command, reach the network, see the GPU), shared folders, disk space, the server connection and recent connector log lines. Each check has status ok/warn/fail, a detail and, when not ok, a hint for the owner. Works offline too: then it reports what the server knows (last seen, connector version) and what to check on the computer.",
+  input: { machine: machineRef },
+  minRole: "member",
+  async run(ctx, input) {
+    const target = await resolveMachine(ctx, input.machine);
+    const host = target.hostInfo ? (JSON.parse(target.hostInfo) as HostInfo) : null;
+    const known = {
+      id: target.id,
+      name: target.name,
+      paired: Boolean(target.pairedAt),
+      host,
+      settings: settingsOf(target),
+      lastSeenAt: target.lastSeenAt?.getTime() ?? null,
+    };
+    if (!target.pairedAt) {
+      return { machine: known, online: false, summary: "Not paired yet.", hints: ["The owner runs the pairing command from the space page on that computer, or enters the code the connector shows."] };
+    }
+    const live = await machineStub(ctx.env, target.id).status();
+    if (!live.online) {
+      return {
+        machine: known,
+        online: false,
+        summary: "The connector is not connected.",
+        hints: [
+          "The computer may be asleep, shut down or offline.",
+          "On the computer, run: agent-space-connector doctor (or open agent-space-connector and pick Doctor).",
+          "If the connector was never updated from the npx version, reinstall it with the command on the space page.",
+        ],
+      };
+    }
+    try {
+      return { machine: known, online: true, ...(await callMachine(ctx, target, "diagnose", {}, 60_000)) };
+    } catch (error) {
+      if (error instanceof SpaceError && error.details?.reason === "unsupported") {
+        return { machine: known, online: true, summary: "This connector is too old to diagnose itself.", hints: ["Reinstall the connector with the command on the space page; it then also offers agent-space-connector doctor."] };
+      }
+      throw error;
+    }
+  },
+};
+
 const POWER_ACTIONS = ["reboot", "shutdown", "sleep", "lock"] as const satisfies readonly PowerAction[];
 
 const power: ActionTool<{ machine: typeof machineRef; action: z.ZodEnum<{ [K in PowerAction]: K }>; confirm: z.ZodLiteral<true> }> = {
@@ -233,8 +279,9 @@ export const machineSpace = defineSpaceType({
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
     "status shows whether a machine is online. power (owner only) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
     "If a call fails with unavailable, the machine is offline (asleep, shut down or its connector stopped); say so instead of retrying in a loop.",
+    "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
   ].join("\n"),
   settingsSchema: z.object({}),
-  tools: [status, exec, execOutput, execKill, power],
+  tools: [status, exec, execOutput, execKill, power, diagnose],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM machine WHERE space_id = ?").bind(spaceId)],
 });

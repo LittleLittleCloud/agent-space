@@ -132,7 +132,7 @@ Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `ge
 
 ## Machine tools
 
-A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in a work container built from `connector/image` (`ubuntu:24.04` with git, Python 3, Node LTS, ripgrep, jq and build tools; base image pinned by digest; machines with the GPU setting are started with `--gpus all`, so the container sees the host GPU driver): read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
+A machine space holds computers its owner paired. Each computer runs the **connector** (`connector/`, a C# Native AOT program), which keeps a WebSocket open to that machine's Durable Object (`MachineDO`, Hibernation API, so an idle machine costs nothing). The Worker checks roles and records activity, then calls the DO, which relays the call to the connector. Commands run in an execution backend chosen by the machine's `backend` setting; today the only one is `docker`, a work container built from `connector/image` (`ubuntu:24.04` with git, Python 3, Node LTS, ripgrep, jq and build tools; base image pinned by digest; machines with the GPU setting are started with `--gpus all`, so the container sees the host GPU driver): read-only root, no capabilities, non-root, memory/CPU/pid limits, mounts only `~/AgentSpace/<name>` (as `/workspace`), the job files and a home volume. Nothing from the space runs on the host except the fixed power actions.
 
 | Tool | Role | Purpose |
 | --- | --- | --- |
@@ -141,18 +141,20 @@ A machine space holds computers its owner paired. Each computer runs the **conne
 | `exec_output` | member | read a job's output from an offset, long-polling up to 20 s |
 | `exec_kill` | member | stop a job |
 | `power` | owner | reboot, shut down, sleep or lock the host (`confirm: true`) |
+| `diagnose` | member | checks Docker, the container (exec, network, GPU), shares, disk, the server connection and recent log lines, each with a hint; offline machines get what the server knows |
 
 Jobs that went to the background notify the members when they end. At most 4 run at once per machine; output beyond 50 MB keeps its tail; finished jobs are kept 7 days.
 
-**Pairing.** On the space page the owner adds a computer and gets a one-time code (10 minutes) and the command to run on it:
+**Getting the connector.** Each `v*` tag builds one binary per platform (`osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`; `.github/workflows/connector.yml`) and attaches it to that tag's GitHub release. The site serves them as `/connector/download/<target>` (a redirect to the release matching the deployed tag; previews use the latest release) and as one-line installers, `/connector/install.sh` and `/connector/install.ps1`, which download into `~/.agent-space/bin` and run the connector with the given arguments.
 
-```sh
-npx --yes github:LittleLittleCloud/agent-space#<tag> pair <CODE> --server https://agentspace.littlelittlecloud.com
-```
+**Pairing** works from either side; both trade a one-time code (10 minutes) for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash).
 
-The repository root is the connector package (`bin` → `connector/cli.js`; the Worker's packages are dev dependencies, so `npx` installs nothing). `pair` trades the code for a machine secret (`~/.agent-space/config.json`, mode 0600; the server keeps only its hash), builds the image and installs a per-user service (launchd, systemd user unit or a Windows scheduled task). It needs Docker and Node 22+. On Windows the service is a login item in the user's Startup folder (no admin rights). `install` reinstalls the service for an existing pairing; `uninstall` removes the service, container and pairing and keeps the machine's folder.
+- From the web: the owner adds a computer on the space page and gets a command to run on it, e.g. `curl -fsSL https://agentspace.littlelittlecloud.com/connector/install.sh | sh -s -- pair <CODE> --server https://agentspace.littlelittlecloud.com` (PowerShell variant on the page).
+- From the computer: `agent-space-connector pair --server <url>` (or the same installer without a code) asks `POST /machines/requests` for a code and shows it; the owner enters it under Add a computer (`POST /api/spaces/:id/machines/claim`); the connector polls and receives the secret once.
 
-**Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (no Docker needed).
+`pair` then builds the image and installs a per-user service that runs `~/.agent-space/bin/agent-space-connector run` (launchd, systemd user unit, or on Windows a login item in the user's Startup folder, no admin rights). It needs Docker. `install` reinstalls the service for an existing pairing, `restart` restarts it, `uninstall` removes the service, container and pairing and keeps the machine's folder. `doctor` runs the same checks as the `diagnose` tool, plus the service and connection; the running connector writes `~/.agent-space/state.json` for it. Run without arguments, `agent-space-connector` opens a terminal UI (RazorConsole, mouse supported): status, pairing, shared folders, doctor and the log. Computers that still run the old npx connector keep working; running the installer once switches them, keeping the pairing, image and container.
+
+**Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (`dotnet test`, .NET 10 SDK; no Docker needed). Design notes: issues #72 and #78.
 
 ## Local development
 

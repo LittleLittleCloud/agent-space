@@ -13,7 +13,8 @@ import { commitActivity } from "../../platform/executor";
 import { loadMemberSpace } from "../../platform/spaces";
 import { listActiveMachines, machineSettingsSchema, machineStub, mergeSettings, settingsOf } from ".";
 import type { HostInfo } from "./protocol";
-import { machine } from "./schema";
+import { installPs1, installSh } from "./install-scripts";
+import { machine, machineRequest } from "./schema";
 import { machineText } from "./text";
 
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -28,17 +29,52 @@ function newPairingCode() {
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 
 const base = (env: Env) => env.APP_URL.replace(/\/$/, "");
-/**
- * Installs the connector from the commit that is deployed, so it matches the server: the tag in
- * production ("v0.3.0"), the commit on preview and PR previews ("main@abc1234", "pr-67@abc1234").
- */
-const connectorCommand = (env: Env) => {
+
+// ---------------------------------------------------------------------------
+// Connector distribution: native binaries attached to the GitHub release of each tag
+// (.github/workflows/connector.yml), served through this site's /connector/* links.
+// ---------------------------------------------------------------------------
+
+const RELEASES_URL = "https://github.com/LittleLittleCloud/agent-space/releases";
+export const CONNECTOR_TARGETS = [
+  { target: "osx-arm64", os: "macos", label: "macOS (Apple silicon)" },
+  { target: "osx-x64", os: "macos", label: "macOS (Intel)" },
+  { target: "win-x64", os: "windows", label: "Windows (x64)" },
+  { target: "win-arm64", os: "windows", label: "Windows (ARM)" },
+  { target: "linux-x64", os: "linux", label: "Linux (x64)" },
+  { target: "linux-arm64", os: "linux", label: "Linux (ARM64)" },
+] as const;
+
+const assetName = (target: string) => `agent-space-connector-${target}${target.startsWith("win") ? ".exe" : ""}`;
+
+/** The release that matches this deployment: its tag in production ("v0.9.0"), else the latest release. */
+const releaseTag = (env: Env) => {
   const version = env.APP_VERSION ?? "";
-  const committish = version.startsWith("v") ? version : version.split("@")[1];
-  const ref = committish && /^[\w.-]+$/.test(committish) ? `#${committish}` : "";
-  return `npx --yes github:LittleLittleCloud/agent-space${ref}`;
+  return /^v[\w.-]+$/.test(version) ? version : null;
 };
-const pairCommand = (env: Env, code: string) => `${connectorCommand(env)} pair ${code} --server ${base(env)}`;
+
+export const assetUrl = (env: Env, target: string) => {
+  const tag = releaseTag(env);
+  return tag ? `${RELEASES_URL}/download/${tag}/${assetName(target)}` : `${RELEASES_URL}/latest/download/${assetName(target)}`;
+};
+
+/** One-line installs: download the binary into ~/.agent-space/bin and run it with `args`. */
+const installCommands = (env: Env, args: string) => ({
+  unix: `curl -fsSL ${base(env)}/connector/install.sh | sh -s -- ${args}`.trim(),
+  windows: `& ([scriptblock]::Create((irm ${base(env)}/connector/install.ps1))) ${args}`.trim(),
+});
+
+const pairCommands = (env: Env, code: string) => installCommands(env, `pair ${code} --server ${base(env)}`);
+
+/** What the space page shows to get the connector onto a computer. */
+export const connectorInfo = (env: Env) => ({
+  version: releaseTag(env),
+  /** Pairing from the computer: it shows a code that the owner enters on the space page. */
+  install: installCommands(env, `pair --server ${base(env)}`),
+  downloads: CONNECTOR_TARGETS.map((t) => ({ ...t, url: `${base(env)}/connector/download/${t.target}` })),
+  releasesUrl: RELEASES_URL,
+  command: "agent-space-connector",
+});
 
 function publicMachine(row: typeof machine.$inferSelect, live: { online: boolean; lastHeartbeatAt?: number | null }) {
   return {
@@ -86,7 +122,7 @@ machineApi.get("/spaces/:spaceId/machines", async (c) => {
   const { space } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   const rows = await listActiveMachines(c.env, space.id);
   const machines = await Promise.all(rows.map(async (row) => publicMachine(row, row.pairedAt ? await machineStub(c.env, row.id).status() : { online: false })));
-  return c.json({ machines, connector: connectorCommand(c.env) });
+  return c.json({ machines, connector: connectorInfo(c.env) });
 });
 
 const nameInput = z.string().trim().min(1).max(40);
@@ -114,7 +150,8 @@ machineApi.post("/spaces/:spaceId/machines", async (c) => {
     now,
     [insert],
   );
-  return c.json({ id, pairingCode: code, expiresAt: now.getTime() + PAIRING_TTL_MS, command: pairCommand(c.env, code) }, 201);
+  const commands = pairCommands(c.env, code);
+  return c.json({ id, pairingCode: code, expiresAt: now.getTime() + PAIRING_TTL_MS, command: commands.unix, commands, connector: connectorInfo(c.env) }, 201);
 });
 
 /** A fresh one-time code, e.g. to move the machine to another computer or after losing its secret. */
@@ -125,7 +162,49 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/pairing", async (c) => {
   const code = newPairingCode();
   const expiresAt = Date.now() + PAIRING_TTL_MS;
   await createDb(c.env).update(machine).set({ pairingCodeHash: await sha256(normalizeCode(code)), pairingExpiresAt: new Date(expiresAt) }).where(eq(machine.id, row.id));
-  return c.json({ id: row.id, pairingCode: code, expiresAt, command: pairCommand(c.env, code) });
+  const commands = pairCommands(c.env, code);
+  return c.json({ id: row.id, pairingCode: code, expiresAt, command: commands.unix, commands, connector: connectorInfo(c.env) });
+});
+
+/**
+ * Pairing that started on the computer: the owner enters the code the connector shows. This creates
+ * the machine; the connector's next poll receives its secret (see POST /machines/requests).
+ */
+machineApi.post("/spaces/:spaceId/machines/claim", async (c) => {
+  const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
+  requireOwner(actor.role);
+  const parsed = z.object({ code: z.string().min(8).max(20), name: nameInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) throw new SpaceError("invalid_input", "Send { code } as shown by the connector, and optionally a name.");
+  const now = new Date();
+  const db = createDb(c.env);
+  const request = await db
+    .select()
+    .from(machineRequest)
+    .where(and(eq(machineRequest.codeHash, await sha256(normalizeCode(parsed.data.code))), gt(machineRequest.expiresAt, now), isNull(machineRequest.machineId)))
+    .get();
+  if (!request) throw new SpaceError("not_found", "This code is wrong, already used or expired. Run the pairing command on the computer again for a new one.");
+  const host = JSON.parse(request.hostInfo) as HostInfo;
+  const name = (parsed.data.name ?? host.hostname ?? "Computer").trim().slice(0, 40) || "Computer";
+  const taken = (await listActiveMachines(c.env, space.id)).some((m) => m.name.toLowerCase() === name.toLowerCase());
+  if (taken) throw new SpaceError("conflict", "A machine with this name already exists in the space. Give this one another name.");
+
+  const id = crypto.randomUUID();
+  const insert = c.env.DB.prepare(
+    "INSERT INTO machine (id, space_id, name, settings, host_info, created_by, created_via, recorded_at) VALUES (?, ?, ?, '{}', ?, ?, 'Web', ?)",
+  ).bind(id, space.id, name, request.hostInfo, actor.userId, now.getTime());
+  // Single use: only claims a request no one claimed yet.
+  const claimed = await c.env.DB.prepare("UPDATE machine_request SET machine_id = ? WHERE id = ? AND machine_id IS NULL").bind(id, request.id).run();
+  if (!claimed.meta.changes) throw new SpaceError("not_found", "This code was just used. Run the pairing command on the computer again for a new one.");
+  await commitActivity(
+    c.env,
+    space,
+    actor,
+    "add_machine",
+    { entityType: "machine", entityId: id, action: "add", summary: machineText[space.locale].added(actor.displayName, name) },
+    now,
+    [insert],
+  );
+  return c.json({ id, name, host }, 201);
 });
 
 machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
@@ -192,7 +271,7 @@ connectorRoutes.post("/machines/pair", async (c) => {
 
   const secret = randomToken(32);
   const host = parsed.data.host ?? {};
-  const locale = await db.select({ locale: spaceTable.locale }).from(spaceTable).where(eq(spaceTable.id, row.spaceId)).get();
+  const locale = await db.select({ locale: spaceTable.locale, name: spaceTable.name }).from(spaceTable).where(eq(spaceTable.id, row.spaceId)).get();
   const text = machineText[isLocale(locale?.locale) ? locale!.locale : "en"];
   // Single use: the update only succeeds while the code is still on the row.
   const claimed = await c.env.DB.prepare(
@@ -211,8 +290,94 @@ connectorRoutes.post("/machines/pair", async (c) => {
   );
   // A previous computer paired to this machine loses its connection.
   await machineStub(c.env, row.id).disconnect("This machine was paired with another computer.");
-  return c.json({ machineId: row.id, name: row.name, secret, server: base(c.env) });
+  return c.json({ machineId: row.id, name: row.name, spaceName: locale?.name ?? null, secret, server: base(c.env) });
 });
+
+/** Pairing from the computer, step 1: a code for the connector to show. No session: anyone may ask; only an owner can claim it. */
+connectorRoutes.post("/machines/requests", async (c) => {
+  const parsed = z.object({ host: hostInfoInput.optional() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) throw new SpaceError("invalid_input", "Send { host }.");
+  const now = Date.now();
+  await c.env.DB.prepare("DELETE FROM machine_request WHERE expires_at < ?").bind(now).run();
+  const id = crypto.randomUUID();
+  const code = newPairingCode();
+  const token = randomToken(32);
+  const expiresAt = now + PAIRING_TTL_MS;
+  await createDb(c.env)
+    .insert(machineRequest)
+    .values({ id, codeHash: await sha256(normalizeCode(code)), tokenHash: await sha256(token), hostInfo: JSON.stringify(parsed.data.host ?? {}), expiresAt: new Date(expiresAt), createdAt: new Date(now) });
+  return c.json({ requestId: id, code, token, expiresAt, interval: 3, url: `${base(c.env)}/spaces` }, 201);
+});
+
+/** Pairing from the computer, step 2: polled until the owner entered the code; then the machine secret, once. */
+connectorRoutes.post("/machines/requests/:requestId/poll", async (c) => {
+  const parsed = z.object({ token: z.string().min(10).max(200) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) throw new SpaceError("invalid_input", "Send { token }.");
+  const db = createDb(c.env);
+  const request = await db
+    .select()
+    .from(machineRequest)
+    .where(and(eq(machineRequest.id, c.req.param("requestId")), eq(machineRequest.tokenHash, await sha256(parsed.data.token))))
+    .get();
+  if (!request || (!request.machineId && request.expiresAt.getTime() < Date.now())) {
+    throw new SpaceError("not_found", "This pairing code expired. Run the pairing command again for a new one.");
+  }
+  if (!request.machineId) return c.json({ status: "pending", expiresAt: request.expiresAt.getTime() });
+
+  const row = await db.select().from(machine).where(and(eq(machine.id, request.machineId), isNull(machine.revokedAt))).get();
+  if (!row) {
+    await c.env.DB.prepare("DELETE FROM machine_request WHERE id = ?").bind(request.id).run();
+    throw new SpaceError("not_found", "The machine was removed from its space before this computer connected.");
+  }
+  const secret = randomToken(32);
+  const now = new Date();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE machine SET secret_hash = ?, paired_at = ? WHERE id = ? AND paired_at IS NULL").bind(await sha256(secret), now.getTime(), row.id),
+    c.env.DB.prepare("DELETE FROM machine_request WHERE id = ?").bind(request.id),
+  ]);
+  if (!results[0]!.meta.changes) throw new SpaceError("not_found", "This pairing was already completed.");
+  const space = await db.select({ locale: spaceTable.locale, name: spaceTable.name }).from(spaceTable).where(eq(spaceTable.id, row.spaceId)).get();
+  const text = machineText[isLocale(space?.locale) ? space!.locale : "en"];
+  const host = JSON.parse(request.hostInfo) as HostInfo;
+  await commitActivity(
+    c.env,
+    { id: row.spaceId },
+    { userId: row.createdBy, connectionId: null, via: "Connector" },
+    "pair_machine",
+    { entityType: "machine", entityId: row.id, action: "pair", summary: text.paired(row.name, host.hostname ?? "?") },
+    now,
+  );
+  return c.json({ status: "approved", machineId: row.id, name: row.name, spaceName: space?.name ?? null, secret, server: base(c.env) });
+});
+
+/** Lets `agent-space-connector doctor` check the secret without taking over the live WebSocket. */
+connectorRoutes.get("/machines/:machineId/check", async (c) => {
+  const secret = c.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1];
+  const row = secret
+    ? await createDb(c.env)
+        .select()
+        .from(machine)
+        .where(and(eq(machine.id, c.req.param("machineId")), eq(machine.secretHash, await sha256(secret)), isNull(machine.revokedAt)))
+        .get()
+    : undefined;
+  if (!row) return c.json({ error: { code: "unauthenticated", message: "The server doesn't accept this machine's secret: it was removed from its space or paired with another computer." } }, 401);
+  return c.json({ machineId: row.id, name: row.name, settings: settingsOf(row) });
+});
+
+/** Redirects to the connector binary for one platform, from the release that matches this deployment. */
+connectorRoutes.get("/connector/download/:target", (c) => {
+  const target = CONNECTOR_TARGETS.find((t) => t.target === c.req.param("target"));
+  if (!target) return c.json({ error: { code: "not_found", message: `Unknown platform. Use one of: ${CONNECTOR_TARGETS.map((t) => t.target).join(", ")}.` } }, 404);
+  return c.redirect(assetUrl(c.env, target.target), 302);
+});
+
+connectorRoutes.get("/connector/install.sh", (c) =>
+  c.body(installSh(base(c.env)), 200, { "content-type": "text/x-shellscript; charset=utf-8", "cache-control": "no-cache" }),
+);
+
+connectorRoutes.get("/connector/install.ps1", (c) =>
+  c.body(installPs1(base(c.env)), 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" }),
+);
 
 /** The connector's WebSocket, authenticated by the machine secret and handed to the machine's Durable Object. */
 connectorRoutes.get("/machines/:machineId/connect", async (c) => {
