@@ -127,7 +127,7 @@ const writeFile: ActionTool<typeof writeInput> = {
   kind: "action",
   name: "write_app_file",
   title: "Publish one of the app's files",
-  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns. actions.js is checked first: code that does not load is refused and the old version stays.",
+  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns. actions.js is checked first: code that does not load is refused and the old version stays. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
   input: writeInput,
   minRole: "owner",
   destructive: true,
