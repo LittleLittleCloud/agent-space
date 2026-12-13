@@ -263,6 +263,15 @@ public static class Cli
             return 0;
         }
         Log.ToFile();
+        using var running = Service.TryLock("run.lock");
+        if (running is null)
+        {
+            // Two connectors with one pairing would keep replacing each other's connection.
+            const string message = "msc is already running for this computer (another msc run or the service holds ~/.agent-space/run.lock); not starting a second one.";
+            Log.Write(message);
+            Console.Error.WriteLine(message);
+            return 2;
+        }
         ConfigStore.EnsureDirs(config);
         Log.Write($"connector {Versions.Connector} starting for \"{config.Name}\"");
         using var cts = new CancellationTokenSource();
@@ -275,7 +284,8 @@ public static class Cli
     /// <summary>Keeps `run` going: restarts it 10 s after a failure; stops when it exits cleanly (machine removed).</summary>
     private static async Task<int> Supervise()
     {
-        Directory.CreateDirectory(Paths.Home);
+        using var supervising = Service.TryLock("supervise.lock");
+        if (supervising is null) return 0; // another supervisor (another session's login item, say) already runs it
         await File.WriteAllTextAsync(Paths.PidFile, Environment.ProcessId.ToString());
         var self = Environment.ProcessPath!;
         while (true)
