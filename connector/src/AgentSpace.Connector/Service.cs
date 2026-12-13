@@ -164,6 +164,7 @@ public static class Service
         else if (OperatingSystem.IsWindows())
         {
             StopWindows();
+            Proc.RefreshPath(); // the new supervisor starts with programs installed since logon on its PATH
             Proc.Detached("wscript.exe", StartupScript);
         }
     }

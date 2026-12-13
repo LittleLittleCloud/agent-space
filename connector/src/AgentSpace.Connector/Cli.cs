@@ -305,6 +305,7 @@ public static class Cli
         var self = Environment.ProcessPath!;
         while (true)
         {
+            Proc.RefreshPath();
             using var child = Process.Start(new ProcessStartInfo(self, "run") { UseShellExecute = false, CreateNoWindow = true });
             if (child is null) break;
             await child.WaitForExitAsync();
