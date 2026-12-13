@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.16.0",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "Apps can store files: photos (up to 20 MB), audio and PDFs (up to 10 MB). Members add and view them on the app's page, and agents can upload and look at them too.",
+        "Apps can do things on their own: every day at a set time, or every so many minutes (15 or more), even when nobody has the page open. They can send members a notification, for example a summary every evening. You can turn these off in the space's notification settings.",
+        "An app's Actions page shows when each scheduled action runs next, when it last ran and why it failed. One that fails 5 times in a row is paused and members are told. The Usage page counts scheduled runs separately.",
+        "To use this in an app you already have, ask the owner's agent to add it. Agents connected before this release may need to reconnect first.",
+      ],
+      "zh-CN": [
+        "应用可以保存文件了：照片（最大 20 MB）、音频和 PDF（最大 10 MB）。成员可以在应用页面上添加和查看，agent 也能上传和查看。",
+        "应用可以定时自动运行：每天固定时间，或每隔一段时间（最短 15 分钟），没人打开页面也会运行。它还可以给成员发通知，比如每晚发一条汇总。不想收到的话，可以在空间的通知设置里关掉。",
+        "应用的「操作」页会显示每个定时操作下次和上次运行的时间，以及失败原因。连续失败 5 次会自动暂停并通知成员。「用量」页单独统计定时运行的次数。",
+        "已有的应用想用上这些功能，让所有者的 agent 加上就行。之前已连接的 agent 可能需要先重新连接一次。",
+      ],
+    },
+  },
+  {
     version: "v0.15.0",
     date: "2026-12-13",
     notes: {
