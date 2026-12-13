@@ -5,7 +5,7 @@
     {
         case Step.Choose:
             <Markup Content="Connect this computer to a shared computer space" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
-            <Markup Content="Needs Docker running. Pairing builds the work container and installs a service that connects at every login." Foreground="@Theme.Dim" />
+            <Markup Content="Pairing installs a service that connects at every login, and builds the work container if Docker is running. Without Docker, allow Shell here afterwards to run commands directly (in a VM or on a dedicated computer)." Foreground="@Theme.Dim" />
             <Markup Content=" " />
             <TextInput Label="Address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://agentspace.example.com" FocusOrder="1"
                        BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
@@ -72,7 +72,6 @@
         await Guard(async () =>
         {
             var url = Pairing.NormalizeServer(server);
-            await RequireDocker();
             request = await Pairing.RequestCode(url, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
             step = Step.Waiting;
             StateHasChanged();
@@ -87,7 +86,6 @@
         {
             if (string.IsNullOrWhiteSpace(pairingCode)) throw new UserError("Enter the code from the space page.");
             var url = Pairing.NormalizeServer(server);
-            await RequireDocker();
             step = Step.Working;
             status = "Pairing…";
             StateHasChanged();
@@ -95,27 +93,29 @@
         });
     }
 
-    private static async Task RequireDocker()
-    {
-        if (await Docker.ServerVersion() is null) throw new UserError("Docker is not running. Start Docker (Docker Desktop on macOS and Windows) and try again.");
-    }
-
     private async Task Setup(Paired paired)
     {
         var config = paired.Config;
         step = Step.Working;
-        status = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}. Building the work container (a few minutes the first time)…";
-        StateHasChanged();
-        await Docker.EnsureImage(line => InvokeAsync(() =>
+        var pairedLine = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}.";
+        // Docker is optional: without it the computer can still run commands directly (Shell) or offer computer and browser use.
+        var docker = await Docker.ServerVersion() is not null;
+        if (docker)
         {
-            progress = line.Length > 110 ? line[..110] : line;
+            status = $"{pairedLine} Building the work container (a few minutes the first time)…";
             StateHasChanged();
-        }));
-        progress = null;
+            await Docker.EnsureImage(line => InvokeAsync(() =>
+            {
+                progress = line.Length > 110 ? line[..110] : line;
+                StateHasChanged();
+            }));
+            progress = null;
+        }
         status = "Installing the service…";
         StateHasChanged();
         var installed = await Service.Install();
-        status = $"Done: “{config.Name}” is set up and connects through {installed}.";
+        status = $"Done: “{config.Name}” is set up and connects through {installed}."
+            + (docker ? "" : " Docker isn't running, so there is no work container: install Docker, or (in a VM or on a dedicated computer) allow Shell on the Status page and choose “Run commands directly” for this computer on the space page.");
         step = Step.Done;
         await Model.Refresh(force: true);
     }
