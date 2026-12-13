@@ -1,0 +1,31 @@
+/* Added to styles.css in the pages of app spaces that ask for the platform's look (src/spaces/app/routes.ts).
+   Published apps use these class names and those named in the agent guide (src/spaces/app/index.ts): do not rename them. */
+
+/* The page is a frame of its own: no tab bar or sidebar to stay clear of. */
+.toast-host { left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+.field textarea, textarea.input { height: auto; min-height: 88px; padding: 10px 12px; }
+.field input[type="checkbox"], .field input[type="radio"] { width: 20px; height: 20px; accent-color: var(--accent); }
+
+/* Figures: one large number, then a row of smaller ones. */
+.figure { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+@media (min-width: 960px) { .figure { font-size: 44px; } }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.fact { min-width: 0; }
+.fact .value { font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+
+/* Amounts: money in is blue, money out orange. */
+.amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amount.in { color: var(--diaper); }
+.amount.out { color: var(--feed); }
+
+/* Bars: <div class="bar"><span>Food</span><span class="track"><i style="width:60%"></i></span><span class="num">120</span></div> */
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar { display: grid; grid-template-columns: minmax(56px, 1fr) 3fr minmax(64px, auto); align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: var(--ink-2); }
+.bar .track { height: 10px; border-radius: 5px; background: var(--sunken); overflow: hidden; }
+.bar .track > i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
+.bar .num { text-align: right; color: var(--ink); }
+
+/* The main action, always in reach. Leave room for it under the content. */
+.fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: var(--shadow-pop); }
+.btn.fab { height: 52px; padding: 0 20px; border-radius: 26px; }
+body:has(.fab) .content { padding-bottom: 88px; }

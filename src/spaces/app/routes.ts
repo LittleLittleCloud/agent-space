@@ -5,6 +5,7 @@ import type { Env } from "../../env";
 import { localeFromHeaders } from "../../i18n";
 import { SpaceError } from "../../platform/errors";
 import { loadMemberSpace } from "../../platform/spaces";
+import { platformStyle } from "./page-style";
 import { appStub } from "./stub";
 
 /**
@@ -99,5 +100,6 @@ appApi.get("/spaces/:spaceId/app/page", async (c) => {
   const about = { viewer: { userId: actor.userId, name: actor.displayName, role: actor.role }, locale: localeFromHeaders(c.req.raw.headers) };
   // Ahead of the author's own doctype: a second doctype is ignored and <html>/<head> attributes still apply.
   // JSON, never HTML: the page must not be reachable as a document of this site.
-  return c.json({ html: bridge(about) + content });
+  const style = await platformStyle(c.env, content);
+  return c.json({ html: bridge(about) + style + content, styled: style !== "" });
 });

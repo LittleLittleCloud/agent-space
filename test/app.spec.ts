@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { STYLE_GUIDE, STYLE_TAG } from "../src/spaces/app/page-style";
 import { purgeSpace, sweepPurges } from "../src/platform/purge";
 import { addMember, apiCall, appEnv, callTool, connectAgent, createFeedingSpace, listTools, request, signUp, type TestUser } from "./helpers";
 
@@ -313,6 +314,33 @@ describe("app space", () => {
     expect(space.headers.get("content-security-policy")).toBe("frame-src 'none'");
 
     expect((await run(owner, spaceId, "write_app_file", { path: "index.html", content: "é".repeat(300 * 1024) })).status).toBe(413);
+  });
+
+  it("gives the site's look to a page that asks for it, and leaves others alone", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const pageOf = async (content: string) => {
+      expect((await run(owner, spaceId, "write_app_file", { path: "index.html", content })).status).toBe(200);
+      const res = await request(`/api/spaces/${spaceId}/app/page`, { headers: { cookie: owner.cookie } });
+      return (await res.json<{ html: string }>()).html;
+    };
+    expect(await pageOf("<!doctype html><h1>Plain</h1>")).not.toContain("<style>");
+
+    const html = `<!doctype html>${STYLE_TAG}<style>h1 { color: red }</style><h1>Styled</h1>`;
+    const text = await pageOf(html);
+    // The policy stays first, and the author's own CSS comes last.
+    expect(text).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy"/);
+    expect(text.endsWith(`</style>\n${html}`)).toBe(true);
+    const css = text.slice(text.indexOf("<style>"), text.length - html.length);
+    expect(css.match(/<\/style>/g)).toHaveLength(1);
+
+    const guide = STYLE_GUIDE.join("\n");
+    for (const name of guide.match(/--[a-z][a-z0-9-]*/g)!) expect(css, name).toContain(`${name}:`);
+    const example = [...guide.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1]!.split(" "));
+    const named = "content stack stack-sm row spread cols main side page-head sub card flush card-head list list-row divided text title meta list-group list-empty figure facts fact label value amount in out num bars bar track btn secondary soft ghost danger sm block icon-btn fab seg chip ok pill form-grid field input form-actions error-text table-wrap table r sheet sheet-body sheet-head toast-host toast small muted skeleton".split(" ");
+    for (const name of new Set([...example, ...named])) {
+      expect(css, name).toMatch(new RegExp(`\\.${name}(?![\\w-])`));
+      expect(guide, name).toMatch(new RegExp(`(?<![\\w-])${name}(?![\\w-])`));
+    }
   });
 
   it("counts usage for the platform and stops at the daily limit", async () => {

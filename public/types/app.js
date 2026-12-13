@@ -120,7 +120,10 @@ function renderHome(ctx) {
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.title = ctx.space.name;
         frame.className = "app-frame";
-        frame.srcdoc = (await api(`/api/spaces/${ctx.spaceId}/app/page`)).html;
+        const { html, styled } = await api(`/api/spaces/${ctx.spaceId}/app/page`);
+        // Same background as the page will have, so nothing flashes before it is drawn.
+        if (styled) frame.style.background = "var(--bg)";
+        frame.srcdoc = html;
         page = connect(frame, ctx.spaceId);
         ctx.root.replaceChildren(frame);
       } else if (app.pageVersion > shown) {
