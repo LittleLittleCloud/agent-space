@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { addMember, apiCall, callTool, connectAgent, listTools, request, rpc, signUp, type TestUser } from "./helpers";
 
@@ -43,7 +43,8 @@ async function connect(machineId: string, secret: string, handler: (frame: Frame
   return { ws, frames };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+/** What the Worker does with a frame finishes some time after it is sent: retry the checks until they hold. */
+const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 5000, interval: 20 });
 
 describe("machine space", () => {
   it("pairs a computer once with a one-time code", async () => {
@@ -91,8 +92,7 @@ describe("machine space", () => {
       if (frame.method === "diagnose") return { summary: "All checks passed.", checks: [{ id: "docker", status: "ok" }] };
       return {};
     });
-    await settle();
-    expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false, backend: "docker" } });
+    await eventually(() => expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false, backend: "docker" } }));
 
     const ran = await callTool(memberToken, path, "exec", { command: "echo hello", wait: 5 });
     expect(ran.isError).toBe(false);
@@ -143,11 +143,15 @@ describe("machine space", () => {
         info: { hostname: "studio", connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC", shares: [{ name: "datasets", write: false }, { name: "../etc", write: true }, { name: "out", write: true }] },
       }),
     );
-    await settle();
-    const activity = await apiCall<{ items: { summary: string; via: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
-    expect(activity.body.items.at(-1)).toMatchObject({ summary: "Job finished on Studio PC: python train.py (exit code 0, took 3 h 12 min)", via: "Claude" });
-    const list = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
-    expect(list.body.machines[0].host).toMatchObject({ connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC" });
+    await eventually(async () => {
+      const activity = await apiCall<{ items: { summary: string; via: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
+      expect(activity.body.items.at(-1)).toMatchObject({ summary: "Job finished on Studio PC: python train.py (exit code 0, took 3 h 12 min)", via: "Claude" });
+    });
+    const list = await eventually(async () => {
+      const listed = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
+      expect(listed.body.machines[0].host).toMatchObject({ connectorVersion: "0.1.0", workspace: "/home/me/AgentSpace/Studio PC" });
+      return listed;
+    });
     // Names that aren't safe path segments are dropped.
     expect(list.body.machines[0].host.shares).toEqual([{ name: "datasets", write: false }, { name: "out", write: true }]);
     ws.close();
@@ -163,9 +167,11 @@ describe("machine space", () => {
 
     // Settings are chosen at the computer (msc set, msc allow shell); msc reports them in hello.
     ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" }, computer: "host", browser: "nope" } }));
-    await settle();
-    const listed = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
-    expect(listed.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
+    const listed = await eventually(async () => {
+      const machines = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
+      expect(machines.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
+      return machines;
+    });
     expect(listed.body.machines[0].host.settings).toEqual({ network: false, gpu: true, backend: "host" });
     const ownerToken = await connectAgent(owner, spaceId);
     expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
@@ -175,8 +181,9 @@ describe("machine space", () => {
     expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0]).toMatchObject({ computer: "host", browser: null });
     // Turning one off at the computer sends hello again without it.
     ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" }, browser: "host" } }));
-    await settle();
-    expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0].host).toMatchObject({ browser: "host" });
+    await eventually(async () => {
+      expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0].host).toMatchObject({ browser: "host" });
+    });
     expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0].host.computer).toBeUndefined();
 
     // The space can no longer change them; renaming still works.
@@ -187,8 +194,7 @@ describe("machine space", () => {
 
     const removed = await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${machineId}`, {});
     expect(removed.status).toBe(200);
-    await settle();
-    expect(closed).toBe(true);
+    await eventually(() => expect(closed).toBe(true));
     const again = await request(`/machines/${machineId}/connect`, { headers: { upgrade: "websocket", authorization: `Bearer ${secret}` } });
     expect(again.status).toBe(401);
     expect((await apiCall<{ machines: unknown[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines).toEqual([]);
@@ -301,7 +307,6 @@ describe("machine space", () => {
       if (frame.method === "browser" && p.action === "click") return Promise.reject(new Error("off"));
       return { ok: true };
     });
-    await settle();
     const ownerToken = await connectAgent(owner, spaceId);
 
     const shot = await (await rpc(ownerToken, path, "tools/call", { name: "computer", arguments: { action: "screenshot" } })).json<{ result: { content: any[] } }>();
