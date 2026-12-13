@@ -4,11 +4,11 @@ import type { Localized } from "../../i18n";
 export const appText = {
   "zh-CN": {
     called: (who: string, action: string) => `${who} 执行了 ${action}`,
-    published: (who: string, version: number, actions: number) => `${who} 发布了应用的第 ${version} 版（${actions} 个操作）`,
+    published: (who: string, file: string, version: number) => `${who} 发布了 ${file}（应用第 ${version} 版）`,
   },
   en: {
     called: (who: string, action: string) => `${who} ran ${action}`,
-    published: (who: string, version: number, actions: number) => `${who} published version ${version} of the app (${actions} ${actions === 1 ? "action" : "actions"})`,
+    published: (who: string, file: string, version: number) => `${who} published ${file} (app version ${version})`,
   },
 };
 
@@ -19,7 +19,11 @@ const en = {
   emptyOwner: "Connect your agent to this space and tell it what the app should do. It writes the code and publishes it here.",
   emptyMember: "The owner has not published this app yet.",
   actions: "Actions",
-  actionsHint: "Ask your agent to run one of these.",
+  actionsHint: "Your agent can run these too.",
+  noPageOwner: "This app has no page yet. Ask your agent to write one (index.html).",
+  newVersion: "The app was updated.",
+  reload: "Reload",
+  busy: "Too many requests from this page at once.",
   noActions: "There is no action your role can run.",
   version: "Version {version}",
   runs: "{runs} of {limit} runs used today",
@@ -33,7 +37,11 @@ const zh: typeof en = {
   emptyOwner: "把你的 agent 连接到这个空间，告诉它应用要做什么，它会写好代码并发布到这里。",
   emptyMember: "所有者还没有发布这个应用。",
   actions: "操作",
-  actionsHint: "让你的 agent 来执行这些操作。",
+  actionsHint: "你的 agent 也能执行这些操作。",
+  noPageOwner: "这个应用还没有页面，可以让你的 agent 写一个（index.html）。",
+  newVersion: "应用有新版本。",
+  reload: "重新加载",
+  busy: "这个页面同时发出的请求太多了。",
   noActions: "你的角色没有可以执行的操作。",
   version: "第 {version} 版",
   runs: "今天已运行 {runs} 次，上限 {limit} 次",

@@ -365,3 +365,6 @@ dialog.sheet::backdrop { background: var(--overlay); }
 
 /* Sign-in code */
 .field input.code-input { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 26px; letter-spacing: 0.4em; text-align: center; height: auto; padding: 12px; }
+
+/* App spaces: the owner's page, sandboxed ------------------------------------ */
+.app-frame { display: block; width: 100%; height: max(420px, calc(100dvh - 190px)); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }

@@ -59,7 +59,7 @@ describe("app space", () => {
 
     const { body } = await apiCall<{ items: { summary: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
     const lines = body.items.map((a) => a.summary);
-    expect(lines).toContain("Owner published version 1 of the app (3 actions)");
+    expect(lines).toContain("Owner published actions.js (app version 1)");
     expect(lines.filter((l) => l === "Owner ran vote")).toHaveLength(2);
   });
 
@@ -194,6 +194,40 @@ describe("app space", () => {
     expect(stuck.body.error.message).toMatch(/did not finish/);
     await call(owner, spaceId, "after");
     expect((await state(owner, spaceId)).values).toEqual({});
+  });
+
+  it("hands the owner's page to members as data, with its restrictions first", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const member = await addMember(owner, spaceId, "member", "</script>");
+    const url = `/api/spaces/${spaceId}/app/page`;
+    const open = (user: TestUser) => request(url, { headers: { cookie: user.cookie } });
+    expect((await open(owner)).status).toBe(404);
+    expect((await run(owner, spaceId, "list_actions")).body.result).toMatchObject({ version: 1, pageVersion: 0 });
+
+    const html = "<!doctype html><title>Lunch</title><h1>Vote</h1>";
+    const published = await run(owner, spaceId, "write_app_file", { path: "index.html", content: html, expectedVersion: 1 });
+    expect(published.body.result).toMatchObject({ path: "index.html", version: 2 });
+    expect((await run(owner, spaceId, "list_actions")).body.result).toMatchObject({ version: 2, pageVersion: 2, actions: [{ name: "me" }, { name: "reset" }, { name: "vote" }] });
+    expect((await run(owner, spaceId, "read_app_file", { path: "index.html" })).body.result).toEqual({ path: "index.html", version: 2, content: html });
+    expect((await run(member, spaceId, "write_app_file", { path: "index.html", content: html })).status).toBe(403);
+
+    const page = await open(member);
+    expect(page.status).toBe(200);
+    // Not a document of this site, however it is opened.
+    expect(page.headers.get("content-type")).toContain("application/json");
+    const { html: text } = await page.json<{ html: string }>();
+    expect(text).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; /);
+    expect(text.endsWith(html)).toBe(true);
+    // The viewer's name is data in a script: it must not be able to close it.
+    expect(text).toContain("\\u003c/script>");
+    expect(text.match(/<\/script>/g)).toHaveLength(1);
+
+    expect((await open(await signUp("Stranger"))).status).toBe(404);
+    expect((await request(url)).status).toBe(401);
+    const space = await request(`/spaces/${spaceId}`, { headers: { cookie: owner.cookie } });
+    expect(space.headers.get("content-security-policy")).toBe("frame-src 'none'");
+
+    expect((await run(owner, spaceId, "write_app_file", { path: "index.html", content: "é".repeat(300 * 1024) })).status).toBe(413);
   });
 
   it("counts usage for the platform and stops at the daily limit", async () => {

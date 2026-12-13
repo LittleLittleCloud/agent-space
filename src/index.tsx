@@ -14,6 +14,7 @@ import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
 import { api } from "./routes/api";
+import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
@@ -99,6 +100,7 @@ async function spacePage(c: Context<{ Bindings: Env }>, view: string) {
       return c.html(<ErrorPage locale={localeOf(c)} user={user} title={m.notFoundTitle} message={m.notFound} />, 404);
     }
   }
+  c.header("content-security-policy", SPACE_PAGE_CSP);
   return c.html(<SpacePage locale={localeOf(c)} user={user} spaceId={spaceId} view={view} spaces={spaces} />);
 }
 

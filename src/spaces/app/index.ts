@@ -5,16 +5,16 @@ import { CODE_LIMITS } from "../../platform/code-runner";
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { type ActionTool, defineSpaceType, type ReadTool, type ToolContext } from "../../platform/space-type";
-import type { AppReply, AppSpaceDO } from "./do";
+import { APP_FILES, type AppReply, type AppSpaceDO } from "./do";
 import { APP_LIMITS } from "./state";
 import { appText, appUiMessages } from "./text";
 
 /** The DO's methods as the caller sees them. Cloudflare's own RPC types turn results that hold `unknown` into never. */
 type AppStub = {
-  [K in "info" | "readCode" | "publish" | "callAction" | "readState" | "purge"]: (...args: Parameters<AppSpaceDO[K]>) => Promise<Awaited<ReturnType<AppSpaceDO[K]>>>;
+  [K in "info" | "readFile" | "publish" | "callAction" | "readState" | "purge"]: (...args: Parameters<AppSpaceDO[K]>) => Promise<Awaited<ReturnType<AppSpaceDO[K]>>>;
 };
 
-const appStub = (env: Env, spaceId: string) => env.APP_SPACE.get(env.APP_SPACE.idFromName(spaceId)) as unknown as AppStub;
+export const appStub = (env: Env, spaceId: string) => env.APP_SPACE.get(env.APP_SPACE.idFromName(spaceId)) as unknown as AppStub;
 
 function unwrap<T>(reply: AppReply<T>): T {
   if (reply.ok) return reply.value;
@@ -23,21 +23,20 @@ function unwrap<T>(reply: AppReply<T>): T {
 
 const text = (ctx: ToolContext) => appText[ctx.space.locale];
 
-/** One file today; the page (index.html) comes next. */
-const path = z.enum(["actions.js"]).describe("The app's file. actions.js holds its actions.");
+const path = z.enum(APP_FILES).describe("actions.js holds the app's actions; index.html is the page members see.");
 
 const listActions: ReadTool<{}> = {
   kind: "read",
   name: "list_actions",
   title: "List the app's actions",
-  description: "The actions the user may call in this app, each with its description and the JSON Schema of its arguments.",
+  description: "The actions the user may call in this app, each with its description and the JSON Schema of its arguments. pageVersion is 0 while the app has no page.",
   input: {},
   minRole: "viewer",
   async run(ctx) {
     const app = await appStub(ctx.env, ctx.space.id).info();
     return {
       version: app.version,
-      updatedAt: app.updatedAt,
+      pageVersion: app.pageVersion,
       stateSeq: app.stateSeq,
       runsToday: app.runsToday,
       runsPerDay: APP_LIMITS.runsPerDay,
@@ -103,39 +102,41 @@ const getState: ReadTool<typeof stateInput> = {
 const readFile: ReadTool<{ path: typeof path }> = {
   kind: "read",
   name: "read_app_file",
-  title: "Read the app's code",
-  description: "The live source of one of the app's files, with its version.",
+  title: "Read the app's files",
+  description: "The live source of one of the app's files (null if it has none), with the app's version.",
   input: { path },
   minRole: "owner",
   async run(ctx, input) {
-    const code = await appStub(ctx.env, ctx.space.id).readCode();
-    return { path: input.path, version: code?.version ?? 0, content: code?.source ?? null };
+    return { path: input.path, ...(await appStub(ctx.env, ctx.space.id).readFile(input.path)) };
   },
 };
 
 const writeInput = {
   path,
-  content: z.string().min(1).max(CODE_LIMITS.codeBytes).describe("The whole file."),
+  content: z.string().min(1).max(APP_LIMITS.pageBytes).describe("The whole file."),
   expectedVersion: z.number().int().min(0).optional().describe("The version read_app_file returned. Refused if someone published since."),
 };
 
 const writeFile: ActionTool<typeof writeInput> = {
   kind: "action",
   name: "write_app_file",
-  title: "Publish the app's code",
-  description: "Replaces a file of the app. It is checked first and live for every member as soon as this returns; code that does not load is refused and the old version stays.",
+  title: "Publish one of the app's files",
+  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns. actions.js is checked first: code that does not load is refused and the old version stays.",
   input: writeInput,
   minRole: "owner",
   destructive: true,
   async run(ctx, input) {
-    const published = unwrap(await appStub(ctx.env, ctx.space.id).publish(ctx.space.id, input.content, ctx.actor.userId, input.expectedVersion ?? null));
+    if (input.path === "index.html" && new TextEncoder().encode(input.content).length > APP_LIMITS.pageBytes) {
+      throw new SpaceError("payload_too_large", `The page is larger than ${APP_LIMITS.pageBytes / 1024} KB.`);
+    }
+    const published = unwrap(await appStub(ctx.env, ctx.space.id).publish(ctx.space.id, input.path, input.content, ctx.actor.userId, input.expectedVersion ?? null));
     return {
       result: { path: input.path, ...published },
       activity: {
         entityType: "file",
         entityId: input.path,
         action: "publish",
-        summary: text(ctx).published(ctx.actor.displayName, published.version, published.actions.length),
+        summary: text(ctx).published(ctx.actor.displayName, input.path, published.version),
         data: { after: { version: published.version, actions: published.actions.map((a) => a.name) } },
       },
     };
@@ -146,17 +147,21 @@ export const appSpace = defineSpaceType({
   id: "app",
   displayName: { en: "App", "zh-CN": "应用" },
   description: {
-    en: "A small app your agent writes for you: its own actions and data, used by every member's agent.",
-    "zh-CN": "让 agent 帮你写一个小应用：有自己的操作和数据，所有成员的 agent 都能用。",
+    en: "A small app your agent writes for you: its own page, actions and data, shared by every member and their agents.",
+    "zh-CN": "让 agent 帮你写一个小应用：有自己的页面、操作和数据，所有成员和他们的 agent 都能用。",
   },
   uiMessages: appUiMessages,
   agentGuide: [
     "This space is one small app. Its owner writes the code; members use it through actions. Start with list_actions, then call_action. get_state reads what the app stored.",
-    "The app is one JavaScript module, actions.js. Every named export is an action: { description, minRole, input, run }. description is required. minRole is viewer, member (the default), admin or owner. input is a JSON Schema with type \"object\" (no pattern and no $ref); leave it out for an action without arguments.",
+    "An app is two files: actions.js (what it can do) and index.html (the page members see on the space's web page). In actions.js every named export is an action: { description, minRole, input, run }. description is required. minRole is viewer, member (the default), admin or owner. input is a JSON Schema with type \"object\" (no pattern and no $ref); leave it out for an action without arguments.",
     'Example: export const vote = { description: "Vote for an option", input: { type: "object", properties: { option: { type: "string" } }, required: ["option"] }, async run({ option }, ctx) { const votes = (await ctx.state.get("votes")) ?? {}; votes[option] = (votes[option] ?? 0) + 1; await ctx.state.set("votes", votes); return votes; } };',
     `run(args, ctx) gets ctx.viewer ({ userId, name, role }) and ctx.state: await get(key), set(key, value), delete(key), list(prefix, { limit }) → [{ key, value }]. Values are JSON, up to ${APP_LIMITS.valueBytes / 1024} KB each and ${APP_LIMITS.stateBytes / 1024 / 1024} MB in all. Keep lists as one key per item ("todo:<id>"), not one big array.`,
     "Actions run one at a time. If run throws, nothing it wrote is saved, and the message of the error is what the caller sees. Keep data only in ctx.state: variables outside run may vanish or survive between calls.",
     `Actions have no network, no npm packages and ${CODE_LIMITS.cpuMs} ms of CPU. When the app needs outside data or a language model, fetch or think yourself and pass the result to an action.`,
+    `index.html is one self-contained page, up to ${APP_LIMITS.pageBytes / 1024} KB: inline <style> and <script>, images as data: URLs. It runs in a sandbox: nothing loads from the network (no CDN, fonts or fetch), and there is no localStorage, alert, confirm, popup or link to other sites.`,
+    "The page talks to the app through window.app, ready before its scripts run: app.viewer ({ userId, name, role }) and app.locale; await app.call(action, args) returns the action's result or throws an Error with its message; await app.state({ keys: [...] }) or app.state({ prefix, limit }) returns { key: value }; app.onChange(fn) runs fn when anyone changed the state (checked every 30 s, and right after this page's own calls). Typical page: define render() using app.state, call it once, and pass it to app.onChange.",
+    "Write the page for phones first, support dark mode with prefers-color-scheme, escape state before putting it in HTML (other members wrote it; prefer textContent), and hide controls the viewer's role cannot use.",
+    "Publish actions.js before an index.html that needs its new actions.",
     "Every member can read all of the state with get_state, viewers included: do not store secrets in it. Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
     "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. It goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
   ].join("\n"),

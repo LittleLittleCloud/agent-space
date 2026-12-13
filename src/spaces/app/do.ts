@@ -9,7 +9,12 @@ import { APP_LIMITS, StateBuffer, type StateRow } from "./state";
 /** Errors cross the RPC boundary as values: a thrown SpaceError would arrive without its code. */
 export type AppReply<T> = { ok: true; value: T } | { ok: false; error: { code: ErrorCode; message: string; details?: Record<string, unknown> } };
 
-export type AppInfo = { version: number; updatedAt: number | null; actions: CodeHandler[]; stateSeq: number; runsToday: number };
+/** actions.js holds the actions, index.html the page members see. An app may have either or both. */
+export const APP_FILES = ["actions.js", "index.html"] as const;
+export type AppFile = (typeof APP_FILES)[number];
+
+/** version counts publishes of any file. */
+export type AppInfo = { version: number; pageVersion: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -28,16 +33,16 @@ export class AppSpaceDO extends DurableObject<Env> {
     if (!this.ready) {
       const sql = this.ctx.storage.sql;
       sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
-      // One row: the live code. version counts publishes.
-      sql.exec("CREATE TABLE IF NOT EXISTS code (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, source TEXT NOT NULL, actions TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      // seq: state changes so far. bytes: size of state. day, runs: today's calls.
+      // The live files. version: the app version that published this one.
+      sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs: today's calls.
       sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
       this.ready = true;
     }
     return this.ctx.storage.sql;
   }
 
-  private meta(name: "seq" | "bytes" | "runs"): number {
+  private meta(name: "version" | "seq" | "bytes" | "runs"): number {
     return Number(this.sql.exec<{ value: number }>("SELECT value FROM meta WHERE name = ?", name).toArray()[0]?.value ?? 0);
   }
 
@@ -60,11 +65,13 @@ export class AppSpaceDO extends DurableObject<Env> {
     this.setMeta("runs", runs + 1);
   }
 
-  private live() {
-    const row = this.sql
-      .exec<{ version: number; source: string; actions: string; updated_at: number }>("SELECT version, source, actions, updated_at FROM code")
-      .toArray()[0];
-    return row ? { version: row.version, source: row.source, actions: JSON.parse(row.actions) as CodeHandler[], updatedAt: row.updated_at } : null;
+  private file(path: AppFile) {
+    return this.sql.exec<{ content: string; version: number }>("SELECT content, version FROM file WHERE path = ?", path).toArray()[0] ?? null;
+  }
+
+  private actions(): CodeHandler[] {
+    const json = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE name = 'actions'").toArray()[0]?.value;
+    return json ? (JSON.parse(json) as CodeHandler[]) : [];
   }
 
   /**
@@ -84,43 +91,56 @@ export class AppSpaceDO extends DurableObject<Env> {
   }
 
   info(): AppInfo {
-    const live = this.live();
-    return { version: live?.version ?? 0, updatedAt: live?.updatedAt ?? null, actions: live?.actions ?? [], stateSeq: this.meta("seq"), runsToday: this.runsToday() };
+    return {
+      version: this.meta("version"),
+      pageVersion: this.file("index.html")?.version ?? 0,
+      actions: this.actions(),
+      stateSeq: this.meta("seq"),
+      runsToday: this.runsToday(),
+    };
   }
 
-  readCode(): { version: number; source: string } | null {
-    const live = this.live();
-    return live && { version: live.version, source: live.source };
+  /** version is the app's, the one publish() expects. */
+  readFile(path: AppFile): { version: number; content: string | null } {
+    return { version: this.meta("version"), content: this.file(path)?.content ?? null };
   }
 
-  /** Checks the code in the sandbox, then makes it live. `expectedVersion` refuses to overwrite a version the caller has not seen. */
-  publish(spaceId: string, source: string, userId: string, expectedVersion: number | null) {
+  /** Makes a file live; actions.js is checked in the sandbox first. `expectedVersion` refuses to overwrite what the caller has not seen. */
+  publish(spaceId: string, path: AppFile, content: string, userId: string, expectedVersion: number | null) {
     return this.inTurn(async () => {
-      const current = this.live()?.version ?? 0;
+      const current = this.meta("version");
       if (expectedVersion !== null && expectedVersion !== current) {
         throw new SpaceError("conflict", `The live version is ${current}, not ${expectedVersion}. Read the file again and redo the change.`, { version: current });
       }
-      this.countRun();
-      const actions = await describeCode(this.env, spaceId, source);
-      this.sql.exec("INSERT OR REPLACE INTO code (id, version, source, actions, updated_by, updated_at) VALUES (1, ?, ?, ?, ?, ?)", current + 1, source, JSON.stringify(actions), userId, Date.now());
+      let actions = this.actions();
+      if (path === "actions.js") {
+        this.countRun();
+        actions = await describeCode(this.env, spaceId, content);
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("INSERT OR REPLACE INTO file (path, content, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)", path, content, current + 1, userId, Date.now());
+        this.setMeta("actions", JSON.stringify(actions));
+        this.setMeta("version", current + 1);
+      });
       return { version: current + 1, actions };
     });
   }
 
   callAction(spaceId: string, name: string, input: Record<string, unknown>, viewer: CodeViewer) {
     return this.inTurn(async () => {
-      const live = this.live();
-      if (!live) throw new SpaceError("not_found", "This app has no code yet. Its owner publishes it with write_app_file.");
-      const handler = live.actions.find((a) => a.name === name);
+      const code = this.file("actions.js");
+      if (!code) throw new SpaceError("not_found", "This app has no actions yet. Its owner publishes them with write_app_file.");
+      const actions = this.actions();
+      const handler = actions.find((a) => a.name === name);
       if (!handler) {
-        throw new SpaceError("not_found", `This app has no action "${name}".`, { actions: live.actions.filter((a) => hasRole(viewer.role, a.minRole)).map((a) => a.name) });
+        throw new SpaceError("not_found", `This app has no action "${name}".`, { actions: actions.filter((a) => hasRole(viewer.role, a.minRole)).map((a) => a.name) });
       }
       if (!hasRole(viewer.role, handler.minRole)) throw new SpaceError("forbidden", `Action ${name} requires the ${handler.minRole} role; you are ${viewer.role}.`);
       this.countRun();
       const buffer = new StateBuffer(this.sql);
       let result: unknown;
       try {
-        result = await runCode(this.env, { spaceId, code: live.source, handler }, input, viewer, buffer);
+        result = await runCode(this.env, { spaceId, code: code.content, handler }, input, viewer, buffer);
       } finally {
         // Code that is still running after a timeout can no longer read or write.
         buffer.close();

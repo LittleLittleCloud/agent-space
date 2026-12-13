@@ -34,6 +34,7 @@ import {
   transferOwnership,
   updateSpace,
 } from "../platform/spaces";
+import { appApi } from "../spaces/app/routes";
 import { machineApi } from "../spaces/machine/routes";
 import { spaceTypes } from "../spaces/registry";
 
@@ -201,6 +202,10 @@ api.get("/spaces/:spaceId/blobs/:blobId/:variant", async (c) => {
 // Machine spaces: adding, pairing and removing computers (owner, web only) ------
 
 api.route("/", machineApi);
+
+// App spaces: the owner's page, for the sandboxed frame ------------------------------------------
+
+api.route("/", appApi);
 
 // Members and invitations -----------------------------------------------------
 

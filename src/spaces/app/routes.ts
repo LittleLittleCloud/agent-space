@@ -1,0 +1,79 @@
+import { Hono } from "hono";
+
+import type { SessionUser } from "../../auth";
+import type { Env } from "../../env";
+import { localeFromHeaders } from "../../i18n";
+import { SpaceError } from "../../platform/errors";
+import { loadMemberSpace } from "../../platform/spaces";
+import { appStub } from ".";
+
+/**
+ * What the owner's page may do, as its first element. The page is shown only
+ * through srcdoc in an iframe with sandbox="allow-scripts allow-forms"
+ * (public/types/app.js): an opaque origin with no cookies, no storage and no
+ * access to this site. This policy adds that nothing loads from or goes to the
+ * network. Leaving by navigation is stopped by the surrounding page's frame-src
+ * (SPACE_PAGE_CSP). Known gap: browsers have no working switch for WebRTC, so a
+ * page written to leak could still send out what its viewer can read in the app.
+ */
+const PAGE_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "font-src data:",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ");
+
+/** For the space pages: the app page (srcdoc, so not matched) cannot navigate its frame anywhere, this site's sign-in page included. */
+export const SPACE_PAGE_CSP = "frame-src 'none'";
+
+/** Defines window.app in the page; the other end is public/types/app.js. */
+const bridge = (about: { viewer: unknown; locale: string }) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>
+(() => {
+  const host = window.parent;
+  const waiting = new Map();
+  const listeners = new Set();
+  let next = 1;
+  const ask = (op, data) => new Promise((resolve, reject) => {
+    const id = next++;
+    waiting.set(id, { resolve, reject });
+    host.postMessage({ app: op, id, ...data }, "*");
+  });
+  addEventListener("message", (event) => {
+    if (event.source !== host || !event.data) return;
+    const { app: kind, id, ok, value, error } = event.data;
+    if (kind === "change") for (const listener of listeners) listener();
+    const call = kind === "reply" && waiting.get(id);
+    if (!call) return;
+    waiting.delete(id);
+    if (ok) call.resolve(value);
+    else call.reject(new Error(error));
+  });
+  const about = ${JSON.stringify(about).replaceAll("<", "\\u003c")};
+  window.app = Object.freeze({
+    viewer: Object.freeze(about.viewer),
+    locale: about.locale,
+    call: (action, args = {}) => ask("call", { action, args }),
+    state: (query = {}) => ask("state", { query }),
+    onChange: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+  });
+})();
+</script>
+`;
+
+/** Mounted under /api by routes/api.ts (session required). */
+export const appApi = new Hono<{ Bindings: Env; Variables: { user: SessionUser } }>();
+
+appApi.get("/spaces/:spaceId/app/page", async (c) => {
+  const { space, actor } = await loadMemberSpace(c.env, c.req.param("spaceId"), c.get("user").id, "Web");
+  if (space.type !== "app") throw new SpaceError("not_found", "Not an app space.");
+  const { content } = await appStub(c.env, space.id).readFile("index.html");
+  if (content === null) throw new SpaceError("not_found", "This app has no page yet.");
+  const about = { viewer: { userId: actor.userId, name: actor.displayName, role: actor.role }, locale: localeFromHeaders(c.req.raw.headers) };
+  // Ahead of the author's own doctype: a second doctype is ignored and <html>/<head> attributes still apply.
+  // JSON, never HTML: the page must not be reachable as a document of this site.
+  return c.json({ html: bridge(about) + content });
+});

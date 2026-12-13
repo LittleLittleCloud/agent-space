@@ -106,14 +106,14 @@ Pairing is rate limited with Cloudflare's Workers Rate Limiting binding (`PAIRIN
 
 ## App tools
 
-An app space is one small app: a JavaScript module (`actions.js`) the owner's agent writes, and the state it keeps. Members use it through its actions. How it runs: [architecture.md › User code](architecture.md#user-code). There is no page for the app itself yet; the space page lists its actions.
+An app space is one small app: two files the owner's agent writes, `actions.js` (what it can do) and `index.html` (its page), and the state it keeps. Members use the page on the web, and their agents use the actions. How it runs: [architecture.md › User code](architecture.md#user-code).
 
 | Tool | Role | Purpose |
 | --- | --- | --- |
-| `list_actions` | viewer | the actions the caller may run, with their argument schemas; code version and runs used today |
+| `list_actions` | viewer | the actions the caller may run, with their argument schemas; the app's version, its page's version (0: no page) and runs used today |
 | `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
 | `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
-| `read_app_file` / `write_app_file` | owner | the live source; publishing checks the code first and replaces it at once (`expectedVersion` guards against overwriting someone else's) |
+| `read_app_file` / `write_app_file` | owner | the live source of either file; publishing replaces it at once, `actions.js` only after a check that it loads (`expectedVersion` guards against overwriting someone else's) |
 
 ```js
 export const vote = {
@@ -129,4 +129,13 @@ export const vote = {
 };
 ```
 
-`ctx` has `viewer` (`{ userId, name, role }`) and `state` (`get`, `set`, `delete`, `list(prefix, { limit })`). Limits: 256 KB of code, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+`ctx` has `viewer` (`{ userId, name, role }`) and `state` (`get`, `set`, `delete`, `list(prefix, { limit })`). Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+
+The page is one self-contained file (inline styles and scripts, `data:` images, no network, no `localStorage`) with `window.app`:
+
+| | |
+| --- | --- |
+| `app.viewer`, `app.locale` | who is looking: `{ userId, name, role }`, and their language |
+| `await app.call(action, args)` | runs an action as the viewer; returns its result or throws its message |
+| `await app.state({ keys })` or `({ prefix, limit })` | stored values, `{ key: value }` |
+| `app.onChange(fn)` | calls `fn` when the state changed: right after this page's own calls, and every 30 s for other people's |

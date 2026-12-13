@@ -34,6 +34,10 @@ An `app` space runs JavaScript its owner wrote ([#77](https://github.com/LittleL
 - **Order of a call:** `executeTool` → `call_action` → `AppSpaceDO` → code runner → Dynamic Worker. The activity row is written to D1 after the state is saved, so in the rare case that write fails the change has no activity line (the same as a machine command).
 - **Cost:** a Dynamic Worker is billed per unique id and code per day, not per call, so always load it with a stable id. The id contains the space id: an isolate keeps module globals between calls, and two spaces with the same code must not share one. Needs Workers Paid.
 - **CPU limit:** enforced by Cloudflare only. `wrangler dev` and the tests do not stop a busy loop.
+- **The app's page:** `index.html` is untrusted too, and runs in the member's browser, so it never becomes a document of this site. `GET /api/spaces/:id/app/page` returns it as JSON, and `public/types/app.js` shows it through `srcdoc` in an iframe with `sandbox="allow-scripts allow-forms"`. Never add `allow-same-origin`: the page could then act as the member in all their spaces.
+  - Its first element is a policy that blocks all network access (`PAGE_CSP` in `src/spaces/app/routes.ts`), and the space page's `frame-src 'none'` stops it from navigating away.
+  - It reaches the app only through `window.app`: messages to the surrounding page, which calls `call_action` and `get_state` of this one space as the signed-in member.
+  - Known gap: browsers have no working switch for WebRTC, so a page written to leak could still send out what its viewer can read in the app.
 - **Deleting a space:** `deleteSpaceData` covers D1 only. A type that keeps data elsewhere adds `purgeSpaceData`, which runs from the queue after the delete and is retried by the cron sweep (`src/platform/purge.ts`).
 
 ## Web app

@@ -3,6 +3,7 @@ import { StateHost } from "../../platform/code-runner";
 const KB = 1024;
 
 export const APP_LIMITS = {
+  pageBytes: 512 * KB,
   stateBytes: 10 * KB * KB,
   valueBytes: 64 * KB,
   keyChars: 256,
