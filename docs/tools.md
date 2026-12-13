@@ -133,7 +133,7 @@ export const vote = {
 
 `ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
 
-Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
 
 The page is one self-contained file (inline styles and scripts, `data:` images, no network, no `localStorage`) with `window.app`:
 
@@ -142,4 +142,4 @@ The page is one self-contained file (inline styles and scripts, `data:` images, 
 | `app.viewer`, `app.locale` | who is looking: `{ userId, name, role }`, and their language |
 | `await app.call(action, args)` | runs an action as the viewer; returns its result or throws its message |
 | `await app.state({ keys })` or `({ prefix, limit })` | stored values, `{ key: value }` |
-| `app.onChange(fn)` | calls `fn` when the state changed: right after this page's own calls, and every 30 s for other people's |
+| `app.onChange(fn)` | calls `fn` when the state changed: once this page's own calls are done, and every 30 s (while the tab is visible) for other people's |

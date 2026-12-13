@@ -7,6 +7,9 @@ const mh = (key, vars) => th(`types.app.${key}`, vars);
 
 /** Requests one page may have open at once; a runaway loop fails instead of flooding the API. */
 const MAX_OPEN = 20;
+/** A change is announced once the page has had no request open for this long, or after MAX_WAIT at the latest. */
+const SETTLE = 150;
+const MAX_WAIT = 10_000;
 
 export function setup(ctx) {
   ctx.setSubtitle(m("title"));
@@ -21,11 +24,25 @@ const emptyHtml = (ctx) =>
 function connect(frame, spaceId) {
   let open = 0;
   let seq = null;
+  let changedAt = null;
+  let timer;
   const send = (message) => frame.contentWindow?.postMessage(message, "*");
   const seen = (stateSeq) => {
     const changed = seq !== null && stateSeq > seq;
     seq = Math.max(seq ?? 0, stateSeq);
-    if (changed) send({ app: "change" });
+    if (changed) changedAt ??= Date.now();
+    settle();
+  };
+  // Pages re-read their state on every change, so a page that makes several calls in a row hears about them once.
+  const settle = () => {
+    clearTimeout(timer);
+    if (changedAt !== null) timer = setTimeout(announce, SETTLE);
+  };
+  const announce = () => {
+    // Busy again: the request that is open settles it when it ends.
+    if (open && Date.now() - changedAt < MAX_WAIT) return;
+    changedAt = null;
+    send({ app: "change" });
   };
   const handlers = {
     async call({ action, args }) {
@@ -52,6 +69,7 @@ function connect(frame, spaceId) {
       send({ app: "reply", id, ok: false, error: error?.message ?? String(error) });
     } finally {
       open--;
+      settle();
     }
   });
   return { seen };

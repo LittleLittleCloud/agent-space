@@ -35,14 +35,14 @@ export class AppSpaceDO extends DurableObject<Env> {
       sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
       // The live files. version: the app version that published this one.
       sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches: today's calls and requests.
+      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys.
       sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
       this.ready = true;
     }
     return this.ctx.storage.sql;
   }
 
-  private meta(name: "version" | "seq" | "bytes" | "runs" | "fetches"): number {
+  private meta(name: "version" | "seq" | "bytes" | "runs" | "fetches" | "writes"): number {
     return Number(this.sql.exec<{ value: number }>("SELECT value FROM meta WHERE name = ?", name).toArray()[0]?.value ?? 0);
   }
 
@@ -61,7 +61,10 @@ export class AppSpaceDO extends DurableObject<Env> {
     if (runs >= APP_LIMITS.runsPerDay) {
       throw new SpaceError("rate_limited", `This app has used its ${APP_LIMITS.runsPerDay} runs for today; the count restarts at 00:00 UTC.`);
     }
-    if (!runs) this.setMeta("fetches", 0);
+    if (!runs) {
+      this.setMeta("fetches", 0);
+      this.setMeta("writes", 0);
+    }
     this.setMeta("day", today());
     this.setMeta("runs", runs + 1);
   }
@@ -162,8 +165,14 @@ export class AppSpaceDO extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => {
       const { changed, bytesDelta } = buffer.apply(userId, Date.now());
       if (!changed) return 0;
+      const writes = this.meta("writes") + changed;
+      // Throwing rolls the transaction back.
+      if (writes > APP_LIMITS.writesPerDay) {
+        throw new SpaceError("rate_limited", `This app may change ${APP_LIMITS.writesPerDay} values a day; nothing was saved. The count restarts at 00:00 UTC.`);
+      }
+      this.setMeta("writes", writes);
       const bytes = this.meta("bytes") + bytesDelta;
-      // Throwing rolls the transaction back. Shrinking is always allowed.
+      // Shrinking is always allowed.
       if (bytes > APP_LIMITS.stateBytes && bytesDelta > 0) {
         throw new SpaceError("quota_exceeded", `This app's state would exceed ${APP_LIMITS.stateBytes / 1024 / 1024} MB; nothing was saved.`);
       }

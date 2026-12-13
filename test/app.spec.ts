@@ -330,6 +330,32 @@ describe("app space", () => {
     expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(200);
   });
 
+  it("stops an app that changes too many values in a day", async () => {
+    const { owner, spaceId } = await appWith(`${CODE}
+      export const fill = { description: "Write ten values", async run(_, ctx) { for (let i = 0; i < 10; i++) await ctx.state.set("k" + i, Math.random()); } };`);
+    const writes = () => runInDurableObject(stubOf(spaceId), (_, ctx) => ctx.storage.sql.exec("SELECT value FROM meta WHERE name = 'writes'").one().value);
+    await call(owner, spaceId, "fill");
+    await call(owner, spaceId, "vote", { option: "a" });
+    expect(await writes()).toBe(11);
+
+    await runInDurableObject(stubOf(spaceId), (_, ctx) => {
+      ctx.storage.sql.exec("UPDATE meta SET value = 49995 WHERE name = 'writes'");
+    });
+    const before = await state(owner, spaceId);
+    expect((await call(owner, spaceId, "fill")).status).toBe(429);
+    expect(await state(owner, spaceId)).toEqual(before);
+    expect(await writes()).toBe(49995);
+    // Reading, and writing within what is left, still work.
+    expect((await call(owner, spaceId, "me")).status).toBe(200);
+    expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(200);
+
+    await runInDurableObject(stubOf(spaceId), (_, ctx) => {
+      ctx.storage.sql.exec("UPDATE meta SET value = '2000-01-01' WHERE name = 'day'");
+    });
+    expect((await call(owner, spaceId, "fill")).status).toBe(200);
+    expect(await writes()).toBe(10);
+  });
+
   it("replays a retried call instead of running it twice", async () => {
     const { owner, spaceId } = await appWith(CODE);
     const input = { action: "vote", args: { option: "a" } };
