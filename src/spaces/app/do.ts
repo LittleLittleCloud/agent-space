@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 
 import type { Env } from "../../env";
-import { type CodeHandler, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
+import { type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
 import { type ErrorCode, SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
+import type { Schedule } from "../../platform/schedule";
+import { FilesBuffer } from "./files";
 import { APP_LIMITS, StateBuffer, type StateRow } from "./state";
 
 /** Errors cross the RPC boundary as values: a thrown SpaceError would arrive without its code. */
@@ -15,6 +17,9 @@ export type AppFile = (typeof APP_FILES)[number];
 
 /** version counts publishes of any file. */
 export type AppInfo = { version: number; pageVersion: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
+
+/** How a scheduled run went. Kept until the action's next one, so asking again gets the same answer instead of a second run. */
+export type ScheduledOutcome = { dueAt: number; error: { code: ErrorCode; message: string } | null; notice: CodeNotice | null };
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -35,7 +40,7 @@ export class AppSpaceDO extends DurableObject<Env> {
       sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
       // The live files. version: the app version that published this one.
       sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys.
+      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys. scheduled:<action>: its last ScheduledOutcome, as JSON.
       sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
       this.ready = true;
     }
@@ -136,7 +141,7 @@ export class AppSpaceDO extends DurableObject<Env> {
     });
   }
 
-  callAction(spaceId: string, name: string, input: Record<string, unknown>, viewer: CodeViewer) {
+  callAction(spaceId: string, name: string, input: Record<string, unknown>, viewer: CodeViewer, timezone: string) {
     return this.inTurn(async () => {
       const code = this.file("actions.js");
       if (!code) throw new SpaceError("not_found", "This app has no actions yet. Its owner publishes them with write_app_file.");
@@ -146,40 +151,91 @@ export class AppSpaceDO extends DurableObject<Env> {
         throw new SpaceError("not_found", `This app has no action "${name}".`, { actions: actions.filter((a) => hasRole(viewer.role, a.minRole)).map((a) => a.name) });
       }
       if (!hasRole(viewer.role, handler.minRole)) throw new SpaceError("forbidden", `Action ${name} requires the ${handler.minRole} role; you are ${viewer.role}.`);
-      this.countRun();
-      const buffer = new StateBuffer(this.sql);
-      let result: unknown;
-      try {
-        result = await runCode(this.env, { spaceId, code: code.content, handler }, input, viewer, buffer, () => this.countFetch());
-      } finally {
-        // Code that is still running after a timeout can no longer read or write.
-        buffer.close();
-      }
-      const changed = this.commit(buffer, viewer.userId);
+      const { result, changed } = await this.execute(spaceId, code.content, handler, input, { viewer, timezone, scheduledFor: null });
       return { result, changed, stateSeq: this.meta("seq") };
     });
   }
 
-  /** Saves an action's writes in one transaction; returns how many keys really changed. */
-  private commit(buffer: StateBuffer, userId: string): number {
-    return this.ctx.storage.transactionSync(() => {
-      const { changed, bytesDelta } = buffer.apply(userId, Date.now());
-      if (!changed) return 0;
-      const writes = this.meta("writes") + changed;
-      // Throwing rolls the transaction back.
-      if (writes > APP_LIMITS.writesPerDay) {
-        throw new SpaceError("rate_limited", `This app may change ${APP_LIMITS.writesPerDay} values a day; nothing was saved. The count restarts at 00:00 UTC.`);
+  /** Runs a handler and saves what it did to state and files, or nothing. `alongside` is saved in the same transaction as the state. */
+  private async execute(spaceId: string, code: string, handler: CodeHandler, input: Record<string, unknown>, run: CodeRun, alongside?: (notice: CodeNotice | null) => void) {
+    this.countRun();
+    const buffer = new StateBuffer(this.sql);
+    const files = new FilesBuffer(this.env, spaceId, run.viewer?.userId ?? null);
+    let outcome: Awaited<ReturnType<typeof runCode>>;
+    try {
+      outcome = await runCode(this.env, { spaceId, code, handler }, input, run, buffer, files, () => this.countFetch());
+    } finally {
+      // Code that is still running after a timeout can no longer read or write.
+      buffer.close();
+      files.close();
+    }
+    const takeBack = await files.keep();
+    let changed: number;
+    try {
+      changed = this.ctx.storage.transactionSync(() => {
+        alongside?.(outcome.notice);
+        return this.commit(buffer, run.viewer?.userId ?? "schedule");
+      });
+    } catch (error) {
+      await takeBack();
+      throw error;
+    }
+    await files.drop();
+    return { result: outcome.result, changed: changed + files.changed };
+  }
+
+  /**
+   * Runs an action for its planned time `dueAt`, once: the queue may deliver
+   * the same one again. Null when the live code no longer has this schedule.
+   * A failure of the action is an outcome; only a failure of ours throws, and
+   * is tried again by the queue.
+   */
+  async runScheduled(spaceId: string, name: string, schedule: Schedule, dueAt: number, timezone: string): Promise<ScheduledOutcome | null> {
+    const reply = await this.inTurn(async () => {
+      const key = `scheduled:${name}`;
+      const last = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE name = ?", key).toArray()[0]?.value;
+      const before = last ? (JSON.parse(last) as ScheduledOutcome) : null;
+      if (before && before.dueAt >= dueAt) return before.dueAt === dueAt ? before : null;
+      const code = this.file("actions.js");
+      const handler = this.actions().find((a) => a.name === name);
+      if (!code || !handler || JSON.stringify(handler.schedule ?? null) !== JSON.stringify(schedule)) return null;
+
+      const save = (outcome: ScheduledOutcome) => {
+        this.setMeta(key, JSON.stringify(outcome));
+        return outcome;
+      };
+      let outcome: ScheduledOutcome | undefined;
+      try {
+        await this.execute(spaceId, code.content, handler, {}, { viewer: null, timezone, scheduledFor: new Date(dueAt) }, (notice) => {
+          outcome = save({ dueAt, error: null, notice });
+        });
+        return outcome!;
+      } catch (error) {
+        if (!(error instanceof SpaceError)) throw error;
+        return save({ dueAt, error: { code: error.code, message: error.message.slice(0, 500) }, notice: null });
       }
-      this.setMeta("writes", writes);
-      const bytes = this.meta("bytes") + bytesDelta;
-      // Shrinking is always allowed.
-      if (bytes > APP_LIMITS.stateBytes && bytesDelta > 0) {
-        throw new SpaceError("quota_exceeded", `This app's state would exceed ${APP_LIMITS.stateBytes / 1024 / 1024} MB; nothing was saved.`);
-      }
-      this.setMeta("bytes", bytes);
-      this.setMeta("seq", this.meta("seq") + 1);
-      return changed;
     });
+    return reply.ok ? reply.value : null;
+  }
+
+  /** Saves an action's writes; returns how many keys really changed. Call inside a transaction. */
+  private commit(buffer: StateBuffer, userId: string): number {
+    const { changed, bytesDelta } = buffer.apply(userId, Date.now());
+    if (!changed) return 0;
+    const writes = this.meta("writes") + changed;
+    // Throwing rolls the transaction back.
+    if (writes > APP_LIMITS.writesPerDay) {
+      throw new SpaceError("rate_limited", `This app may change ${APP_LIMITS.writesPerDay} values a day; nothing was saved. The count restarts at 00:00 UTC.`);
+    }
+    this.setMeta("writes", writes);
+    const bytes = this.meta("bytes") + bytesDelta;
+    // Shrinking is always allowed.
+    if (bytes > APP_LIMITS.stateBytes && bytesDelta > 0) {
+      throw new SpaceError("quota_exceeded", `This app's state would exceed ${APP_LIMITS.stateBytes / 1024 / 1024} MB; nothing was saved.`);
+    }
+    this.setMeta("bytes", bytes);
+    this.setMeta("seq", this.meta("seq") + 1);
+    return changed;
   }
 
   /** Reads state: the given keys, or a page of a prefix. Never waits for a running action and never sees its unsaved writes. */

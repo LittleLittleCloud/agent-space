@@ -112,9 +112,11 @@ An app space is one small app: two files the owner's agent writes, `actions.js` 
 
 | Tool | Role | Purpose |
 | --- | --- | --- |
-| `list_actions` | viewer | the actions the caller may run, with their argument schemas; the app's version, its page's version (0: no page) and runs used today |
+| `list_actions` | viewer | the actions the caller may run, with their argument schemas; the app's version, its page's version (0: no page) and runs used today; for a scheduled action also its next and last run and why that failed |
 | `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
 | `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
+| `upload_file` | member | stores an image, audio file or PDF passed inline (≤ 5 MB) and returns a `fileId` to hand to an action |
+| `get_file` | viewer | a file by id: images are shown to the agent, other kinds come as a link |
 | `read_app_file` / `write_app_file` | owner | the live source of either file; publishing replaces it at once, `actions.js` only after a check that it loads (`expectedVersion` guards against overwriting someone else's) |
 
 ```js
@@ -131,7 +133,39 @@ export const vote = {
 };
 ```
 
-`ctx` has `viewer` (`{ userId, name, role }`), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`) and `fetch`.
+`ctx` has `viewer` (`{ userId, name, role }`), `timezone` (the space's), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`), `files`, `fetch`, and for scheduled runs `scheduledFor` and `notify`.
+
+**Files.** Images (≤ 20 MB), audio and PDF (≤ 10 MB). The page or `upload_file` stores the file and gets an id; an action decides what happens to it and never sees its content:
+
+| | |
+| --- | --- |
+| `await ctx.files.attach(id)` | keeps the file and makes it visible to every member; returns `{ id, kind, mime, bytes, width, height }`. The first time, only for the person who uploaded it. Without it the file is deleted after 24 hours |
+| `await ctx.files.release(id)` | lets it go: deleted after 30 days unless attached again |
+| `await ctx.files.get(id)` | the same details, or `null` |
+
+Like state, these count only if the action succeeds. At most 200 calls per action.
+
+**Schedules.** An action with `schedule: { daily: "21:00" }` (the space's time zone) or `{ everyMinutes: 60 }` (a multiple of 5, 15–1440) next to `description` also runs by itself, whether or not anyone has the page open:
+
+```js
+export const summary = {
+  description: "The day's spending",
+  schedule: { daily: "21:00" },
+  async run(args, ctx) {
+    const now = ctx.scheduledFor ?? new Date(); // null when a member runs it
+    const day = now.toLocaleDateString("en-CA", { timeZone: ctx.timezone });
+    const spent = (await ctx.state.get(`spent:${day}`)) ?? 0;
+    await ctx.state.set(`summary:${day}`, spent);
+    ctx.notify({ title: "Today", body: `Spent ${spent}` });
+  },
+};
+```
+
+- `ctx.viewer` is `null` on a scheduled run, and it leaves no activity line. The action must work without arguments.
+- A run starts up to 5 minutes late. Of several missed times only the latest runs. At most 5 scheduled actions per app; their runs count toward the daily limit.
+- What a run saves to the state is saved once per planned time. A request it sends with `ctx.fetch` can, rarely, be sent twice.
+- `ctx.notify({ title, body })` pushes to every member once the run succeeded (80 and 300 characters, one per run; mute, quiet hours and the reminder switch apply). It does nothing when a member runs the action.
+- After 5 failures in a row the schedule pauses and members are told once; publishing `actions.js` starts it again. The Actions tab shows the schedule, the next and last run and the error.
 
 `ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
 
@@ -144,4 +178,7 @@ The page is one self-contained file (inline styles and scripts, `data:` images, 
 | `app.viewer`, `app.locale` | who is looking: `{ userId, name, role }`, and their language |
 | `await app.call(action, args)` | runs an action as the viewer; returns its result or throws its message |
 | `await app.state({ keys })` or `({ prefix, limit })` | stored values, `{ key: value }` |
+| `await app.upload(file)` | stores a `File` or `Blob` as the viewer (member or higher); returns `{ id, kind, mime, bytes, width, height }`. Pass the id to an action that attaches it |
+| `await app.file(id, { size })` | a `blob:` URL for `img.src` or `audio.src`; `size: "thumb"` for a small image |
+| `app.open(id)` | opens a file in a new tab, the way to show a PDF; call it directly in a click handler |
 | `app.onChange(fn)` | calls `fn` when the state changed: once this page's own calls are done, and every 30 s (while the tab is visible) for other people's |

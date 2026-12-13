@@ -174,3 +174,15 @@ export async function listTools(token: string, path: string) {
   const body = await response.json<{ result: { tools: { name: string; annotations?: Record<string, boolean> }[] } }>();
   return body.result.tools;
 }
+
+export const runTool = (user: TestUser, spaceId: string, name: string, input: unknown = {}) => apiCall<any>(user, "POST", `/spaces/${spaceId}/tools/${name}`, { input });
+
+/** An app space (Asia/Shanghai, English) with this actions.js live. */
+export async function appWith(code: string) {
+  const owner = await signUp("Owner");
+  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "app", name: "Lunch", displayName: "Owner", timezone: "Asia/Shanghai", locale: "en" });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const published = await runTool(owner, created.body.id, "write_app_file", { path: "actions.js", content: code });
+  expect(published.status, JSON.stringify(published.body)).toBe(200);
+  return { owner, spaceId: created.body.id };
+}

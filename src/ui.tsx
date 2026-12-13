@@ -551,12 +551,13 @@ function formatBytes(bytes: number, locale: Locale): string {
 export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; usage: Usage }> = ({ locale, user, spaces, usage }) => {
   const m = messagesFor(locale).usage;
   const num = (n: number) => n.toLocaleString(locale);
-  const total = (key: "runs" | "failures" | "fetches" | "records" | "storageBytes") => usage.spaces.reduce((sum, s) => sum + s[key], 0);
+  const runNotes = (scheduled: number, failures: number) => [scheduled ? m.scheduled(num(scheduled)) : "", failures ? m.failed(num(failures)) : ""].filter(Boolean).join(" · ");
+  const total = (key: "runs" | "scheduledRuns" | "failures" | "fetches" | "records" | "storageBytes") => usage.spaces.reduce((sum, s) => sum + s[key], 0);
   const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", month: "numeric", day: "numeric" });
   const peak = Math.max(...usage.days.map((d) => d.runs));
   const bySpace = new Map(usage.spaces.map((s) => [s.spaceId, s]));
   const tiles = [
-    { label: m.runs, value: num(total("runs")), note: total("failures") ? m.failed(num(total("failures"))) : "" },
+    { label: m.runs, value: num(total("runs")), note: runNotes(total("scheduledRuns"), total("failures")) },
     { label: m.fetches, value: num(total("fetches")), note: "" },
     { label: m.records, value: num(total("records")), note: "" },
     { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: m.allSpaces },
@@ -601,8 +602,9 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
             {spaces.map((s) => {
               const used = bySpace.get(s.id);
               if (!used) return null;
+              const notes = runNotes(used.scheduledRuns, used.failures);
               const facts = [
-                used.runs ? `${m.runs} ${num(used.runs)}${used.failures ? ` (${m.failed(num(used.failures))})` : ""}` : "",
+                used.runs ? `${m.runs} ${num(used.runs)}${notes ? ` (${notes})` : ""}` : "",
                 used.fetches ? `${m.fetches} ${num(used.fetches)}` : "",
                 `${m.records} ${num(used.records)}`,
               ].filter(Boolean);

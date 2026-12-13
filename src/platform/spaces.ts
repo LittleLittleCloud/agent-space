@@ -165,6 +165,7 @@ export async function updateSpace(env: Env, actor: Actor, target: SpaceRecord, i
     patch.settings = JSON.stringify(settings.data);
   }
   if (Object.keys(patch).length) await createDb(env).update(space).set(patch).where(eq(space.id, target.id));
+  if (patch.timezone && patch.timezone !== target.timezone) await requireSpaceType(target.type).onTimezoneChange?.(env, { ...target, timezone: patch.timezone });
 }
 
 export async function deleteSpace(env: Env, actor: Actor, target: SpaceRecord) {

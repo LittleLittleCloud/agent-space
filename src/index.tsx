@@ -14,6 +14,7 @@ import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { usageForUser } from "./platform/usage";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
+import { runSchedule, sweepSchedules } from "./spaces/app/schedules";
 import { api } from "./routes/api";
 import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
@@ -177,10 +178,11 @@ export default {
     return legacyRedirect(request, env) ?? createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
   },
   async queue(batch: MessageBatch<NotifyMessage>, env: Env) {
-    for (const message of batch.messages) {
+    const handle = async (message: Message<NotifyMessage>) => {
       try {
         const body = message.body;
         if (body.kind === "reminder") await dispatchReminder(env, body);
+        else if (body.kind === "app_run") await runSchedule(env, body);
         else if (body.kind === "purge_space") await purgeSpace(env, body.spaceId);
         else await dispatchNotification(env, body);
         message.ack();
@@ -188,9 +190,13 @@ export default {
         console.error("notification dispatch failed", error);
         message.retry();
       }
-    }
+    };
+    // An app's action can take 20 s: run them last and side by side, so they hold up neither the pushes nor each other.
+    const isRun = (message: Message<NotifyMessage>) => message.body.kind === "app_run";
+    for (const message of batch.messages.filter((m) => !isRun(m))) await handle(message);
+    await Promise.all(batch.messages.filter(isRun).map(handle));
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env), sweepPurges(env)]).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepSchedules(env), sweepBlobs(env), sweepPurges(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;

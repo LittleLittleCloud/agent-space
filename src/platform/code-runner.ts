@@ -1,11 +1,13 @@
 import { RpcTarget } from "cloudflare:workers";
 import * as z from "zod/v4";
 
+import type { BlobKind } from "../db/schema";
 import type { Env } from "../env";
 import { sha256 } from "../lib/crypto";
 import { SpaceError } from "./errors";
 import { FETCH_LIMITS, hostProblem, Outbound } from "./outbound";
 import { ROLES, type Role } from "./roles";
+import { SCHEDULE_LIMITS, type Schedule, scheduleInput } from "./schedule";
 
 /**
  * Runs code a space's owner wrote, in a Dynamic Worker: its own isolate with no
@@ -31,7 +33,7 @@ export const CODE_LIMITS = {
 } as const;
 
 /** Part of the Worker id: bump it whenever HARNESS or the options in load() change. */
-const RUNNER_VERSION = "2";
+const RUNNER_VERSION = "3";
 const COMPATIBILITY_DATE = "2026-10-09";
 
 /** The main module of every Dynamic Worker. Values cross as JSON text, so nothing but data gets in or out. */
@@ -46,14 +48,14 @@ export default class extends WorkerEntrypoint {
   describe() {
     try {
       return { ok: true, json: stringify(Object.entries(handlers).map(([name, h]) => ({
-        name, runnable: typeof h?.run === "function", description: h?.description, minRole: h?.minRole, input: h?.input, hosts: h?.hosts,
+        name, runnable: typeof h?.run === "function", description: h?.description, minRole: h?.minRole, input: h?.input, hosts: h?.hosts, schedule: h?.schedule,
       }))) };
     } catch (error) {
       return failure(error);
     }
   }
 
-  async run(name, input, viewer, host, outbound) {
+  async run(name, input, about, host, fileHost, outbound) {
     const state = {
       async get(key) {
         const json = await host.get(key);
@@ -71,6 +73,17 @@ export default class extends WorkerEntrypoint {
         return (await host.list(prefix, options.limit ?? null)).map((row) => ({ key: row.key, value: parse(row.json) }));
       },
     };
+    const files = {
+      attach: (id) => fileHost.attach(id),
+      release: (id) => fileHost.release(id),
+      get: (id) => fileHost.get(id),
+    };
+    const { viewer, timezone, scheduledFor } = parse(about);
+    let notice = null;
+    const notify = (message) => {
+      if (notice) throw new Error("ctx.notify: one run may send one notification");
+      notice = { title: message?.title, body: message?.body };
+    };
     const fetch = async (url, init = {}) => {
       const { status, headers, body } = await outbound.fetch(String(url), {
         method: init.method, headers: [...new Headers(init.headers)], body: init.body ?? null,
@@ -78,8 +91,10 @@ export default class extends WorkerEntrypoint {
       return new Response([204, 205, 304].includes(status) ? null : body, { status, headers });
     };
     try {
-      const result = await handlers[name].run(parse(input), { viewer: parse(viewer), state, fetch });
-      return { ok: true, json: stringify(result) ?? "null" };
+      const result = await handlers[name].run(parse(input), {
+        viewer, timezone, scheduledFor: scheduledFor === null ? null : new Date(scheduledFor), state, files, fetch, notify,
+      });
+      return { ok: true, json: stringify(result) ?? "null", notice: notice && stringify(notice) };
     } catch (error) {
       return failure(error);
     }
@@ -95,6 +110,8 @@ export type CodeHandler = {
   input: Record<string, unknown> | null;
   /** The only hosts its ctx.fetch may reach. Empty: no network. */
   hosts: string[];
+  /** When the platform runs it by itself. Missing on apps published before schedules existed. */
+  schedule?: Schedule | null;
 };
 
 /** Who is calling, as the handler sees it in ctx.viewer. */
@@ -108,10 +125,28 @@ export abstract class StateHost extends RpcTarget {
   abstract list(prefix: string, limit: number | null): { key: string; json: string }[];
 }
 
-type Reply = { ok: true; json: string } | { ok: false; error: string };
+/** A stored file as a handler sees it. */
+export type CodeFile = { id: string; kind: BlobKind; mime: string; bytes: number; width: number | null; height: number | null };
+
+/** What a handler's ctx.files talks to: files by id, never their content. The caller decides when changes are kept. */
+export abstract class FilesHost extends RpcTarget {
+  abstract get(id: string): Promise<CodeFile | null>;
+  abstract attach(id: string): Promise<CodeFile>;
+  abstract release(id: string): Promise<void>;
+}
+
+/** What one run is told about itself. viewer is null when the platform runs it on its schedule. */
+export type CodeRun = { viewer: CodeViewer | null; timezone: string; scheduledFor: Date | null };
+
+/** What a scheduled handler asked to push to the members. */
+export type CodeNotice = { title: string; body: string };
+
+const noticeInput = z.object({ title: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(300) });
+
+type Reply = { ok: true; json: string; notice?: string | null } | { ok: false; error: string };
 type Harness = {
   describe(): Promise<Reply>;
-  run(name: string, input: string, viewer: string, host: StateHost, outbound: Pick<Outbound, "fetch">): Promise<Reply>;
+  run(name: string, input: string, about: string, host: StateHost, files: FilesHost, outbound: Pick<Outbound, "fetch">): Promise<Reply>;
 };
 
 async function load(env: Env, spaceId: string, code: string): Promise<Harness> {
@@ -130,7 +165,8 @@ async function load(env: Env, spaceId: string, code: string): Promise<Harness> {
 }
 
 /** One call into the Dynamic Worker: bounded in time, counted, and every failure the code's, not ours. */
-async function call(env: Env, spaceId: string, invoke: () => Promise<Reply>, outbound?: Outbound, wallMs: number = CODE_LIMITS.wallMs): Promise<string> {
+async function call(env: Env, spaceId: string, invoke: () => Promise<Reply>, options: { outbound?: Outbound; wallMs?: number; scheduled?: boolean } = {}): Promise<Extract<Reply, { ok: true }>> {
+  const { outbound, wallMs = CODE_LIMITS.wallMs, scheduled = false } = options;
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reply: Reply;
@@ -149,19 +185,19 @@ async function call(env: Env, spaceId: string, invoke: () => Promise<Reply>, out
   if (reply.ok && reply.json.length > CODE_LIMITS.resultChars) {
     reply = { ok: false, error: `The result is larger than ${CODE_LIMITS.resultChars / 1024} KB.` };
   }
-  await recordUsage(env, spaceId, { failed: !reply.ok, durationMs: Date.now() - started, fetches: outbound?.requests ?? 0 });
+  await recordUsage(env, spaceId, { failed: !reply.ok, durationMs: Date.now() - started, fetches: outbound?.requests ?? 0, scheduled });
   if (!reply.ok) throw new SpaceError("invalid_input", reply.error, { reason: "code_error" });
-  return reply.json;
+  return reply;
 }
 
 /** One row per space and UTC day. Kept when the space is deleted: it holds counts only. */
-async function recordUsage(env: Env, spaceId: string, run: { failed: boolean; durationMs: number; fetches: number }) {
+async function recordUsage(env: Env, spaceId: string, run: { failed: boolean; durationMs: number; fetches: number; scheduled: boolean }) {
   try {
     await env.DB.prepare(
-      `INSERT INTO code_usage (space_id, day, runs, failures, duration_ms, fetches) VALUES (?, ?, 1, ?, ?, ?)
-       ON CONFLICT (space_id, day) DO UPDATE SET runs = runs + 1, failures = failures + excluded.failures, duration_ms = duration_ms + excluded.duration_ms, fetches = fetches + excluded.fetches`,
+      `INSERT INTO code_usage (space_id, day, runs, failures, duration_ms, fetches, scheduled_runs) VALUES (?, ?, 1, ?, ?, ?, ?)
+       ON CONFLICT (space_id, day) DO UPDATE SET runs = runs + 1, failures = failures + excluded.failures, duration_ms = duration_ms + excluded.duration_ms, fetches = fetches + excluded.fetches, scheduled_runs = scheduled_runs + excluded.scheduled_runs`,
     )
-      .bind(spaceId, new Date().toISOString().slice(0, 10), run.failed ? 1 : 0, run.durationMs, run.fetches)
+      .bind(spaceId, new Date().toISOString().slice(0, 10), run.failed ? 1 : 0, run.durationMs, run.fetches, run.scheduled ? 1 : 0)
       .run();
   } catch (error) {
     // Losing a count must not fail a call that already ran.
@@ -177,6 +213,7 @@ const describedHandlers = z.array(
     minRole: z.enum(ROLES).default("member"),
     input: z.record(z.string(), z.unknown()).optional(),
     hosts: z.array(z.string()).max(FETCH_LIMITS.hosts).default([]),
+    schedule: scheduleInput.optional(),
   }),
 );
 
@@ -208,7 +245,7 @@ export async function describeCode(env: Env, spaceId: string, code: string): Pro
     throw new SpaceError("payload_too_large", `The code is larger than ${CODE_LIMITS.codeBytes / 1024} KB.`);
   }
   const harness = await load(env, spaceId, code);
-  const raw = JSON.parse(await call(env, spaceId, () => harness.describe())) as { name: string; runnable: boolean; input?: unknown }[];
+  const raw = JSON.parse((await call(env, spaceId, () => harness.describe())).json) as { name: string; runnable: boolean; input?: unknown }[];
   const fail = (message: string): never => {
     throw new SpaceError("invalid_input", message, { reason: "code_error" });
   };
@@ -223,7 +260,8 @@ export async function describeCode(env: Env, spaceId: string, code: string): Pro
     const issue = parsed.error.issues[0]!;
     return fail(`Action "${raw[Number(issue.path[0])]?.name}": ${issue.path.slice(1).join(".")}: ${issue.message}`);
   }
-  return parsed.data.map(({ name, description, minRole, input, hosts }) => {
+  if (parsed.data.filter((h) => h.schedule).length > SCHEDULE_LIMITS.perApp) fail(`At most ${SCHEDULE_LIMITS.perApp} actions may have a schedule.`);
+  return parsed.data.map(({ name, description, minRole, input, hosts, schedule }) => {
     for (const host of hosts) {
       const problem = hostProblem(host, env.APP_URL);
       if (problem) fail(`Action "${name}": hosts: "${host}": ${problem}.`);
@@ -233,26 +271,29 @@ export async function describeCode(env: Env, spaceId: string, code: string): Pro
       if (input.type !== "object") fail(`Action "${name}": the input schema must have type "object".`);
       const refused = refusedKeyword(input);
       if (refused) fail(`Action "${name}": the input schema uses ${refused}, which is not supported; check it inside run instead.`);
+      let validator: ReturnType<typeof toValidator> | undefined;
       try {
-        toValidator(input);
+        validator = toValidator(input);
       } catch (error) {
         fail(`Action "${name}": invalid input schema: ${error instanceof Error ? error.message : String(error)}`);
       }
+      if (schedule && !validator!.safeParse({}).success) fail(`Action "${name}" has a schedule, so it must also run without arguments.`);
     }
-    return { name, description, minRole, input: input ?? null, hosts };
+    return { name, description, minRole, input: input ?? null, hosts, schedule: schedule ?? null };
   });
 }
 
-/** Validates the input and runs one handler. Returns what it returned; throws a SpaceError if it failed. */
+/** Validates the input and runs one handler. Returns what it returned and, on a schedule, the notification it asked for; throws a SpaceError if it failed. */
 export async function runCode(
   env: Env,
   target: { spaceId: string; code: string; handler: CodeHandler },
   input: Record<string, unknown>,
-  viewer: CodeViewer,
+  run: CodeRun,
   state: StateHost,
+  files: FilesHost,
   /** Runs before each request the code makes; throws to refuse it. */
   countFetch: () => void,
-): Promise<unknown> {
+): Promise<{ result: unknown; notice: CodeNotice | null }> {
   const { handler, spaceId, code } = target;
   let args: unknown = input;
   if (handler.input) {
@@ -265,5 +306,14 @@ export async function runCode(
   const harness = await load(env, spaceId, code);
   const outbound = new Outbound(handler.hosts, countFetch);
   const wallMs = handler.hosts.length ? CODE_LIMITS.networkWallMs : CODE_LIMITS.wallMs;
-  return JSON.parse(await call(env, spaceId, () => harness.run(handler.name, json, JSON.stringify(viewer), state, outbound), outbound, wallMs));
+  const scheduled = run.scheduledFor !== null;
+  const reply = await call(env, spaceId, () => harness.run(handler.name, json, JSON.stringify(run), state, files, outbound), { outbound, wallMs, scheduled });
+  let notice: CodeNotice | null = null;
+  if (reply.notice) {
+    // Checked on every run, so a mistake shows when the author tries the action by hand.
+    const parsed = noticeInput.safeParse(JSON.parse(reply.notice));
+    if (!parsed.success) throw new SpaceError("invalid_input", `ctx.notify: ${z.prettifyError(parsed.error)}`, { reason: "code_error" });
+    if (scheduled) notice = parsed.data;
+  }
+  return { result: JSON.parse(reply.json), notice };
 }

@@ -15,6 +15,21 @@ export function setup(ctx) {
   ctx.setSubtitle(m("title"));
 }
 
+/** The page names files by id; anything else could point the request at another address of this site. */
+const FILE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+function fileUrl(spaceId, fileId, size = "full") {
+  if (typeof fileId !== "string" || !FILE_ID.test(fileId) || !["full", "thumb"].includes(size)) throw new Error(m("badFile"));
+  return `/api/spaces/${spaceId}/blobs/${fileId}/${size}`;
+}
+
+/** A request whose body or answer is a file; throws the server's message. */
+async function fetchFile(url, init) {
+  const res = await fetch(url, { credentials: "same-origin", ...init });
+  if (res.ok) return res;
+  const data = await res.json().catch(() => ({}));
+  throw new Error(data?.error?.message ?? t("common.requestFailed", { status: res.status }));
+}
+
 const load = (spaceId) => tool(spaceId, "list_actions");
 
 const emptyHtml = (ctx) =>
@@ -53,6 +68,20 @@ function connect(frame, spaceId) {
       const { values, stateSeq } = await tool(spaceId, "get_state", query);
       return { value: values, stateSeq };
     },
+    async upload({ file }) {
+      if (!(file instanceof Blob)) throw new Error(m("badFile"));
+      const res = await fetchFile(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
+      const { blobId, kind, mime, bytes, width, height } = await res.json();
+      return { value: { id: blobId, kind, mime, bytes, width, height } };
+    },
+    async file({ fileId, size }) {
+      return { value: await (await fetchFile(fileUrl(spaceId, fileId, size))).blob() };
+    },
+    // Only in answer to a click: the browser blocks a new tab otherwise.
+    open({ fileId }) {
+      window.open(fileUrl(spaceId, fileId), "_blank", "noopener");
+      return {};
+    },
   };
   window.addEventListener("message", async (event) => {
     // The frame's origin is opaque ("null"), so the sender is recognised by its window.
@@ -64,7 +93,7 @@ function connect(frame, spaceId) {
     try {
       const { value, stateSeq } = await handlers[op](event.data);
       send({ app: "reply", id, ok: true, value });
-      seen(stateSeq);
+      if (stateSeq !== undefined) seen(stateSeq);
     } catch (error) {
       send({ app: "reply", id, ok: false, error: error?.message ?? String(error) });
     } finally {
@@ -114,8 +143,16 @@ function renderActions(ctx) {
     async refresh() {
       const app = await load(ctx.spaceId);
       const line = (text) => `<span class="meta" style="white-space:normal">${text}</span>`;
+      const plan = ({ daily, everyMinutes, nextRunAt, lastRunAt, lastError }) =>
+        [
+          daily ? mh("daily", { time: daily }) : mh("every", { minutes: everyMinutes }),
+          nextRunAt ? mh("nextRun", { at: nextRunAt }) : `<strong>${mh("paused")}</strong>`,
+          lastRunAt && (lastError ? mh("lastFailed", { at: lastRunAt, error: lastError }) : mh("lastRun", { at: lastRunAt })),
+        ]
+          .filter(Boolean)
+          .join(" · ");
       const rows = app.actions.map(
-        (a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span>${line(esc(a.description))}${a.hosts.length ? line(mh("contacts", { hosts: a.hosts.join(", ") })) : ""}</span></div>`,
+        (a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span>${line(esc(a.description))}${a.schedule ? line(plan(a.schedule)) : ""}${a.hosts.length ? line(mh("contacts", { hosts: a.hosts.join(", ") })) : ""}</span></div>`,
       );
       $("#actions").innerHTML = rows.join("") || `<div class="list-empty">${mh("noActions")}</div>`;
       $("#app-usage").textContent = `${m("version", { version: app.version })} · ${m("runs", { runs: app.runsToday, limit: app.runsPerDay })}`;

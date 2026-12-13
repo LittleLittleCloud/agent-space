@@ -46,6 +46,8 @@ export const BLOB_LIMITS = {
 export const IMAGE_VARIANTS = { thumb: 400, display: 1600 } as const;
 
 export type BlobVariant = keyof typeof IMAGE_VARIANTS | "orig";
+/** What a read may ask for: see findReadableBlob for "full". */
+export type ReadableVariant = BlobVariant | "full";
 
 export function variantsOf(kind: BlobKind): BlobVariant[] {
   return kind === "image" ? ["thumb", "display"] : ["orig"];
@@ -55,7 +57,7 @@ export const blobKey = (spaceId: string, blobId: string, variant: BlobVariant) =
 const spacePrefix = (spaceId: string) => `spaces/${spaceId}/`;
 
 /** Same-origin read URL of one variant; the route checks membership. */
-export const blobUrl = (spaceId: string, blobId: string, variant: BlobVariant) => `/api/spaces/${spaceId}/blobs/${blobId}/${variant}`;
+export const blobUrl = (spaceId: string, blobId: string, variant: ReadableVariant) => `/api/spaces/${spaceId}/blobs/${blobId}/${variant}`;
 
 /** What clients see of a blob. URLs are same-origin paths that check membership. */
 export type BlobView = {
@@ -340,8 +342,9 @@ export async function storeBlob(
  * One stored variant, for a member of the space. A blob in use by a record is
  * visible to every member; a staged or released one only to its uploader.
  * Everything else is not_found, so ids from other spaces reveal nothing.
+ * "full" is the largest stored variant of any kind, for callers that know only the id.
  */
-export async function findReadableBlob(env: Env, spaceId: string, actor: Actor, blobId: string, variant: string) {
+export async function findReadableBlob(env: Env, spaceId: string, actor: Actor, blobId: string, requested: string) {
   const found = await createDb(env)
     .select({ blob, ref: blobRef })
     .from(blob)
@@ -349,8 +352,9 @@ export async function findReadableBlob(env: Env, spaceId: string, actor: Actor, 
     .where(and(eq(blob.id, blobId), eq(blob.spaceId, spaceId), isNotNull(blob.readyAt)))
     .get();
   const visible = found && ((found.ref && !found.ref.releasedAt) || found.blob.uploadedBy === actor.userId);
+  const variant = requested === "full" && found ? (found.blob.kind === "image" ? "display" : "orig") : requested;
   if (!found || !visible || !(variantsOf(found.blob.kind) as string[]).includes(variant)) throw new SpaceError("not_found", "File not found");
-  return { key: blobKey(spaceId, blobId, variant as BlobVariant), mime: found.blob.mime, etag: `"${blobId}.${variant}"` };
+  return { key: blobKey(spaceId, blobId, variant as BlobVariant), mime: found.blob.mime, etag: `"${blobId}.${variant}"`, view: toView(found.blob) };
 }
 
 // ---------------------------------------------------------------------------
@@ -539,12 +543,15 @@ export async function claimBlobs(
   });
 }
 
+/** What the reference statements need: a tool context, or a Durable Object's own. */
+export type BlobRefContext = { env: Env; now: Date; space: Pick<SpaceRecord, "id"> };
+
 /**
  * Statements that attach blobs to a record; add them to plan.statements. A blob
  * can be attached once: a second attach fails the whole batch (blob_ref's
  * primary key), which the executor reports as a conflict.
  */
-export function attachBlobs(ctx: ToolContext, blobIds: readonly string[], ref: BlobRefTarget): D1PreparedStatement[] {
+export function attachBlobs(ctx: BlobRefContext, blobIds: readonly string[], ref: BlobRefTarget): D1PreparedStatement[] {
   return blobIds.map((id) =>
     ctx.env.DB.prepare(
       `INSERT INTO blob_ref (blob_id, space_id, ref_type, ref_id, attached_at)
@@ -554,7 +561,7 @@ export function attachBlobs(ctx: ToolContext, blobIds: readonly string[], ref: B
 }
 
 /** Statement for a soft delete: the record's blobs are purged 30 days later unless restored. */
-export function releaseBlobs(ctx: ToolContext, ref: BlobRefTarget): D1PreparedStatement[] {
+export function releaseBlobs(ctx: BlobRefContext, ref: BlobRefTarget): D1PreparedStatement[] {
   return [
     ctx.env.DB.prepare("UPDATE blob_ref SET released_at = ? WHERE space_id = ? AND ref_type = ? AND ref_id = ? AND released_at IS NULL").bind(
       ctx.now.getTime(),
@@ -566,7 +573,7 @@ export function releaseBlobs(ctx: ToolContext, ref: BlobRefTarget): D1PreparedSt
 }
 
 /** Statement for undo of a soft delete. Blobs already purged stay gone. */
-export function restoreBlobs(ctx: ToolContext, ref: BlobRefTarget): D1PreparedStatement[] {
+export function restoreBlobs(ctx: BlobRefContext, ref: BlobRefTarget): D1PreparedStatement[] {
   return [
     ctx.env.DB.prepare(
       `UPDATE blob_ref SET released_at = NULL WHERE space_id = ? AND ref_type = ? AND ref_id = ?

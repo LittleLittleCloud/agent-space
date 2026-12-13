@@ -7,6 +7,7 @@ import { inQuietHours, spaceMinuteOfDay } from "../lib/time";
 import type { ReminderDue } from "../platform/space-type";
 import { toRecord } from "../platform/spaces";
 import { spaceTypes } from "../spaces/registry";
+import { addReminder, enqueueReminder } from "./outbox";
 import { vapidKeys, type PushSender } from "./notify";
 import { sendPush } from "./webpush";
 
@@ -17,15 +18,6 @@ const FIRST_WINDOW_MS = 10 * 60_000;
 /** Reminders not delivered within this time are dropped: yesterday's to-dos are noise. */
 export const REMINDER_TTL_MS = 24 * 3600_000;
 const RETENTION_MS = 90 * 24 * 3600_000;
-
-const enqueue = async (env: Env, spaceId: string, key: string) => {
-  try {
-    await env.NOTIFY_QUEUE.send({ kind: "reminder", spaceId, key });
-  } catch (error) {
-    // The row is stored; the next sweep re-enqueues it.
-    console.error("reminder enqueue failed", error);
-  }
-};
 
 /**
  * Cron: asks each space type for reminders due since the space was last swept,
@@ -51,15 +43,7 @@ export async function sweepReminders(env: Env, now = new Date()) {
         const due: ReminderDue[] = await type.reminders!({ env, db, space: toRecord(row), now }, { from, to: now });
         for (const r of due) {
           if (r.dueAt.getTime() <= from.getTime() || r.dueAt.getTime() > now.getTime()) continue;
-          const inserted = await env.DB.prepare(
-            `INSERT OR IGNORE INTO reminder (space_id, key, kind, due_at, title, body, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING key`,
-          )
-            .bind(row.id, r.key, r.kind, r.dueAt.getTime(), r.title, r.body, r.url, now.getTime())
-            .first<{ key: string }>();
-          if (inserted) {
-            created += 1;
-            await enqueue(env, row.id, r.key);
-          }
+          if (await addReminder(env, row.id, r, now)) created += 1;
         }
         await db.update(space).set({ remindersSweptAt: now }).where(eq(space.id, row.id));
       } catch (error) {
@@ -75,7 +59,7 @@ export async function sweepReminders(env: Env, now = new Date()) {
     .from(reminder)
     .where(and(isNull(reminder.sentAt), lte(reminder.dueAt, new Date(now.getTime() - 60_000)), gt(reminder.dueAt, stale)))
     .limit(500);
-  for (const r of stuck) await enqueue(env, r.spaceId, r.key);
+  for (const r of stuck) await enqueueReminder(env, r.spaceId, r.key);
   await db.update(reminder).set({ sentAt: now }).where(and(isNull(reminder.sentAt), lte(reminder.dueAt, stale)));
   await db.delete(reminder).where(lt(reminder.createdAt, new Date(now.getTime() - RETENTION_MS)));
   return { created, requeued: stuck.length };
