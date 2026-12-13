@@ -41,6 +41,7 @@ public sealed class HostBackend : IExecutionBackend
         if (!Allowed(config)) return Task.FromResult(new ProcResult(1, "", OffMessage));
         try
         {
+            Proc.RefreshPath(); // the job's shell gets programs installed since logon too
             var info = new ProcessStartInfo(Environment.ProcessPath ?? "msc") { UseShellExecute = false, CreateNoWindow = true };
             foreach (var arg in new[] { "jobrun", JobPath(jobId), cwd, command }) info.ArgumentList.Add(arg);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("msc jobrun did not start");

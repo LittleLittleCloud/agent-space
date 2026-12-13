@@ -243,6 +243,7 @@ public sealed class Connection(ConnectorConfig initial)
     private async Task Chores(CancellationToken ct)
     {
         var lastSweep = 0L;
+        Proc.RefreshPath();
         using var timer = new PeriodicTimer(Watch);
         while (await timer.WaitForNextTickAsync(ct))
         {

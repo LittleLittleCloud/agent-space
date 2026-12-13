@@ -49,4 +49,4 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
-      - run: dotnet test --project test/AgentSpace.Connector.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --output detailed
+      - run: dotnet test --project test/AgentSpace.Connector.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --filter-class "*PathTests" --output detailed

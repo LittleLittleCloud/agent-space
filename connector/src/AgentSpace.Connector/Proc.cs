@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Text;
+using Microsoft.Win32;
 
 namespace AgentSpace.Connector;
 
@@ -82,9 +84,55 @@ public static class Proc
         Process.Start(info)?.Dispose();
     }
 
+    /// <summary>
+    /// On Windows the service keeps the environment from logon (it starts from the Startup folder), so a program
+    /// installed later (ego lite, uv, pwsh) adds itself to the registry PATH but not to ours, and not to the jobs we
+    /// start. Re-read PATH from the registry into this process, so lookups and every child see it. No-op elsewhere.
+    /// </summary>
+    public static void RefreshPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var machine = RegistryPath(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+            var user = RegistryPath(Registry.CurrentUser, "Environment");
+            Environment.SetEnvironmentVariable("PATH", MergePath(machine, user, Environment.GetEnvironmentVariable("PATH")));
+        }
+        catch
+        {
+            // Keep the PATH we have.
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? RegistryPath(RegistryKey root, string subKey)
+    {
+        using var key = root.OpenSubKey(subKey);
+        return key?.GetValue("Path") as string; // REG_EXPAND_SZ comes back expanded
+    }
+
+    /// <summary>
+    /// PATH lists joined in order (machine, user, then what this process already had, as Windows builds it at logon),
+    /// without empty or repeated entries; Windows compares them case-insensitively and ignores a trailing slash.
+    /// </summary>
+    internal static string MergePath(params string?[] lists)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var merged = new List<string>();
+        foreach (var list in lists)
+        {
+            foreach (var entry in (list ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (seen.Add(entry.TrimEnd('\\', '/'))) merged.Add(entry);
+            }
+        }
+        return string.Join(';', merged);
+    }
+
     /// <summary>The full path of a program on PATH, or null.</summary>
     public static string? Which(string name)
     {
+        RefreshPath();
         var exts = OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd", ".bat", "" } : new[] { "" };
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
