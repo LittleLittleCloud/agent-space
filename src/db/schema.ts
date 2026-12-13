@@ -334,10 +334,13 @@ export const codeUsage = sqliteTable(
     durationMs: integer("duration_ms").notNull(),
     /** Requests the code made through ctx.fetch. */
     fetches: integer("fetches").notNull().default(0),
+    /** Of the runs, those the platform started on a schedule (app_schedule). */
+    scheduledRuns: integer("scheduled_runs").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.day] })],
 );
 
+export * from "../spaces/app/schema";
 export * from "../spaces/feeding/schema";
 export * from "../spaces/ledger/schema";
 export * from "../spaces/machine/schema";

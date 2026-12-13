@@ -1,9 +1,10 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
-/** Queue messages: an activity to fan out, a reminder to deliver, or a deleted space's files and Durable Objects to purge. */
+/** Queue messages: an activity to fan out, a reminder to deliver, an app's action whose time has come, or a deleted space's files and Durable Objects to purge. */
 export type NotifyMessage =
   | { kind?: "activity"; spaceId: string; seq: number }
   | { kind: "reminder"; spaceId: string; key: string }
+  | { kind: "app_run"; spaceId: string; action: string; schedule: import("./platform/schedule").Schedule; dueAt: number }
   | { kind: "purge_space"; spaceId: string };
 
 export type Env = {

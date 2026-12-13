@@ -5,7 +5,7 @@ import type { Env } from "../../env";
 import { localeFromHeaders } from "../../i18n";
 import { SpaceError } from "../../platform/errors";
 import { loadMemberSpace } from "../../platform/spaces";
-import { appStub } from ".";
+import { appStub } from "./stub";
 
 /**
  * What the owner's page may do, as its first element. The page is shown only
@@ -42,6 +42,27 @@ const bridge = (about: { viewer: unknown; locale: string }) => `<!doctype html><
     waiting.set(id, { resolve, reject });
     host.postMessage({ app: op, id, ...data }, "*");
   });
+  // Files arrive as Blobs and get a URL of this page's own origin, kept so that drawing a list again loads nothing.
+  // A few at a time: a page may ask for a whole gallery at once.
+  const urls = new Map();
+  const queue = [];
+  let loading = 0;
+  const pump = () => {
+    while (queue.length && loading < 6) {
+      const { fileId, size, resolve, reject } = queue.shift();
+      loading++;
+      ask("file", { fileId, size }).then((blob) => resolve(URL.createObjectURL(blob)), reject).finally(() => { loading--; pump(); });
+    }
+  };
+  const fileUrl = (fileId, { size = "full" } = {}) => {
+    const key = size + ":" + fileId;
+    if (!urls.has(key)) {
+      const url = new Promise((resolve, reject) => { queue.push({ fileId, size, resolve, reject }); pump(); });
+      urls.set(key, url);
+      url.catch(() => urls.delete(key));
+    }
+    return urls.get(key);
+  };
   addEventListener("message", (event) => {
     if (event.source !== host || !event.data) return;
     const { app: kind, id, ok, value, error } = event.data;
@@ -58,6 +79,9 @@ const bridge = (about: { viewer: unknown; locale: string }) => `<!doctype html><
     locale: about.locale,
     call: (action, args = {}) => ask("call", { action, args }),
     state: (query = {}) => ask("state", { query }),
+    upload: (file) => ask("upload", { file }),
+    file: fileUrl,
+    open: (fileId) => ask("open", { fileId }),
     onChange: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   });
 })();
