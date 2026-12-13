@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.12.1",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: msc's pairing screen no longer requires Docker, like msc pair. Without Docker it pairs and installs the service, then says how to run commands directly instead.",
+      ],
+      "zh-CN": [
+        "共享电脑：和 msc pair 一样，msc 界面里的配对也不再需要 Docker。没有 Docker 时会照常配对并安装服务，然后说明如何改为直接运行命令。",
+      ],
+    },
+  },
+  {
     version: "v0.12.0",
     date: "2026-12-12",
     notes: {
