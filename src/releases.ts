@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.13.1",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: each computer's card shows whether computer use and browser use are on, and status lists them for every computer. They were missing before, even while turned on.",
+        "msc on Windows now finds programs installed after you logged in (such as ego lite), for msc allow browser and for the space's commands, without signing out.",
+      ],
+      "zh-CN": [
+        "共享电脑：每台电脑的卡片会显示电脑操作和浏览器操作是否打开，status 也会列出每台电脑的情况。之前即使已经打开也不会显示。",
+        "Windows 上的 msc 现在能找到登录之后才安装的程序（比如 ego lite），msc allow browser 和空间里运行的命令都能用上，不用重新登录。",
+      ],
+    },
+  },
+  {
     version: "v0.13.0",
     date: "2026-12-12",
     notes: {
