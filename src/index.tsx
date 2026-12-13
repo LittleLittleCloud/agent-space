@@ -7,8 +7,9 @@ import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
 import { safeNext } from "./lib/next";
 import { createOAuthProvider } from "./oauth";
-import { purgeSpace, sweepBlobs } from "./platform/blobs";
+import { sweepBlobs } from "./platform/blobs";
 import { SpaceError } from "./platform/errors";
+import { purgeSpace, sweepPurges } from "./platform/purge";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
@@ -143,6 +144,7 @@ const defaultHandler: ExportedHandler<Env> = {
 };
 
 export { app };
+export { AppSpaceDO } from "./spaces/app/do";
 export { MachineDO } from "./spaces/machine/do";
 
 /**
@@ -179,6 +181,6 @@ export default {
     }
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env)]).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env), sweepPurges(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;

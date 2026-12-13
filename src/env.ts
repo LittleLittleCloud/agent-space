@@ -1,6 +1,6 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
-/** Queue messages: an activity to fan out, a reminder to deliver, or a deleted space's files to purge. */
+/** Queue messages: an activity to fan out, a reminder to deliver, or a deleted space's files and Durable Objects to purge. */
 export type NotifyMessage =
   | { kind?: "activity"; spaceId: string; seq: number }
   | { kind: "reminder"; spaceId: string; key: string }
@@ -18,6 +18,10 @@ export type Env = {
   IMAGES: ImagesBinding;
   /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */
   MACHINE: DurableObjectNamespace<import("./spaces/machine/do").MachineDO>;
+  /** One Durable Object per app space: its code and state, calls one at a time (src/spaces/app/do.ts). */
+  APP_SPACE: DurableObjectNamespace<import("./spaces/app/do").AppSpaceDO>;
+  /** Loads Dynamic Workers for code that space owners wrote. Use it only through src/platform/code-runner.ts. */
+  CODE_LOADER: WorkerLoader;
   /** Workers Rate Limiting for the pairing endpoints (wrangler.jsonc › ratelimits); absent → not limited. */
   PAIRING_LIMIT?: RateLimit;
   EMAIL: SendEmail;

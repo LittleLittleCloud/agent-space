@@ -318,6 +318,24 @@ export const blobPurge = sqliteTable("blob_purge", {
   requestedAt: integer("requested_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/**
+ * How much user code a space ran, per UTC day (src/platform/code-runner.ts). Counts only, kept when
+ * the space is deleted so past costs stay explainable.
+ */
+export const codeUsage = sqliteTable(
+  "code_usage",
+  {
+    spaceId: text("space_id").notNull(),
+    /** YYYY-MM-DD, UTC: the day Cloudflare bills a Dynamic Worker for. */
+    day: text("day").notNull(),
+    runs: integer("runs").notNull(),
+    failures: integer("failures").notNull(),
+    /** Wall time, waiting included. CPU time is not available to the Worker. */
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.day] })],
+);
+
 export * from "../spaces/feeding/schema";
 export * from "../spaces/ledger/schema";
 export * from "../spaces/machine/schema";

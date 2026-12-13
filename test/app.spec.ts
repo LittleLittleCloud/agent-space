@@ -1,0 +1,246 @@
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+
+import { purgeSpace, sweepPurges } from "../src/platform/purge";
+import { addMember, apiCall, appEnv, callTool, connectAgent, createFeedingSpace, listTools, request, signUp, type TestUser } from "./helpers";
+
+const CODE = `
+export const vote = {
+  description: "Vote for an option",
+  input: { type: "object", properties: { option: { type: "string", minLength: 1 } }, required: ["option"], additionalProperties: false },
+  async run({ option }, ctx) {
+    const votes = (await ctx.state.get("votes")) ?? {};
+    votes[option] = (votes[option] ?? 0) + 1;
+    await ctx.state.set("votes", votes);
+    return votes;
+  },
+};
+export const reset = { description: "Start over", minRole: "admin", async run(_, ctx) { await ctx.state.delete("votes"); } };
+export const me = { description: "Who is calling", minRole: "viewer", run: (_, ctx) => ctx.viewer };
+`;
+
+/** Wraps a run body in an action named `go`. */
+const go = (body: string, extra = "") => `export const go = { description: "Test", ${extra} async run(args, ctx) { ${body} } };`;
+
+async function createAppSpace(owner: TestUser, name = "Lunch") {
+  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "app", name, displayName: "Owner", timezone: "Asia/Shanghai", locale: "en" });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.id;
+}
+
+const run = (user: TestUser, spaceId: string, name: string, input: unknown = {}, clientRequestId?: string) =>
+  apiCall<any>(user, "POST", `/spaces/${spaceId}/tools/${name}`, { input, clientRequestId });
+const publish = (user: TestUser, spaceId: string, content: string, expectedVersion?: number) =>
+  run(user, spaceId, "write_app_file", { path: "actions.js", content, ...(expectedVersion === undefined ? {} : { expectedVersion }) });
+const call = (user: TestUser, spaceId: string, action: string, args?: unknown) => run(user, spaceId, "call_action", { action, ...(args ? { args } : {}) });
+const state = async (user: TestUser, spaceId: string, input: unknown = {}) => (await run(user, spaceId, "get_state", input)).body.result;
+
+async function appWith(code: string) {
+  const owner = await signUp("Owner");
+  const spaceId = await createAppSpace(owner);
+  const published = await publish(owner, spaceId, code);
+  expect(published.status, JSON.stringify(published.body)).toBe(200);
+  return { owner, spaceId };
+}
+
+const stubOf = (spaceId: string) => appEnv.APP_SPACE.get(appEnv.APP_SPACE.idFromName(spaceId));
+
+describe("app space", () => {
+  it("publishes code and runs its actions from the web and from agents alike", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const token = await connectAgent(owner, spaceId);
+    const path = `/mcp/spaces/${spaceId}`;
+    expect((await listTools(token, path)).map((t) => t.name)).toEqual(expect.arrayContaining(["list_actions", "call_action", "get_state", "read_app_file", "write_app_file"]));
+
+    expect((await call(owner, spaceId, "vote", { option: "noodles" })).body).toMatchObject({ result: { action: "vote", result: { noodles: 1 }, stateSeq: 1 } });
+    const viaAgent = await callTool(token, path, "call_action", { action: "vote", args: { option: "noodles" } });
+    expect(viaAgent).toMatchObject({ isError: false, value: { result: { noodles: 2 }, stateSeq: 2 } });
+    expect(await state(owner, spaceId)).toEqual({ stateSeq: 2, values: { votes: { noodles: 2 } } });
+
+    const { body } = await apiCall<{ items: { summary: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`);
+    const lines = body.items.map((a) => a.summary);
+    expect(lines).toContain("Owner published version 1 of the app (3 actions)");
+    expect(lines.filter((l) => l === "Owner ran vote")).toHaveLength(2);
+  });
+
+  it("checks each action's own role, and only the owner touches the code", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const member = await addMember(owner, spaceId, "member", "Sam");
+    const viewer = await addMember(owner, spaceId, "viewer", "Vic");
+    const names = async (user: TestUser) => (await run(user, spaceId, "list_actions")).body.result.actions.map((a: { name: string }) => a.name);
+
+    expect(await names(viewer)).toEqual(["me"]);
+    expect((await names(member)).sort()).toEqual(["me", "vote"]);
+    expect((await call(viewer, spaceId, "me")).body.result.result).toEqual({ userId: viewer.id, name: "Vic", role: "viewer" });
+    expect((await call(viewer, spaceId, "vote", { option: "a" })).status).toBe(403);
+    expect((await call(member, spaceId, "reset")).status).toBe(403);
+    expect((await call(owner, spaceId, "reset")).status).toBe(200);
+
+    const admin = await addMember(owner, spaceId, "admin", "Ada");
+    expect((await publish(admin, spaceId, CODE)).status).toBe(403);
+    expect((await run(admin, spaceId, "read_app_file", { path: "actions.js" })).status).toBe(403);
+    expect((await run(owner, spaceId, "read_app_file", { path: "actions.js" })).body.result).toEqual({ path: "actions.js", version: 1, content: CODE });
+  });
+
+  it("refuses bad arguments and unknown actions without running anything", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    for (const args of [{}, { option: 3 }, { option: "" }, { option: "a", extra: 1 }]) {
+      expect((await call(owner, spaceId, "vote", args)).status, JSON.stringify(args)).toBe(400);
+    }
+    expect((await call(owner, spaceId, "nope")).status).toBe(404);
+    expect((await call(owner, spaceId, "toString")).status).toBe(404);
+    expect(await state(owner, spaceId)).toEqual({ stateSeq: 0, values: {} });
+  });
+
+  it("keeps all of an action's writes or none", async () => {
+    const { owner, spaceId } = await appWith(
+      `${go('await ctx.state.set("a", 1); await ctx.state.set("b", 2); if (args.fail) throw new Error("changed my mind"); return ctx.state.get("a");')}
+       export const same = { description: "Writes what is already there", run: (_, ctx) => ctx.state.set("a", 1) };`,
+    );
+    const failed = await call(owner, spaceId, "go", { fail: true });
+    expect(failed.status).toBe(400);
+    expect(failed.body.error.message).toBe("changed my mind");
+    expect(await state(owner, spaceId)).toEqual({ stateSeq: 0, values: {} });
+
+    expect((await call(owner, spaceId, "go")).body.result).toMatchObject({ result: 1, stateSeq: 1 });
+    // Nothing really changed: no new stateSeq and no activity line.
+    const same = await call(owner, spaceId, "same");
+    expect(same.body.result.stateSeq).toBe(1);
+    expect(same.body.seq).toBeUndefined();
+  });
+
+  it("runs actions one at a time, so concurrent calls lose nothing", async () => {
+    const { owner, spaceId } = await appWith(go('const n = (await ctx.state.get("n")) ?? 0; await new Promise((r) => setTimeout(r, 5)); await ctx.state.set("n", n + 1); return n + 1;'));
+    const results = await Promise.all(Array.from({ length: 12 }, () => call(owner, spaceId, "go")));
+    expect(results.map((r) => r.body.result.result).sort((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    expect((await state(owner, spaceId)).values).toEqual({ n: 12 });
+  });
+
+  it("lists state by prefix with the call's own writes on top", async () => {
+    const { owner, spaceId } = await appWith(`
+      export const seed = { description: "Seed", async run(_, ctx) { for (const k of ["todo:1", "todo:2", "todo:3", "x_y", "xzy"]) await ctx.state.set(k, k); } };
+      ${go('await ctx.state.delete("todo:1"); await ctx.state.set("todo:0", "new"); const page = await ctx.state.list("todo:", { limit: 2 }); await ctx.state.set("todo:2", "two"); return [page, await ctx.state.get("todo:1") === undefined];')}`);
+    await call(owner, spaceId, "seed");
+    expect((await call(owner, spaceId, "go")).body.result.result).toEqual([[{ key: "todo:0", value: "new" }, { key: "todo:2", value: "todo:2" }], true]);
+    expect((await state(owner, spaceId, { prefix: "todo:" })).values).toEqual({ "todo:0": "new", "todo:2": "two", "todo:3": "todo:3" });
+    expect((await state(owner, spaceId, { prefix: "x_" })).values).toEqual({ x_y: "x_y" });
+    expect((await state(owner, spaceId, { keys: ["xzy", "missing"] })).values).toEqual({ xzy: "xzy" });
+  });
+
+  it("enforces the size limits", async () => {
+    const { owner, spaceId } = await appWith(`
+      export const big = { description: "One value over 64 KB", run: (_, ctx) => ctx.state.set("k", "x".repeat(65 * 1024)) };
+      export const fill = { description: "About 6 MB", input: { type: "object", properties: { p: { type: "string" } } }, async run({ p }, ctx) { const v = "x".repeat(60 * 1024); for (let i = 0; i < 102; i++) await ctx.state.set(p + i, v); } };
+      export const clear = { description: "Delete", async run(_, ctx) { for (let i = 0; i < 102; i++) await ctx.state.delete("a" + i); } };
+      export const long = { description: "A result over 256 KB", run: () => "x".repeat(300 * 1024) };`);
+    expect((await call(owner, spaceId, "big")).status).toBe(400);
+    expect((await call(owner, spaceId, "long")).status).toBe(400);
+    expect((await call(owner, spaceId, "fill", { p: "a" })).status).toBe(200);
+    expect((await call(owner, spaceId, "fill", { p: "b" })).body.error.code).toBe("quota_exceeded");
+    expect((await state(owner, spaceId, { prefix: "b" })).values).toEqual({});
+    expect((await call(owner, spaceId, "clear")).status).toBe(200);
+    expect((await call(owner, spaceId, "fill", { p: "b" })).status).toBe(200);
+  });
+
+  it("refuses code that does not load and keeps the live version", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const bad: [string, RegExp][] = [
+      ["export const a = {", /./],
+      ["throw new Error('at load')", /at load/],
+      ["const a = 1;", /exports no actions/],
+      ["export const helper = () => 1;", /no run function/],
+      ["export default { description: 'x', run() {} };", /not a usable action name/],
+      ["export const a = { run() {} };", /description/],
+      ["export const a = { description: 'x', minRole: 'god', run() {} };", /minRole/],
+      ["export const a = { description: 'x', input: { type: 'string' }, run() {} };", /type "object"/],
+      ["export const a = { description: 'x', input: { type: 'object', properties: { s: { type: 'string', pattern: '(a+)+$' } } }, run() {} };", /pattern/],
+      ["import _ from 'lodash'; export const a = { description: 'x', run() {} };", /./],
+    ];
+    for (const [code, message] of bad) {
+      const refused = await publish(owner, spaceId, code);
+      expect(refused.status, code).toBe(400);
+      expect(refused.body.error.message, code).toMatch(message);
+    }
+    // A field may be called like a refused keyword.
+    const fine = await publish(owner, spaceId, "export const a = { description: 'x', input: { type: 'object', properties: { pattern: { type: 'string' } } }, run() {} };");
+    expect(fine.body.result).toMatchObject({ version: 2 });
+    expect((await publish(owner, spaceId, CODE, 1)).status).toBe(409);
+    expect((await publish(owner, spaceId, CODE, 2)).body.result).toMatchObject({ version: 3 });
+  });
+
+  it("gives the code no network, no bindings and no way into another space", async () => {
+    const probe = `let calls = 0;
+      export const net = { description: "Fetch", run: () => fetch("https://example.com").then(() => "reached") };
+      export const socket = { description: "Raw TCP", async run() { const { connect } = await import("cloudflare:sockets"); const s = connect("example.com:80"); await s.opened; return "reached"; } };
+      export const env = { description: "Env", async run() { const w = await import("cloudflare:workers"); return Object.keys(w.env ?? {}); } };
+      export const count = { description: "A module global", run: () => ++calls };`;
+    const a = await appWith(probe);
+    const b = await appWith(probe);
+    expect((await call(a.owner, a.spaceId, "net")).status).toBe(400);
+    expect((await call(a.owner, a.spaceId, "socket")).status).toBe(400);
+    expect((await call(a.owner, a.spaceId, "env")).body.result.result).toEqual([]);
+    // Same code, but each space has its own isolate.
+    await call(a.owner, a.spaceId, "count");
+    await call(a.owner, a.spaceId, "count");
+    expect((await call(b.owner, b.spaceId, "count")).body.result.result).toBe(1);
+  });
+
+  it("gives up on an action that never finishes, and the next one runs", { timeout: 30_000 }, async () => {
+    const { owner, spaceId } = await appWith(`
+      let saved;
+      ${go('saved = ctx.state; await ctx.state.set("stuck", 1); await new Promise((r) => setTimeout(r, 60_000));')}
+      export const after = { description: "Uses the old call's state", run: () => saved ? saved.set("late", 1) : null };`);
+    const stuck = await call(owner, spaceId, "go");
+    expect(stuck.body.error.message).toMatch(/did not finish/);
+    await call(owner, spaceId, "after");
+    expect((await state(owner, spaceId)).values).toEqual({});
+  });
+
+  it("counts usage for the platform and stops at the daily limit", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    await call(owner, spaceId, "vote", { option: "a" });
+    await publish(owner, spaceId, "nonsense(");
+    const usage = await appEnv.DB.prepare("SELECT SUM(runs) AS runs, SUM(failures) AS failures FROM code_usage WHERE space_id = ?").bind(spaceId).first();
+    expect(usage).toEqual({ runs: 3, failures: 1 });
+
+    await runInDurableObject(stubOf(spaceId), (_, ctx) => {
+      ctx.storage.sql.exec("UPDATE meta SET value = 2000 WHERE name = 'runs'");
+    });
+    expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(429);
+    // Yesterday's count does not carry over.
+    await runInDurableObject(stubOf(spaceId), (_, ctx) => {
+      ctx.storage.sql.exec("UPDATE meta SET value = '2000-01-01' WHERE name = 'day'");
+    });
+    expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(200);
+  });
+
+  it("replays a retried call instead of running it twice", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const input = { action: "vote", args: { option: "a" } };
+    await run(owner, spaceId, "call_action", input, "req-1");
+    expect((await run(owner, spaceId, "call_action", input, "req-1")).body).toMatchObject({ replayed: true });
+    expect((await state(owner, spaceId)).values).toEqual({ votes: { a: 1 } });
+  });
+
+  it("clears the Durable Object of a deleted space, by queue or by sweep", async () => {
+    for (const purge of [(id: string) => purgeSpace(appEnv, id), () => sweepPurges(appEnv, 1000)]) {
+      const { owner, spaceId } = await appWith(CODE);
+      await call(owner, spaceId, "vote", { option: "a" });
+      expect((await apiCall(owner, "DELETE", `/spaces/${spaceId}`)).status).toBe(200);
+      await purge(spaceId);
+      expect(await stubOf(spaceId).info()).toMatchObject({ version: 0, stateSeq: 0, actions: [] });
+      expect(await appEnv.DB.prepare("SELECT space_id FROM blob_purge WHERE space_id = ?").bind(spaceId).first()).toBeNull();
+    }
+    // Every type's purge runs for every deleted space.
+    const other = await createFeedingSpace(await signUp("Mom"));
+    await expect(purgeSpace(appEnv, other)).resolves.toBeUndefined();
+  });
+
+  it("offers the type on the new space page and serves its panel", async () => {
+    const owner = await signUp("Owner");
+    const page = await (await request("/spaces/new", { headers: { cookie: owner.cookie } })).text();
+    expect(page).toContain('value="app"');
+    const empty = await run(owner, await createAppSpace(owner), "list_actions");
+    expect(empty.body.result).toMatchObject({ version: 0, actions: [] });
+  });
+});

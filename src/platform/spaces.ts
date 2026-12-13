@@ -170,13 +170,13 @@ export async function updateSpace(env: Env, actor: Actor, target: SpaceRecord, i
 export async function deleteSpace(env: Env, actor: Actor, target: SpaceRecord) {
   if (actor.role !== "owner") throw new SpaceError("forbidden", "Only the owner can delete a space.");
   const type = requireSpaceType(target.type);
-  const blobStatements = deleteSpaceBlobStatements(env, target.id, new Date());
+  const blobStatements = deleteSpaceBlobStatements(env, target.id, new Date(), Boolean(type.purgeSpaceData));
   const results = await env.DB.batch([
     ...blobStatements,
     ...type.deleteSpaceData(env, target.id),
     env.DB.prepare("DELETE FROM space WHERE id = ?").bind(target.id),
   ]);
-  // A tombstone was written: start deleting the files now; the cron sweep retries.
+  // A tombstone was written: start purging files and the type's data outside D1 now; the cron sweep retries.
   if (results[0]?.meta.changes) {
     try {
       await env.NOTIFY_QUEUE.send({ kind: "purge_space", spaceId: target.id });

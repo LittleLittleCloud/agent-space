@@ -591,12 +591,16 @@ export async function blobViews(ctx: Pick<ToolContext, "db" | "space">, ref: Blo
 // Cleanup
 // ---------------------------------------------------------------------------
 
-/** deleteSpace's part: drop the rows and leave a tombstone so the R2 objects get purged. */
-export function deleteSpaceBlobStatements(env: Env, spaceId: string, now: Date): D1PreparedStatement[] {
+/**
+ * deleteSpace's part: drop the rows and leave a tombstone so the R2 objects get
+ * purged (purge.ts). `always` leaves one even without files, for a type that
+ * keeps data outside D1.
+ */
+export function deleteSpaceBlobStatements(env: Env, spaceId: string, now: Date, always = false): D1PreparedStatement[] {
   return [
     env.DB.prepare(
-      "INSERT INTO blob_purge (space_id, requested_at) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM blob WHERE space_id = ?) ON CONFLICT DO NOTHING",
-    ).bind(spaceId, now.getTime(), spaceId),
+      "INSERT INTO blob_purge (space_id, requested_at) SELECT ?, ? WHERE ? OR EXISTS (SELECT 1 FROM blob WHERE space_id = ?) ON CONFLICT DO NOTHING",
+    ).bind(spaceId, now.getTime(), always ? 1 : 0, spaceId),
     env.DB.prepare("DELETE FROM blob_ref WHERE space_id = ?").bind(spaceId),
     env.DB.prepare("DELETE FROM blob WHERE space_id = ?").bind(spaceId),
   ];
@@ -609,13 +613,6 @@ export async function purgeSpaceBlobs(env: Env, spaceId: string): Promise<boolea
   if (listed.truncated) return false;
   await env.DB.prepare("DELETE FROM blob_purge WHERE space_id = ?").bind(spaceId).run();
   return true;
-}
-
-/** Queue consumer for { kind: "purge_space" }: purge right away; the cron sweep finishes what is left. */
-export async function purgeSpace(env: Env, spaceId: string, maxRounds = 10) {
-  for (let round = 0; round < maxRounds; round++) {
-    if (await purgeSpaceBlobs(env, spaceId)) return;
-  }
 }
 
 type Doomed = { id: string; space_id: string; kind: BlobKind };
@@ -650,7 +647,7 @@ async function deleteBlobChunk(env: Env, candidates: Doomed[], stillEligible: st
   return rows.length;
 }
 
-/** Cron: staged blobs nobody used, released blobs past retention, deleted spaces' files. Bounded per run. */
+/** Cron: staged blobs nobody used and released blobs past retention. Bounded per run. Deleted spaces: purge.ts. */
 export async function sweepBlobs(env: Env, now = new Date(), limit = 100) {
   const stagedBefore = now.getTime() - BLOB_LIMITS.stagedTtlMs;
   const releasedBefore = now.getTime() - BLOB_LIMITS.releasedTtlMs;
@@ -674,8 +671,5 @@ export async function sweepBlobs(env: Env, now = new Date(), limit = 100) {
     [releasedBefore],
   );
 
-  const tombstones = await env.DB.prepare("SELECT space_id FROM blob_purge ORDER BY requested_at LIMIT 10").all<{ space_id: string }>();
-  for (const { space_id } of tombstones.results) await purgeSpaceBlobs(env, space_id);
-
-  return { stagedDeleted, releasedDeleted, spacesPurged: tombstones.results.length };
+  return { stagedDeleted, releasedDeleted };
 }

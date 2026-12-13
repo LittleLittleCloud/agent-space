@@ -104,3 +104,29 @@ Pairing is rate limited with Cloudflare's Workers Rate Limiting binding (`PAIRIN
 
 **Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `msc share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (`dotnet test`, .NET 11 SDK; no Docker needed).
 
+## App tools
+
+An app space is one small app: a JavaScript module (`actions.js`) the owner's agent writes, and the state it keeps. Members use it through its actions. How it runs: [architecture.md › User code](architecture.md#user-code). There is no page for the app itself yet; the space page lists its actions.
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `list_actions` | viewer | the actions the caller may run, with their argument schemas; code version and runs used today |
+| `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
+| `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
+| `read_app_file` / `write_app_file` | owner | the live source; publishing checks the code first and replaces it at once (`expectedVersion` guards against overwriting someone else's) |
+
+```js
+export const vote = {
+  description: "Vote for an option",
+  minRole: "member", // viewer / member (default) / admin / owner
+  input: { type: "object", properties: { option: { type: "string" } }, required: ["option"] },
+  async run({ option }, ctx) {
+    const votes = (await ctx.state.get("votes")) ?? {};
+    votes[option] = (votes[option] ?? 0) + 1;
+    await ctx.state.set("votes", votes);
+    return votes;
+  },
+};
+```
+
+`ctx` has `viewer` (`{ userId, name, role }`) and `state` (`get`, `set`, `delete`, `list(prefix, { limit })`). Limits: 256 KB of code, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.

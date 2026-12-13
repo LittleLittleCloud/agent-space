@@ -32,12 +32,23 @@
   // Uploaded files (see src/platform/blobs.ts). Local dev and tests use a local bucket.
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-local" }],
   "images": { "binding": "IMAGES" },
-  // One Durable Object per shared computer; holds its connector's WebSocket (src/spaces/machine/do.ts).
-  "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+  // MACHINE: one Durable Object per shared computer; holds its connector's WebSocket (src/spaces/machine/do.ts).
+  // APP_SPACE: one per app space; holds its code and state (src/spaces/app/do.ts).
+  // CODE_LOADER: Dynamic Workers for code that space owners wrote (src/platform/code-runner.ts). Needs Workers Paid.
+  "durable_objects": {
+    "bindings": [
+      { "name": "MACHINE", "class_name": "MachineDO" },
+      { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
+    ]
+  },
+  "worker_loaders": [{ "binding": "CODE_LOADER" }],
   // Workers Rate Limiting (Cloudflare-native, per location): pairing endpoints answer 429 past the
   // limit (src/spaces/machine/routes.ts). namespace_id differs per environment so counters don't mix.
   "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } }],
-  "migrations": [{ "tag": "v1-machine", "new_sqlite_classes": ["MachineDO"] }],
+  "migrations": [
+    { "tag": "v1-machine", "new_sqlite_classes": ["MachineDO"] },
+    { "tag": "v2-app", "new_sqlite_classes": ["AppSpaceDO"] }
+  ],
   "send_email": [
     {
       "name": "EMAIL",
@@ -86,7 +97,13 @@
       },
       "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
       "images": { "binding": "IMAGES" },
-      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "MACHINE", "class_name": "MachineDO" },
+          { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
+        ]
+      },
+      "worker_loaders": [{ "binding": "CODE_LOADER" }],
       "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }],
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
@@ -108,7 +125,13 @@
         "d1_databases": [{ "binding": "DB", "database_name": "agent-space-preview", "database_id": "3665222f-7f09-45f0-8543-005b4b8a7b8e" }],
         "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "b485f3e9b3cc4e54b4c3dd16d7a71e5c" }],
         "queues": { "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }] },
-        "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+        "durable_objects": {
+          "bindings": [
+            { "name": "MACHINE", "class_name": "MachineDO" },
+            { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
+          ]
+        },
+        "worker_loaders": [{ "binding": "CODE_LOADER" }],
         "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }],
         "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
         "images": { "binding": "IMAGES" },
@@ -144,7 +167,13 @@
       },
       "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs" }],
       "images": { "binding": "IMAGES" },
-      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "MACHINE", "class_name": "MachineDO" },
+          { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
+        ]
+      },
+      "worker_loaders": [{ "binding": "CODE_LOADER" }],
       "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }],
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
