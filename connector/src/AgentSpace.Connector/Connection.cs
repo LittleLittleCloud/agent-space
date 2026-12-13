@@ -311,6 +311,7 @@ public sealed class Connection(ConnectorConfig initial)
 
         var url = new Uri($"{(config.Server.StartsWith("https") ? "wss" : "ws")}{config.Server[config.Server.IndexOf(':')..]}/machines/{config.MachineId}/connect");
         var backoff = TimeSpan.FromSeconds(1);
+        var replaced = TimeSpan.Zero;
         while (!ct.IsCancellationRequested)
         {
             var (code, reason) = await ConnectOnce(url, ct, () => backoff = TimeSpan.FromSeconds(1));
@@ -327,7 +328,20 @@ public sealed class Connection(ConnectorConfig initial)
                 ConfigStore.Save(saved);
                 return;
             }
-            Log.Write($"disconnected ({state.LastDisconnect}); retrying in {backoff.TotalSeconds:0} s");
+            if (code == 4000)
+            {
+                // Another connection for this machine took over, usually a second msc with the same pairing (on
+                // another computer, or one msc itself can't see). Reconnecting at once would knock it off in turn and
+                // the two would trade places every second; wait longer each time instead (connecting resets backoff).
+                replaced = replaced == TimeSpan.Zero ? TimeSpan.FromSeconds(30) : TimeSpan.FromTicks(Math.Min(replaced.Ticks * 2, TimeSpan.FromMinutes(5).Ticks));
+                backoff = replaced;
+                Log.Write($"another connection for \"{config.Name}\" replaced this one; is msc running twice with this pairing? retrying in {backoff.TotalSeconds:0} s");
+            }
+            else
+            {
+                replaced = TimeSpan.Zero;
+                Log.Write($"disconnected ({state.LastDisconnect}); retrying in {backoff.TotalSeconds:0} s");
+            }
             try
             {
                 await Task.Delay(backoff + TimeSpan.FromMilliseconds(Random.Shared.Next(1000)), ct);

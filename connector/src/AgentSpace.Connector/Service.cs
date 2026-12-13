@@ -196,15 +196,58 @@ public static class Service
 
     private static bool PidAlive()
     {
+        using var process = Supervisor();
+        return process is not null;
+    }
+
+    /// <summary>
+    /// The supervisor recorded in the pid file, only if that process is still msc: Windows reuses process ids,
+    /// so a stale pid file can name an unrelated program, which must never be stopped.
+    /// </summary>
+    private static Process? Supervisor()
+    {
         try
         {
             var pid = int.Parse(File.ReadAllText(Paths.PidFile).Trim());
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
+            var process = Process.GetProcessById(pid);
+            if (!process.HasExited && IsMsc(process)) return process;
+            process.Dispose();
+        }
+        catch
+        {
+            // No pid file, or not running.
+        }
+        return null;
+    }
+
+    internal static bool IsMsc(Process process)
+    {
+        try
+        {
+            // The service always runs the installed binary, msc(.exe).
+            return string.Equals(process.ProcessName, "msc", StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Holds an exclusive lock file in ~/.agent-space for as long as this process runs (released by the OS when it
+    /// ends, however it ends), or returns null when another process holds it: one supervisor and one connector per
+    /// pairing, across terminal, SSH and desktop sessions alike.
+    /// </summary>
+    public static FileStream? TryLock(string name)
+    {
+        Directory.CreateDirectory(Paths.Home);
+        try
+        {
+            return new FileStream(Path.Combine(Paths.Home, name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 
@@ -213,10 +256,12 @@ public static class Service
     {
         try
         {
-            var pid = int.Parse(File.ReadAllText(Paths.PidFile).Trim());
-            using var process = Process.GetProcessById(pid);
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit(5000);
+            using var process = Supervisor();
+            if (process is not null)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
+            }
         }
         catch
         {
