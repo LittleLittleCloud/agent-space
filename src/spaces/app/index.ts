@@ -10,6 +10,7 @@ import { hasRole } from "../../platform/roles";
 import { SCHEDULE_LIMITS } from "../../platform/schedule";
 import { type ActionTool, blobInput, defineSpaceType, type ReadTool, type ToolContext, withImages, type WriteTool } from "../../platform/space-type";
 import { APP_FILES, type AppReply } from "./do";
+import { STYLE_GUIDE } from "./page-style";
 import { MAX_FAILURES, REMINDER_KIND, rescheduleSpace, scheduleStatuses, syncSchedules } from "./schedules";
 import { APP_LIMITS } from "./state";
 import { appStub } from "./stub";
@@ -214,7 +215,8 @@ export const appSpace = defineSpaceType({
     `index.html is one self-contained page, up to ${APP_LIMITS.pageBytes / 1024} KB: inline <style> and <script>, its own images as data: URLs. It runs in a sandbox: nothing loads from the network (no CDN, fonts or fetch), and there is no localStorage, alert, confirm, popup or link to other sites.`,
     "The page talks to the app through window.app, ready before its scripts run: app.viewer ({ userId, name, role }) and app.locale; await app.call(action, args) returns the action's result or throws an Error with its message; await app.state({ keys: [...] }) or app.state({ prefix, limit }) returns { key: value }; app.onChange(fn) runs fn when anyone changed the state (checked every 30 s, and once this page's own calls are done). Typical page: define render() using app.state, call it once, and pass it to app.onChange.",
     'Files on the page: const file = await app.upload(input.files[0]) (a File or Blob, e.g. from <input type="file" accept="image/*">) returns { id, kind, mime, bytes, width, height }; pass file.id to an action that attaches it. await app.file(id) returns a URL for img.src or audio.src, app.file(id, { size: "thumb" }) a small one for image lists. A PDF cannot be shown inside the page: call app.open(id) directly in a click handler to open any file in a new tab.',
-    "Write the page for phones first, support dark mode with prefers-color-scheme, escape state before putting it in HTML (other members wrote it; prefer textContent), and hide controls the viewer's role cannot use.",
+    ...STYLE_GUIDE,
+    "Write the page for phones first, escape state before putting it in HTML (other members wrote it; prefer textContent), and hide controls the viewer's role cannot use.",
     "Publish actions.js before an index.html that needs its new actions.",
     "Every member can read all of the state with get_state, viewers included: do not store secrets in it (an API key belongs in actions.js, which only the owner can read). Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
     "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. It goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",

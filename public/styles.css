@@ -1,4 +1,5 @@
-/* Agent Space design tokens and components. Mobile first; the sidebar layout starts at 960px. */
+/* Agent Space design tokens and components. Mobile first; the sidebar layout starts at 960px.
+   App spaces' pages use them too (src/spaces/app/page-style.ts): keep the classes and variables named there. */
 :root {
   --bg: #f6f4ef;
   --surface: #ffffff;
