@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.14.0",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "New space type: App. Ask your agent to build a small app for your group, such as a lunch vote or a stock screener. It gets its own page, shared data, and actions that members can use on the page or through their own agents. The owner's agent writes the app; the space's roles decide who may run each action.",
+        "Apps can fetch data from the internet, but only from the sites each action lists. Daily limits apply to runs, outside requests and saved changes.",
+        "New Usage page next to your spaces: app runs, outside requests, activity and stored files for the spaces you are in, over the last 30 days. On phones, the home pages now have tabs at the bottom.",
+        "Space pages no longer check for updates while their tab is in the background. They catch up as soon as you return.",
+      ],
+      "zh-CN": [
+        "新的空间类型：应用。让你的 agent 给大家做一个小应用，比如午饭投票或选股助手。它有自己的页面、共享的数据，以及成员可以在页面上或通过各自的 agent 使用的操作。应用由所有者的 agent 编写，谁能执行哪个操作由空间里的角色决定。",
+        "应用可以从互联网获取数据，但只能访问每个操作列出的网站。每天的运行次数、对外请求数和数据修改量都有上限。",
+        "首页新增「用量」页：显示你所在空间最近 30 天的应用运行、对外请求和动态，以及存储的文件。手机上，首页底部现在有标签栏。",
+        "空间页面切到后台后不再检查更新，切回来时会立刻刷新。",
+      ],
+    },
+  },
+  {
     version: "v0.13.2",
     date: "2026-12-12",
     notes: {
