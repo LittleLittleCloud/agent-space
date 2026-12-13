@@ -44,6 +44,20 @@ public static class Paths
     }
 }
 
+/// <summary>Changes to the computer's own settings (config.json); the connector picks them up.</summary>
+public static class Settings
+{
+    public static void Set(ConnectorConfig config, string name, bool value)
+    {
+        var saved = ConfigStore.Load() ?? config;
+        var settings = (saved.Settings ?? new MachineSettings()).Clone();
+        if (name == "gpu") settings.Gpu = value; else settings.Network = value;
+        settings.Backend = null; // where commands run follows msc allow shell, not this file
+        saved.Settings = settings;
+        ConfigStore.Save(saved);
+    }
+}
+
 public sealed class MachineSettings
 {
     [JsonPropertyName("network")] public bool Network { get; set; } = true;
@@ -55,6 +69,22 @@ public sealed class MachineSettings
     public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend };
     public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId;
     public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}";
+
+    /// <summary>
+    /// What this computer runs with, chosen only here: network and GPU from config.json (msc set), and where
+    /// commands run from the shell grant (msc allow shell: directly on the computer; otherwise the container).
+    /// The space shows these and never changes them.
+    /// </summary>
+    public static MachineSettings Chosen(ConnectorConfig config)
+    {
+        var saved = (ConfigStore.Load() ?? config).Settings ?? new MachineSettings();
+        return new MachineSettings
+        {
+            Network = saved.Network,
+            Gpu = saved.Gpu,
+            Backend = Grants.Active(Grants.Shell, config.MachineId) is null ? null : HostBackend.Name,
+        };
+    }
 }
 
 public sealed class Share

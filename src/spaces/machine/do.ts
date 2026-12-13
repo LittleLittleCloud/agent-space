@@ -4,6 +4,8 @@ import type { Env } from "../../env";
 import { isLocale } from "../../i18n";
 import { commitActivity } from "../../platform/executor";
 import type { CallResult, ConnectorFrame, FinishedJob, HostInfo, MachineMethod, MachineSettings } from "./protocol";
+import { DEFAULT_MACHINE_SETTINGS } from "./protocol";
+import { machineSettingsSchema, mergeSettings } from "./settings";
 import { machineText } from "./text";
 
 /** How often the DO checks that the connector is still there while it is connected. */
@@ -85,11 +87,6 @@ export class MachineDO extends DurableObject<Env> {
     };
   }
 
-  /** Pushes new container settings to a connected connector. */
-  async configure(settings: MachineSettings): Promise<void> {
-    this.socket()?.send(JSON.stringify({ type: "config", settings }));
-  }
-
   /** Drops the connection, e.g. when the machine is removed. */
   async disconnect(reason: string): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) ws.close(4003, reason.slice(0, 120));
@@ -165,6 +162,15 @@ export class MachineDO extends DurableObject<Env> {
     }
     if (Array.isArray(info?.backends)) {
       clean.backends = info.backends.filter((b) => typeof b === "string" && /^[a-z0-9-]{1,20}$/.test(b)).slice(0, 10);
+    }
+    // msc 0.13+ reports the settings chosen at the computer (msc set, msc allow shell); the space only shows them.
+    const reported = machineSettingsSchema.safeParse(info?.settings);
+    if (reported.success && Object.keys(reported.data).length) {
+      const settings = mergeSettings(DEFAULT_MACHINE_SETTINGS, reported.data);
+      clean.settings = settings;
+      await this.env.DB.prepare("UPDATE machine SET host_info = ?, settings = ?, last_seen_at = ? WHERE id = ?")
+        .bind(JSON.stringify(clean), JSON.stringify(settings), Date.now(), machineId).run();
+      return;
     }
     await this.env.DB.prepare("UPDATE machine SET host_info = ?, last_seen_at = ? WHERE id = ?").bind(JSON.stringify(clean), Date.now(), machineId).run();
   }

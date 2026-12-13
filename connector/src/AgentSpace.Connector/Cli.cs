@@ -38,6 +38,9 @@ public static class Cli
                                  Without --for it stays on until: msc deny <kind>
           msc deny computer|browser|shell
                                  Turn it off again.
+          msc set network|gpu on|off
+                                 The work container's network access (default on) and GPU (default off).
+                                 These settings are chosen only here; the space page shows them.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
                                  macOS allows clicks and typing. macOS checks the app that starts msc.
@@ -84,6 +87,7 @@ public static class Cli
                 case "shares": ListShares(); return 0;
                 case "allow": await Allow(args); return 0;
                 case "deny": Deny(args); return 0;
+                case "set": SetSetting(args); return 0;
                 case "test": return await TestComputer(args);
                 case "jobrun": return await HostJob.Run(args);
                 case "permissions": // for doctor: what macOS allows this process (run through launchd)
@@ -240,6 +244,17 @@ public static class Cli
         return failed ? 1 : 0;
     }
 
+    /// <summary>msc set network|gpu on|off: the computer's own settings (the space only shows them).</summary>
+    private static void SetSetting(string[] args)
+    {
+        var config = ConfigStore.RequirePaired();
+        var name = args.ElementAtOrDefault(0);
+        bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
+        if (name is not ("network" or "gpu") || value is null) throw new UserError("Usage: msc set network on|off, or msc set gpu on|off");
+        Settings.Set(config, name, value.Value);
+        Console.WriteLine($"{(name == "gpu" ? "GPU" : "Network access")} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end).");
+    }
+
     private static void Deny(string[] args)
     {
         var kind = Kind(args);
@@ -299,7 +314,7 @@ public static class Cli
             Console.WriteLine("Not paired. Run: msc pair --server <url>");
             return;
         }
-        var settings = config.Settings ?? new MachineSettings();
+        var settings = MachineSettings.Chosen(config);
         Console.WriteLine($"Machine:   {config.Name} ({config.MachineId}){(config.IsRemoved ? " — removed from its space" : "")}");
         Console.WriteLine($"Server:    {config.Server}");
         Console.WriteLine($"Folder:    {Paths.WorkspaceDir(config.Name)}");

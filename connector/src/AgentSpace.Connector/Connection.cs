@@ -13,7 +13,7 @@ public sealed class Connection(ConnectorConfig initial)
     private static readonly TimeSpan Watch = TimeSpan.FromSeconds(2);
 
     private ConnectorConfig config = initial;
-    private MachineSettings settings = (initial.Settings ?? new MachineSettings()).Clone();
+    private MachineSettings settings = MachineSettings.Chosen(initial);
     private MachineSettings? pending;
     private bool sharesPending;
     private bool backendOk;
@@ -40,13 +40,6 @@ public sealed class Connection(ConnectorConfig initial)
             if (restarted) Jobs.MarkLost(before);
             settings = next.Clone();
             backendOk = true;
-            if (!(config.Settings ?? new MachineSettings()).SameAs(next))
-            {
-                var saved = ConfigStore.Load() ?? config;
-                saved.Settings = next.Clone();
-                ConfigStore.Save(saved);
-                config.Settings = next.Clone();
-            }
         }
         finally
         {
@@ -190,23 +183,26 @@ public sealed class Connection(ConnectorConfig initial)
         }
     }
 
-    private async Task OnConfig(JsonObject? next)
+    /// <summary>
+    /// msc set, msc allow / deny shell and the TUI change the settings here (config.json, local.json); apply them
+    /// (after the running jobs end) and tell the space, which only shows them.
+    /// </summary>
+    private async Task CheckSettings()
     {
-        var merged = new MachineSettings
-        {
-            Network = (bool?)next?["network"] ?? true,
-            Gpu = (bool?)next?["gpu"] ?? false,
-            Backend = (string?)next?["backend"],
-        };
-        if (backendOk && merged.SameAs(settings)) return;
+        var chosen = MachineSettings.Chosen(config);
+        if (chosen.SameAs(pending ?? settings)) return;
+        Log.Write($"settings changed here: {chosen}");
         if (Jobs.Running().Count > 0)
         {
-            pending = merged;
+            pending = chosen;
             Log.Write("new settings wait until the running jobs end");
-            return;
         }
-        pending = null;
-        await ApplySettingsChecked(merged);
+        else
+        {
+            pending = null;
+            await ApplySettingsChecked(chosen);
+        }
+        await SendHello();
     }
 
     private string grantsKey = "";
@@ -215,6 +211,7 @@ public sealed class Connection(ConnectorConfig initial)
     {
         var info = HostFacts.Info(config);
         Capabilities.Describe(info, Backend, config);
+        info["settings"] = SettingsJson(pending ?? settings); // what the computer chose; the space shows it
         grantsKey = GrantsKey();
         return Send(new JsonObject { ["type"] = "hello", ["info"] = info });
     }
@@ -252,6 +249,7 @@ public sealed class Connection(ConnectorConfig initial)
             try
             {
                 await CheckShares();
+                await CheckSettings();
                 await CheckGrants();
                 var running = Jobs.Running().Count;
                 if (sharesPending && pending is null && running == 0)
@@ -418,10 +416,7 @@ public sealed class Connection(ConnectorConfig initial)
                     case "request":
                         _ = Task.Run(() => OnRequest(frame!));
                         break;
-                    case "config":
-                        var next = frame!["settings"] as JsonObject;
-                        _ = Task.Run(() => OnConfig(next));
-                        break;
+                    // "config" frames from servers before 0.13 are ignored: settings are chosen on this computer.
                 }
             }
         }

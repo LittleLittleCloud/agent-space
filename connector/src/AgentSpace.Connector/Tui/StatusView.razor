@@ -2,7 +2,7 @@
 
 @if (Model.Config is { } config)
 {
-    var settings = config.Settings ?? new MachineSettings();
+    var settings = MachineSettings.Chosen(config);
     var state = Model.State;
     var online = state is { IsFresh: true, Connected: true };
     <Section Title="This computer">
@@ -30,6 +30,17 @@
             <Action Label="Stop" OnClick="StopAll" Primary="true" />
         </Columns>
     }
+    <Section Title="Work container">
+        <Columns>
+            <Field Label="Network" Value="@(settings.Network ? "on" : "off")" />
+            <Action Label="@(settings.Network ? "Turn off" : "Turn on")" OnClick="@(() => Flip("network", !settings.Network))" />
+        </Columns>
+        <Columns>
+            <Field Label="GPU" Value="@(settings.Gpu ? "on" : "off")" />
+            <Action Label="@(settings.Gpu ? "Turn off" : "Turn on")" OnClick="@(() => Flip("gpu", !settings.Gpu))" />
+        </Columns>
+        <Markup Content="Chosen only here; the space page shows them. With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
+    </Section>
     <Section Title="Computer, browser and shell">
         <Columns>
             <Field Label="Computer" Value="@(Grants.Describe(Grants.Active(Grants.Computer, config.MachineId)) + Used(state?.LastComputerUse))" />
@@ -101,6 +112,13 @@
             Grants.Set(kind, null);
             Model.Say($"{Grants.Label(kind)} is off.");
         }
+    });
+
+    private Task Flip(string name, bool value) => Act(() =>
+    {
+        Settings.Set(Model.Config!, name, value);
+        Model.Say($"{(name == "gpu" ? "GPU" : "Network access")} is {(value ? "on" : "off")}; the service applies it within seconds.");
+        return Task.CompletedTask;
     });
 
     private Task StopAll() => Act(() =>
