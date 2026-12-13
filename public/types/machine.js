@@ -38,45 +38,46 @@ function machineCard(machine, canManage, connector) {
   const settings = machine.host?.settings ?? machine.settings;
   const direct = settings.backend === "host";
   const windows = /windows/i.test(machine.host?.os ?? "");
-  const row = (title, value) => `<div class="setting-row">
-        <span class="text"><span class="title">${title}</span></span>
-        <span class="small muted">${value}</span>
-      </div>`;
-  const onOff = (on) => mh(on ? "on" : "off");
+  const chip = (title, value, on = false) => `<span class="chip${on ? " ok" : ""}">${title} <strong>${value}</strong></span>`;
+  const toggle = (title, on) => chip(title, mh(on ? "on" : "off"), on);
   // Computer and browser use: turned on only at the computer (msc allow computer|browser); msc reports them.
   // Connectors before computer use existed (0.10) or before the native msc can't say: shown as unknown, not off.
   const knowsCapabilities = Boolean(machine.host?.backends) && !olderVersion(machine.host?.connectorVersion, "0.10.0");
-  const capability = (where) => !knowsCapabilities ? mh("unknown") : where === "vm" ? mh("onInVm") : where === "host" ? mh("onHere") : mh("off");
-  const capabilityRows = machine.paired && machine.host
-    ? row(mh("computerUse"), capability(machine.host.computer)) + row(mh("browserUse"), capability(machine.host.browser))
-    : "";
-  const settingRows = machine.paired
-    ? row(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer"))
-      + (direct ? "" : row(mh("network"), onOff(settings.network)) + row(mh("gpu"), onOff(settings.gpu)))
-      + capabilityRows
-      + (canManage ? `<p class="small muted" style="margin:0">${mh("settingsAtComputer")}</p>` : "")
-    : "";
+  const capability = (title, where) =>
+    !knowsCapabilities ? chip(title, mh("unknown")) : where === "vm" ? chip(title, mh("onInVm"), true) : where === "host" ? chip(title, mh("onHere"), true) : toggle(title, false);
+  const chips = machine.paired
+    ? [
+        chip(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer")),
+        ...(direct ? [] : [toggle(mh("network"), settings.network), toggle(mh("gpu"), settings.gpu)]),
+        ...(machine.host ? [capability(mh("computerUse"), machine.host.computer), capability(mh("browserUse"), machine.host.browser)] : []),
+      ]
+    : [];
+  const lines = [
+    host && esc(host),
+    machine.host?.workspace && mh("folder", { path: machine.host.workspace }),
+    machine.host?.shares?.length
+      ? `${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}`
+      : machine.paired && canManage && `${mh("sharesHint")} <code>${esc(connector.command)} share &lt;folder&gt;</code>`,
+    machine.paired && canManage && machine.host && !machine.host.backends
+      ? mh("oldConnector")
+      : machine.paired && canManage && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
+        && `${mh("updateAvailable", { version: connector.latestVersion })} <code>${esc(connector.command)} update</code>`,
+  ].filter(Boolean);
+  const removeLabel = esc(`${m("remove")} ${machine.name}`);
   const actions = canManage
-    ? `<div class="form-actions">
+    ? `<div class="row" style="flex:none">
         ${machine.paired ? "" : `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>`}
-        <button type="button" class="btn sm ghost" data-remove>${icon("trash", 16)} ${mh("remove")}</button>
+        <button type="button" class="icon-btn plain" data-remove aria-label="${removeLabel}" title="${removeLabel}">${icon("trash", 16)}</button>
       </div>`
     : "";
-  return `<section class="card stack-sm" data-machine="${esc(machine.id)}">
+  return `<section class="card stack-sm" data-machine="${esc(machine.id)}" style="padding:14px 18px">
     <div class="spread">
-      <div><h2 style="margin:0">${esc(machine.name)}</h2>
-        <p class="small muted" style="margin:4px 0 0"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dot};margin-right:6px"></span>${state.label}</p></div>
+      <div class="row" style="min-width:0;gap:2px 10px"><h2 style="margin:0;min-width:0;overflow-wrap:anywhere">${esc(machine.name)}</h2>
+        <span class="small muted"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dot};margin-right:6px"></span>${state.label}</span></div>
+      ${actions}
     </div>
-    ${host ? `<p class="small muted" style="margin:0">${esc(host)}</p>` : ""}
-    ${machine.host?.workspace ? `<p class="small muted" style="margin:0">${mh("folder", { path: machine.host.workspace })}</p>` : ""}
-    ${machine.host?.shares?.length
-      ? `<p class="small muted" style="margin:0">${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}</p>`
-      : machine.paired && canManage ? `<p class="small muted" style="margin:0">${mh("sharesHint")}</p><div class="copybox"><code>${esc(connector.command)} share &lt;folder&gt;</code></div>` : ""}
-    ${machine.paired && canManage && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>`
-      : machine.paired && canManage && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
-        ? `<p class="small muted" style="margin:0">${mh("updateAvailable", { version: connector.latestVersion })}</p><div class="copybox"><code>${esc(connector.command)} update</code></div>` : ""}
-    ${settingRows}
-    ${actions}
+    ${lines.length ? `<div class="small muted" style="line-height:1.6;overflow-wrap:anywhere">${lines.map((line) => `<div>${line}</div>`).join("")}</div>` : ""}
+    ${chips.length ? `<div class="row" style="gap:6px">${chips.join("")}</div>` : ""}
   </section>`;
 }
 
@@ -146,6 +147,8 @@ function renderHome(ctx) {
     connector = data.connector;
     $("#m-list").innerHTML = machines.length
       ? machines.map((machine) => machineCard(machine, canManage, data.connector)).join("")
+        // The same for every computer, so it is said once, under the list.
+        + (canManage && machines.some((x) => x.paired) ? `<p class="small muted" style="margin:0 4px">${mh("settingsAtComputer")}</p>` : "")
       : `<section class="card list-empty">${mh("none")} ${canManage ? mh("noneOwner") : mh("noneMember")}</section>`;
   };
 
