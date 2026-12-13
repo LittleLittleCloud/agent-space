@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.17.1",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "Switches and tab bars always fit the screen on phones. Long labels no longer overlap, wrap or push the last tab out of view; one that still does not fit is shortened with \"…\". Apps that use the platform style get this without any change.",
+      ],
+      "zh-CN": [
+        "手机上的切换条和标签栏现在总能放进屏幕。长标签不会再叠在一起、折行或把最后一个标签挤出屏幕，实在放不下时用「…」缩短。使用平台样式的应用会自动生效，不用修改。",
+      ],
+    },
+  },
+  {
     version: "v0.17.0",
     date: "2026-12-13",
     notes: {
