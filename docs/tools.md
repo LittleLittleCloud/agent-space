@@ -2,7 +2,9 @@
 
 Every tool an agent can call, by space type, with the minimum role it needs. Roles are `owner` > `admin` > `member` > `viewer`.
 
-Platform tools: `list_spaces`, `set_default_space` (root only), `get_space`, `get_activity`.
+Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_tool` (root only), `get_space`, `get_activity`.
+
+`create_space` makes a space of any type, owned by the connection's user. It refuses a second space with the same type and name, so a retry is safe. MCP clients read the tool list once, so the tools of a type the user did not have before stay invisible until they reconnect; `create_space` therefore returns the new space's tools with their schemas, and `call_space_tool` runs them by name, with the same role checks.
 
 ## Feeding tools
 

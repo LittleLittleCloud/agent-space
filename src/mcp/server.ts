@@ -1,8 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { eq } from "drizzle-orm";
 import * as z from "zod/v4";
 
 import type { Env } from "../env";
+import { createDb } from "../db/client";
+import { user } from "../db/schema";
+import { LOCALES } from "../i18n";
 import { formatSpaceTime } from "../lib/time";
 import { imageContent } from "../platform/blobs";
 import { checkConnection, type McpAuthProps } from "../platform/connections";
@@ -11,6 +15,7 @@ import { clientRequestIdSchema, executeTool } from "../platform/executor";
 import { hasRole } from "../platform/roles";
 import type { Actor, SpaceRecord, SpaceTool, SpaceType } from "../platform/space-type";
 import {
+  createSpace,
   getActivity,
   listMembers,
   listSpacesForUser,
@@ -48,8 +53,43 @@ function instructions(mode: "root" | "space", spaceName?: string) {
   const common =
     "Agent Space: shared spaces that several people use through their own agents. Everyone reads and writes the same data, so always read before answering questions about the current state, and repeat every write back to the user. Call get_space first to learn who the user is in the space, the local time and how to use the space's tools. get_activity(sinceSeq) shows what changed since you last looked.";
   return mode === "root"
-    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (feeding_log_feed). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId.`
+    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (feeding_log_feed). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space of any type when the user asks for one.`
     : `${common} This connection is limited to the space "${spaceName}".`;
+}
+
+/** Creates a space owned by the connection's user and returns all an agent needs to start using it. */
+async function createSpaceForAgent(
+  env: Env,
+  userId: string,
+  input: { type: string; name: string; locale: (typeof LOCALES)[number]; timezone?: string | undefined; displayName?: string | undefined; settings?: Record<string, unknown> | undefined },
+) {
+  const type = requireSpaceType(input.type);
+  const name = input.name.trim();
+  const [mine, profile] = await Promise.all([
+    listSpacesForUser(env, userId),
+    createDb(env).select({ name: user.name, email: user.email }).from(user).where(eq(user.id, userId)).get(),
+  ]);
+  // An agent that retries after a lost answer must not leave a second space behind.
+  const same = mine.find((s) => s.type === type.id && s.role === "owner" && s.name === name);
+  if (same) {
+    throw new SpaceError("conflict", `The user already owns a ${type.id} space named "${name}". Use it, or pick another name.`, { spaceId: same.id });
+  }
+  const timezone = input.timezone ?? mine[0]?.timezone;
+  if (!timezone) throw new SpaceError("invalid_input", "Ask the user for their time zone and pass it as timezone.");
+  const displayName = input.displayName ?? (profile?.name || profile?.email || "Owner").slice(0, 40);
+  const id = await createSpace(env, userId, { type: type.id, name, timezone, displayName, locale: input.locale, settings: input.settings ?? {} });
+  return {
+    space: { id, name, type: type.id, timezone, locale: input.locale },
+    you: { displayName, role: "owner" },
+    url: `${env.APP_URL.replace(/\/$/, "")}/spaces/${id}`,
+    guide: type.agentGuide,
+    next: `Pass spaceId "${id}" to this space's tools. They are named ${type.id}_<tool>; if you cannot see them yet, use call_space_tool with the names and schemas below.`,
+    tools: type.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: z.toJSONSchema(z.object(tool.input), { io: "input", unrepresentable: "any" }),
+    })),
+  };
 }
 
 export async function handleMcpRequest(
@@ -120,6 +160,64 @@ export async function handleMcpRequest(
         respond(async () => {
           const chosen = await setDefaultSpace(env, auth.userId, spaceId);
           return { defaultSpace: { id: chosen.id, name: chosen.name, type: chosen.type } };
+        }),
+    );
+  }
+
+  /** Runs one of a space type's tools and shapes the answer; used by the typed tools and by call_space_tool. */
+  const run = async ({ space, actor }: Target, tool: SpaceTool, input: Record<string, unknown>, clientRequestId: string | undefined) => {
+    const outcome = await executeTool(env, space, actor, tool, input, clientRequestId);
+    return {
+      value: {
+        space: { id: space.id, name: space.name },
+        ...(outcome.result as object),
+        ...(outcome.seq !== undefined ? { seq: outcome.seq } : {}),
+        ...(outcome.replayed ? { replayed: true } : {}),
+      },
+      images: outcome.images?.length ? await imageContent(env, space.id, actor, outcome.images) : [],
+    };
+  };
+
+  if (!fixed) {
+    server.registerTool(
+      "create_space",
+      {
+        title: "Create a space",
+        description: `Creates a new space owned by the user and returns its id, web address, guide and tools. Only when the user asks for a new space: check list_spaces for one that already fits first. Types: ${[...spaceTypes.values()].map((t) => `${t.id} (${t.description.en})`).join(" ")}`,
+        inputSchema: {
+          type: z.enum([...spaceTypes.keys()]),
+          name: z.string().trim().min(1).max(80).describe("What members see, in the user's language."),
+          locale: z.enum(LOCALES).describe("Language of the space's activity lines and notifications: the user's language."),
+          timezone: z.string().optional().describe('IANA name, e.g. "Asia/Shanghai". Omit to use the one of the user\'s first space.'),
+          displayName: z.string().trim().min(1).max(40).optional().describe("The user's name in this space. Omit to use their account name."),
+          settings: z.record(z.string(), z.unknown()).optional().describe("Type-specific settings. Omit for the defaults."),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      async (input) => respond(() => createSpaceForAgent(env, auth.userId, input)),
+    );
+
+    // Clients read the tool list once, so the tools of a type the user just got are missing until they reconnect.
+    server.registerTool(
+      "call_space_tool",
+      {
+        title: "Call a space's tool by name",
+        description: "Runs any tool of a space, for a space whose own tools you cannot see yet, such as one create_space just made. Prefer the typed tools when you have them.",
+        inputSchema: {
+          spaceId: z.string(),
+          tool: z.string().describe("Name without the type prefix, as create_space lists it, e.g. write_app_file."),
+          args: z.record(z.string(), z.unknown()).optional().describe("The tool's arguments, matching its input schema."),
+          clientRequestId: clientRequestIdSchema.optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ spaceId, tool: name, args, clientRequestId }) =>
+        respondWithImages(async () => {
+          const found = await load(spaceId);
+          const type = requireSpaceType(found.space.type);
+          const tool = type.tools.find((t) => t.name === name || toolName(type, t) === name);
+          if (!tool) throw new SpaceError("invalid_input", `${type.id} spaces have no tool "${name}". They have: ${type.tools.map((t) => t.name).join(", ")}.`);
+          return run(found, tool, args ?? {}, tool.kind === "read" ? undefined : clientRequestId);
         }),
     );
   }
@@ -206,20 +304,12 @@ export async function handleMcpRequest(
         async (raw: Record<string, unknown>) =>
           respondWithImages(async () => {
             const { spaceId, clientRequestId, ...input } = raw as { spaceId?: string; clientRequestId?: string };
-            const { space, actor } = await target(type.id, spaceId);
+            const found = await target(type.id, spaceId);
+            const { space } = found;
             if (space.type !== type.id) {
               throw new SpaceError("invalid_input", `"${space.name}" is a ${space.type} space; ${toolName(type, tool)} works on ${type.id} spaces.`);
             }
-            const outcome = await executeTool(env, space, actor, tool, input, clientRequestId);
-            return {
-              value: {
-                space: { id: space.id, name: space.name },
-                ...(outcome.result as object),
-                ...(outcome.seq !== undefined ? { seq: outcome.seq } : {}),
-                ...(outcome.replayed ? { replayed: true } : {}),
-              },
-              images: outcome.images?.length ? await imageContent(env, space.id, actor, outcome.images) : [],
-            };
+            return run(found, tool, input, clientRequestId);
           }),
       );
     }

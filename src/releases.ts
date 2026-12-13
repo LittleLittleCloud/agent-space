@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.15.0",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "Your agent can now create spaces. Connected to the address for all your spaces, just ask: \"make a lunch vote app\" or \"start a ledger for our family\". It works for every space type, and the agent can use the new space right away. Reconnect your agent once to get this. Agents you already allowed to use all your spaces can create spaces too.",
+      ],
+      "zh-CN": [
+        "现在可以让 agent 新建空间了。用「所有空间」的地址连接后，直接说「做一个午饭投票应用」或「给我们家建一个账本」就行。所有空间类型都支持，建好后 agent 马上就能使用。已连接的 agent 需要重新连接一次才能看到这个功能；之前授权过「所有空间」的 agent 也可以新建空间。",
+      ],
+    },
+  },
+  {
     version: "v0.14.0",
     date: "2026-12-13",
     notes: {
