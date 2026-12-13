@@ -15,8 +15,11 @@ export type AppReply<T> = { ok: true; value: T } | { ok: false; error: { code: E
 export const APP_FILES = ["actions.js", "index.html"] as const;
 export type AppFile = (typeof APP_FILES)[number];
 
-/** version counts publishes of any file. */
-export type AppInfo = { version: number; pageVersion: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
+/** The page as its owner is trying it out: kept next to the live files, numbered on its own, gone once any page is published. */
+const DRAFT = "index.html#draft";
+
+/** version counts publishes of any file. draft: the number of the page's draft, 0 if there is none. */
+export type AppInfo = { version: number; pageVersion: number; draft: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
 
 /** How a scheduled run went. Kept until the action's next one, so asking again gets the same answer instead of a second run. */
 export type ScheduledOutcome = { dueAt: number; error: { code: ErrorCode; message: string } | null; notice: CodeNotice | null };
@@ -40,14 +43,14 @@ export class AppSpaceDO extends DurableObject<Env> {
       sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
       // The live files. version: the app version that published this one.
       sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys. scheduled:<action>: its last ScheduledOutcome, as JSON.
+      // version: publishes so far. actions: what actions.js exports, as JSON. draft: page drafts so far. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys. scheduled:<action>: its last ScheduledOutcome, as JSON.
       sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
       this.ready = true;
     }
     return this.ctx.storage.sql;
   }
 
-  private meta(name: "version" | "seq" | "bytes" | "runs" | "fetches" | "writes"): number {
+  private meta(name: "version" | "draft" | "seq" | "bytes" | "runs" | "fetches" | "writes"): number {
     return Number(this.sql.exec<{ value: number }>("SELECT value FROM meta WHERE name = ?", name).toArray()[0]?.value ?? 0);
   }
 
@@ -80,7 +83,7 @@ export class AppSpaceDO extends DurableObject<Env> {
     this.setMeta("fetches", fetches + 1);
   }
 
-  private file(path: AppFile) {
+  private file(path: AppFile | typeof DRAFT) {
     return this.sql.exec<{ content: string; version: number }>("SELECT content, version FROM file WHERE path = ?", path).toArray()[0] ?? null;
   }
 
@@ -109,6 +112,7 @@ export class AppSpaceDO extends DurableObject<Env> {
     return {
       version: this.meta("version"),
       pageVersion: this.file("index.html")?.version ?? 0,
+      draft: this.file(DRAFT)?.version ?? 0,
       actions: this.actions(),
       stateSeq: this.meta("seq"),
       runsToday: this.runsToday(),
@@ -120,20 +124,66 @@ export class AppSpaceDO extends DurableObject<Env> {
     return { version: this.meta("version"), content: this.file(path)?.content ?? null };
   }
 
+  readDraft(): { draft: number; content: string | null } {
+    const file = this.file(DRAFT);
+    return { draft: file?.version ?? 0, content: file?.content ?? null };
+  }
+
+  private save(path: AppFile | typeof DRAFT, content: string, version: number, userId: string) {
+    this.sql.exec("INSERT OR REPLACE INTO file (path, content, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)", path, content, version, userId, Date.now());
+  }
+
+  private checkVersion(expected: number | null) {
+    const current = this.meta("version");
+    if (expected !== null && expected !== current) {
+      throw new SpaceError("conflict", `The live version is ${current}, not ${expected}. Read the file again and redo the change.`, { version: current });
+    }
+    return current;
+  }
+
+  /** Makes a page live, and the draft void: it was made from the page before. Call inside a transaction. */
+  private savePage(content: string, userId: string): number {
+    const version = this.meta("version") + 1;
+    this.save("index.html", content, version, userId);
+    this.sql.exec("DELETE FROM file WHERE path = ?", DRAFT);
+    this.setMeta("version", version);
+    return version;
+  }
+
+  /** Keeps a page for its owner to look at, in place of the last draft. Members see no change. */
+  saveDraft(content: string, userId: string, expectedVersion: number | null) {
+    return this.inTurn(() => {
+      const version = this.checkVersion(expectedVersion);
+      const draft = this.meta("draft") + 1;
+      this.ctx.storage.transactionSync(() => {
+        this.save(DRAFT, content, draft, userId);
+        this.setMeta("draft", draft);
+      });
+      return { version, draft };
+    });
+  }
+
+  /** Makes draft number `draft` live: the one the owner saw, or nothing. */
+  publishDraft(draft: number, userId: string) {
+    return this.inTurn(() => {
+      const file = this.file(DRAFT);
+      if (!file) throw new SpaceError("not_found", "There is no draft: it was published, or another page was.");
+      if (file.version !== draft) throw new SpaceError("conflict", `The draft is now number ${file.version}, not ${draft}. Look at it before publishing.`, { draft: file.version });
+      return { version: this.ctx.storage.transactionSync(() => this.savePage(file.content, userId)), actions: this.actions() };
+    });
+  }
+
   /** Makes a file live; actions.js is checked in the sandbox first. `expectedVersion` refuses to overwrite what the caller has not seen. */
   publish(spaceId: string, path: AppFile, content: string, userId: string, expectedVersion: number | null) {
     return this.inTurn(async () => {
-      const current = this.meta("version");
-      if (expectedVersion !== null && expectedVersion !== current) {
-        throw new SpaceError("conflict", `The live version is ${current}, not ${expectedVersion}. Read the file again and redo the change.`, { version: current });
+      const current = this.checkVersion(expectedVersion);
+      if (path === "index.html") {
+        return { version: this.ctx.storage.transactionSync(() => this.savePage(content, userId)), actions: this.actions() };
       }
-      let actions = this.actions();
-      if (path === "actions.js") {
-        this.countRun();
-        actions = await describeCode(this.env, spaceId, content);
-      }
+      this.countRun();
+      const actions = await describeCode(this.env, spaceId, content);
       this.ctx.storage.transactionSync(() => {
-        this.sql.exec("INSERT OR REPLACE INTO file (path, content, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)", path, content, current + 1, userId, Date.now());
+        this.save(path, content, current + 1, userId);
         this.setMeta("actions", JSON.stringify(actions));
         this.setMeta("version", current + 1);
       });

@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.17.0",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "An app's page can now look like the rest of Agent Space: the same colors, cards, lists, buttons and dark mode. Apps you already have keep their look until the owner's agent updates the page; just ask it to use the platform style.",
+        "The owner can look at a new version of an app's page before anyone else does. The agent saves a draft and gives you a link; press Publish there when you are happy with it. Buttons in a draft change real data.",
+        "Opening a link to a space while signed out now takes you to exactly that link after you sign in.",
+        "Agents connected before this release may need to reconnect once to use drafts.",
+      ],
+      "zh-CN": [
+        "应用的页面现在可以和 Agent Space 的其他页面保持同样的外观：同样的颜色、卡片、列表、按钮和深色模式。已有的应用外观不变，让所有者的 agent 把页面改用平台样式就行。",
+        "应用页面的新版本，所有者可以先看再发布。agent 会存一份草稿并给你链接，满意后点「发布」，其他人才会看到。注意：草稿里的按钮会改动真实数据。",
+        "没登录时打开空间里的链接，登录后会准确回到那个链接。",
+        "之前已连接的 agent 可能需要重新连接一次，才能使用草稿。",
+      ],
+    },
+  },
+  {
     version: "v0.16.0",
     date: "2026-12-13",
     notes: {

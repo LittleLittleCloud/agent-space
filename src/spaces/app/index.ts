@@ -29,7 +29,7 @@ const listActions: ReadTool<{}> = {
   kind: "read",
   name: "list_actions",
   title: "List the app's actions",
-  description: "The actions the user may call in this app, each with its description, the JSON Schema of its arguments, the hosts it contacts and, if it runs by itself, its schedule: the next run (null: paused after repeated failures until the owner publishes again), the last one and why it failed. Times are in the space's time zone. pageVersion is 0 while the app has no page.",
+  description: "The actions the user may call in this app, each with its description, the JSON Schema of its arguments, the hosts it contacts and, if it runs by itself, its schedule: the next run (null: paused after repeated failures until the owner publishes again), the last one and why it failed. Times are in the space's time zone. pageVersion is 0 while the app has no page. draft (owner only) is the number of the page's draft, 0 if there is none.",
   input: {},
   minRole: "viewer",
   async run(ctx) {
@@ -38,6 +38,7 @@ const listActions: ReadTool<{}> = {
     return {
       version: app.version,
       pageVersion: app.pageVersion,
+      draft: ctx.actor.role === "owner" ? app.draft : 0,
       stateSeq: app.stateSeq,
       runsToday: app.runsToday,
       runsPerDay: APP_LIMITS.runsPerDay,
@@ -106,35 +107,62 @@ const getState: ReadTool<typeof stateInput> = {
   },
 };
 
-const readFile: ReadTool<{ path: typeof path }> = {
+const readInput = { path, draft: z.boolean().optional().describe("index.html only: the draft instead of the live page.") };
+
+const readFile: ReadTool<typeof readInput> = {
   kind: "read",
   name: "read_app_file",
   title: "Read the app's files",
   description: "The live source of one of the app's files (null if it has none), with the app's version.",
-  input: { path },
+  input: readInput,
   minRole: "owner",
   async run(ctx, input) {
-    return { path: input.path, ...(await appStub(ctx.env, ctx.space.id).readFile(input.path)) };
+    const stub = appStub(ctx.env, ctx.space.id);
+    const file = await stub.readFile(input.path);
+    if (!input.draft) return { path: input.path, ...file };
+    onlyPage(input.path);
+    return { path: input.path, version: file.version, ...(await stub.readDraft()) };
   },
 };
+
+function onlyPage(file: string) {
+  if (file !== "index.html") throw new SpaceError("invalid_input", "Only index.html can have a draft.");
+}
+
+/** The activity line of a file that went live. */
+const publishedLine = (ctx: ToolContext, file: string, published: { version: number; actions: { name: string }[] }) => ({
+  entityType: "file",
+  entityId: file,
+  action: "publish",
+  summary: text(ctx).published(ctx.actor.displayName, file, published.version),
+  data: { after: { version: published.version, actions: published.actions.map((a) => a.name) } },
+});
 
 const writeInput = {
   path,
   content: z.string().min(1).max(APP_LIMITS.pageBytes).describe("The whole file."),
   expectedVersion: z.number().int().min(0).optional().describe("The version read_app_file returned. Refused if someone published since."),
+  draft: z.boolean().optional().describe("index.html only: keep it as a draft that only the owner can open, instead of publishing it. Replaces the last draft."),
 };
 
 const writeFile: ActionTool<typeof writeInput> = {
   kind: "action",
   name: "write_app_file",
   title: "Publish one of the app's files",
-  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns. actions.js is checked first: code that does not load is refused and the old version stays. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
+  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns, unless it is a draft: then give the user previewUrl to look at, and publish it with publish_draft. actions.js is checked first: code that does not load is refused and the old version stays. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
   input: writeInput,
   minRole: "owner",
   destructive: true,
   async run(ctx, input) {
     if (input.path === "index.html" && new TextEncoder().encode(input.content).length > APP_LIMITS.pageBytes) {
       throw new SpaceError("payload_too_large", `The page is larger than ${APP_LIMITS.pageBytes / 1024} KB.`);
+    }
+    if (input.draft) {
+      onlyPage(input.path);
+      const saved = unwrap(await appStub(ctx.env, ctx.space.id).saveDraft(input.content, ctx.actor.userId, input.expectedVersion ?? null));
+      const previewUrl = new URL(`/spaces/${ctx.space.id}?draft`, ctx.env.APP_URL).toString();
+      // Nothing changed for the members yet.
+      return { result: { path: input.path, ...saved, previewUrl }, activity: null };
     }
     const published = unwrap(await appStub(ctx.env, ctx.space.id).publish(ctx.space.id, input.path, input.content, ctx.actor.userId, input.expectedVersion ?? null));
     if (input.path === "actions.js") {
@@ -147,14 +175,24 @@ const writeFile: ActionTool<typeof writeInput> = {
     }
     return {
       result: { path: input.path, ...published },
-      activity: {
-        entityType: "file",
-        entityId: input.path,
-        action: "publish",
-        summary: text(ctx).published(ctx.actor.displayName, input.path, published.version),
-        data: { after: { version: published.version, actions: published.actions.map((a) => a.name) } },
-      },
+      activity: publishedLine(ctx, input.path, published),
     };
+  },
+};
+
+const draftInput = { draft: z.number().int().min(1).describe("The draft's number, from write_app_file or list_actions. Refused if there is a newer one.") };
+
+const publishDraft: ActionTool<typeof draftInput> = {
+  kind: "action",
+  name: "publish_draft",
+  title: "Publish the page's draft",
+  description: "Makes the draft of index.html live for every member. Call it once the user has looked at the preview and agreed; they can also publish it there themselves.",
+  input: draftInput,
+  minRole: "owner",
+  destructive: true,
+  async run(ctx, input) {
+    const published = unwrap(await appStub(ctx.env, ctx.space.id).publishDraft(input.draft, ctx.actor.userId));
+    return { result: { path: "index.html", ...published }, activity: publishedLine(ctx, "index.html", published) };
   },
 };
 
@@ -219,11 +257,12 @@ export const appSpace = defineSpaceType({
     "Write the page for phones first, escape state before putting it in HTML (other members wrote it; prefer textContent), and hide controls the viewer's role cannot use.",
     "Publish actions.js before an index.html that needs its new actions.",
     "Every member can read all of the state with get_state, viewers included: do not store secrets in it (an API key belongs in actions.js, which only the owner can read). Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
-    "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. It goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
+    "Let the user see a page before members do: write_app_file with draft: true, give them previewUrl, and publish_draft when they agree. If you can open the link in a browser where they are signed in, look at it yourself first, at phone width and in dark mode. Publish directly only for a small fix or when they ask. The draft uses the live actions and the real state, so its buttons change real data; publish actions.js first if the draft needs new actions, and keep the live page working with them.",
+    "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. actions.js goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
   ].join("\n"),
   blobs: { kinds: BLOB_KINDS },
   settingsSchema: z.object({}),
-  tools: [listActions, callAction, getState, uploadFile, getFile, readFile, writeFile],
+  tools: [listActions, callAction, getState, uploadFile, getFile, readFile, writeFile, publishDraft],
   // Code and state live in the space's AppSpaceDO.
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM app_schedule WHERE space_id = ?").bind(spaceId)],
   purgeSpaceData: (env, spaceId) => appStub(env, spaceId).purge(),

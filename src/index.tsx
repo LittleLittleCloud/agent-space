@@ -92,7 +92,8 @@ const PLATFORM_VIEWS = ["activity", "settings"];
 
 async function spacePage(c: Context<{ Bindings: Env }>, view: string) {
   const user = await getSessionUser(c.env, c.req.raw.headers);
-  if (!user) return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
+  // With the query: a draft's link is /spaces/:id?draft.
+  if (!user) return c.redirect(`/login?next=${encodeURIComponent(c.req.path + new URL(c.req.url).search)}`);
   const spaceId = c.req.param("spaceId")!;
   const spaces = await listSpacesForUser(c.env, user.id);
   if (view !== "home") {

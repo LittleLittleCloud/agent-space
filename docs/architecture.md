@@ -42,6 +42,7 @@ An `app` space runs JavaScript its owner wrote ([#77](https://github.com/LittleL
   - Its first element is a policy that blocks all network access (`PAGE_CSP` in `src/spaces/app/routes.ts`), and the space page's `frame-src 'none'` stops it from navigating away.
   - It reaches the app only through `window.app`: messages to the surrounding page, which calls `call_action` and `get_state` of this one space as the signed-in member.
   - A page that contains `<meta name="app-style" content="platform">` gets `public/styles.css` and `public/app-page.css` inlined ahead of it (`src/spaces/app/page-style.ts`), so it looks like the rest of the site. Published apps depend on the classes and variables the agent guide names; do not rename them.
+  - A page can wait as a draft (`write_app_file` with `draft: true`, kept in `AppSpaceDO`). The owner opens it at `/spaces/:id?draft`, in the same sandbox, and publishes it there or through `publish_draft`. It runs against the live actions and the real state. Publishing any page removes the draft.
   - Known gap: browsers have no working switch for WebRTC, so a page written to leak could still send out what its viewer can read in the app.
 - **Deleting a space:** `deleteSpaceData` covers D1 only. A type that keeps data elsewhere adds `purgeSpaceData`, which runs from the queue after the delete and is retried by the cron sweep (`src/platform/purge.ts`).
 
