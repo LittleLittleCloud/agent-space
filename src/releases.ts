@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.13.2",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: the computers' cards are much more compact. Settings are a row of small labels with the ones that are on highlighted, the status sits next to the name, and Remove is an icon in the corner.",
+      ],
+      "zh-CN": [
+        "共享电脑：电脑卡片紧凑了很多。设置变成一排小标签，打开的会高亮；在线状态放到名字旁边，「移除」变成右上角的图标。",
+      ],
+    },
+  },
+  {
     version: "v0.13.1",
     date: "2026-12-12",
     notes: {
