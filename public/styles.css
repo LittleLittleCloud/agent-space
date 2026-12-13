@@ -366,5 +366,10 @@ dialog.sheet::backdrop { background: var(--overlay); }
 /* Sign-in code */
 .field input.code-input { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 26px; letter-spacing: 0.4em; text-align: center; height: auto; padding: 12px; }
 
-/* App spaces: the owner's page, sandboxed ------------------------------------ */
-.app-frame { display: block; width: 100%; height: max(420px, calc(100dvh - 190px)); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+/* App spaces: home is the owner's page, edge to edge; only that page scrolls ---- */
+body[data-type="app"][data-view="home"] .shell { min-height: 0; height: 100dvh; }
+body[data-type="app"][data-view="home"] .content { max-width: none; padding: 0; min-height: 0; flex: 1 1 0; display: flex; }
+body[data-type="app"][data-view="home"] .site-footer { display: none; }
+body[data-type="app"][data-view="home"] #space { flex: 1 1 auto; min-width: 0; display: flex; }
+body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; padding: 16px; }
+.app-frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--surface); }

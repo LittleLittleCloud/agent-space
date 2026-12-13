@@ -1,4 +1,4 @@
-// App space type: the owner's page in a sandboxed frame, and what the app can do.
+// App space type: home is the owner's page in a sandboxed frame; the Actions tab lists what the app can do.
 // The frame's other end is the bridge in src/spaces/app/routes.ts; strings come from src/spaces/app/text.ts.
 import { $, api, esc, t, th, toast, tool } from "../lib.js";
 
@@ -14,18 +14,8 @@ export function setup(ctx) {
 
 const load = (spaceId) => tool(spaceId, "list_actions");
 
-function aboutHtml(app, isOwner) {
-  if (!app.version) return `<section class="card stack-sm"><h2 style="margin:0">${mh("emptyTitle")}</h2><p class="muted" style="margin:0">${mh(isOwner ? "emptyOwner" : "emptyMember")}</p></section>`;
-  const rows = app.actions
-    .map((a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span><span class="meta" style="white-space:normal">${esc(a.description)}</span>${a.hosts?.length ? `<span class="meta" style="white-space:normal">${mh("contacts", { hosts: a.hosts.join(", ") })}</span>` : ""}</span></div>`)
-    .join("");
-  return `<section class="card stack-sm">
-    <div><h2 style="margin:0">${mh("actions")}</h2><p class="small muted" style="margin:0">${mh("actionsHint")}</p></div>
-    <div class="list">${rows || `<div class="list-empty">${mh("noActions")}</div>`}</div>
-    ${!app.pageVersion && isOwner ? `<p class="small muted" style="margin:0">${mh("noPageOwner")}</p>` : ""}
-    <p class="small muted" style="margin:0">${mh("version", { version: app.version })} · ${mh("runs", { runs: app.runsToday, limit: app.runsPerDay })}</p>
-  </section>`;
-}
+const emptyHtml = (ctx) =>
+  `<section class="card stack-sm"><h2 style="margin:0">${mh("emptyTitle")}</h2><p class="muted" style="margin:0">${mh(ctx.you.role === "owner" ? "emptyOwner" : "emptyMember")}</p></section>`;
 
 /** Answers the page's requests with this space's tools, as the signed-in member. Nothing else is reachable from it. */
 function connect(frame, spaceId) {
@@ -67,29 +57,25 @@ function connect(frame, spaceId) {
   return { seen };
 }
 
+/** The app fills the page (see "App spaces" in styles.css), so there is no heading of ours above it. */
 function renderHome(ctx) {
-  const isOwner = ctx.you.role === "owner";
-  ctx.root.innerHTML = `<div class="stack">
-    <div class="page-head"><div><h1>${esc(ctx.space.name)}</h1></div></div>
-    <div id="app-page"></div>
-    <div id="app-about" style="max-width:760px"><div class="skeleton" style="height:120px"></div></div>
-  </div>`;
   let shown = 0;
   let page = null;
   return {
     async refresh() {
       const app = await load(ctx.spaceId);
-      $("#app-about").innerHTML = aboutHtml(app, isOwner);
-      if (app.pageVersion && !shown) {
+      if (!app.pageVersion) {
+        ctx.root.innerHTML = `<div class="stack">${emptyHtml(ctx)}</div>`;
+      } else if (!shown) {
+        shown = app.pageVersion;
         const frame = document.createElement("iframe");
         // Never allow-same-origin: with it the owner's code would act as the member, in all their spaces.
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.title = ctx.space.name;
         frame.className = "app-frame";
-        shown = app.pageVersion;
         frame.srcdoc = (await api(`/api/spaces/${ctx.spaceId}/app/page`)).html;
         page = connect(frame, ctx.spaceId);
-        $("#app-page").replaceChildren(frame);
+        ctx.root.replaceChildren(frame);
       } else if (app.pageVersion > shown) {
         // Not reloaded by itself: the member may be typing.
         shown = app.pageVersion;
@@ -100,7 +86,26 @@ function renderHome(ctx) {
   };
 }
 
-export const views = { home: renderHome };
+function renderActions(ctx) {
+  ctx.root.innerHTML = `<div class="stack" style="max-width:760px">
+    <div class="page-head"><div><h1>${mh("view.actions")}</h1><p class="sub">${mh("actionsHint")}</p></div></div>
+    <section class="card flush"><div class="list" id="actions"><div class="list-empty">${th("common.loading")}</div></div></section>
+    <p class="small muted" id="app-usage" style="margin:0"></p>
+  </div>`;
+  return {
+    async refresh() {
+      const app = await load(ctx.spaceId);
+      const line = (text) => `<span class="meta" style="white-space:normal">${text}</span>`;
+      const rows = app.actions.map(
+        (a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span>${line(esc(a.description))}${a.hosts.length ? line(mh("contacts", { hosts: a.hosts.join(", ") })) : ""}</span></div>`,
+      );
+      $("#actions").innerHTML = rows.join("") || `<div class="list-empty">${mh("noActions")}</div>`;
+      $("#app-usage").textContent = `${m("version", { version: app.version })} · ${m("runs", { runs: app.runsToday, limit: app.runsPerDay })}`;
+    },
+  };
+}
+
+export const views = { home: renderHome, actions: renderActions };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId) {

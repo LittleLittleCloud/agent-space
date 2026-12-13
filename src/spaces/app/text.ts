@@ -15,13 +15,12 @@ export const appText = {
 /** Strings for the app space page (public/types/app.js reads them as `types.app.<key>`). */
 const en = {
   title: "App",
-  emptyTitle: "No code yet",
+  emptyTitle: "Nothing here yet",
   emptyOwner: "Connect your agent to this space and tell it what the app should do. It writes the code and publishes it here.",
   emptyMember: "The owner has not published this app yet.",
-  actions: "Actions",
-  actionsHint: "Your agent can run these too.",
+  "view.actions": "Actions",
+  actionsHint: "What this app can do. Its page uses these, and your agent can run them too.",
   contacts: "Contacts: {hosts}",
-  noPageOwner: "This app has no page yet. Ask your agent to write one (index.html).",
   newVersion: "The app was updated.",
   reload: "Reload",
   busy: "Too many requests from this page at once.",
@@ -34,13 +33,12 @@ const en = {
 
 const zh: typeof en = {
   title: "应用",
-  emptyTitle: "还没有代码",
+  emptyTitle: "还没有内容",
   emptyOwner: "把你的 agent 连接到这个空间，告诉它应用要做什么，它会写好代码并发布到这里。",
   emptyMember: "所有者还没有发布这个应用。",
-  actions: "操作",
-  actionsHint: "你的 agent 也能执行这些操作。",
+  "view.actions": "操作",
+  actionsHint: "这个应用能做的事。应用页面会用到它们，你的 agent 也能执行。",
   contacts: "会访问：{hosts}",
-  noPageOwner: "这个应用还没有页面，可以让你的 agent 写一个（index.html）。",
   newVersion: "应用有新版本。",
   reload: "重新加载",
   busy: "这个页面同时发出的请求太多了。",

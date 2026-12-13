@@ -152,9 +152,10 @@ export const appSpace = defineSpaceType({
     "zh-CN": "让 agent 帮你写一个小应用：有自己的页面、操作和数据，所有成员和他们的 agent 都能用。",
   },
   uiMessages: appUiMessages,
+  webViews: ["actions"],
   agentGuide: [
     "This space is one small app. Its owner writes the code; members use it through actions. Start with list_actions, then call_action. get_state reads what the app stored.",
-    "An app is two files: actions.js (what it can do) and index.html (the page members see on the space's web page). In actions.js every named export is an action: { description, minRole, input, run }. description is required. minRole is viewer, member (the default), admin or owner. input is a JSON Schema with type \"object\" (no pattern and no $ref); leave it out for an action without arguments.",
+    "An app always has two files; until index.html is published, members see an empty page. They are actions.js (what it can do) and index.html (the space's home page). In actions.js every named export is an action: { description, minRole, input, run }. description is required. minRole is viewer, member (the default), admin or owner. input is a JSON Schema with type \"object\" (no pattern and no $ref); leave it out for an action without arguments.",
     'Example: export const vote = { description: "Vote for an option", input: { type: "object", properties: { option: { type: "string" } }, required: ["option"] }, async run({ option }, ctx) { const votes = (await ctx.state.get("votes")) ?? {}; votes[option] = (votes[option] ?? 0) + 1; await ctx.state.set("votes", votes); return votes; } };',
     `run(args, ctx) gets ctx.viewer ({ userId, name, role }) and ctx.state: await get(key), set(key, value), delete(key), list(prefix, { limit }) → [{ key, value }]. Values are JSON, up to ${APP_LIMITS.valueBytes / 1024} KB each and ${APP_LIMITS.stateBytes / 1024 / 1024} MB in all. Keep lists as one key per item ("todo:<id>"), not one big array.`,
     "Actions run one at a time. If run throws, nothing it wrote is saved, and the message of the error is what the caller sees. Keep data only in ctx.state: variables outside run may vanish or survive between calls.",
