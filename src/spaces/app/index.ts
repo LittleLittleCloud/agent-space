@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 
 import type { Env } from "../../env";
 import { CODE_LIMITS } from "../../platform/code-runner";
+import { FETCH_LIMITS } from "../../platform/outbound";
 import { SpaceError } from "../../platform/errors";
 import { hasRole } from "../../platform/roles";
 import { type ActionTool, defineSpaceType, type ReadTool, type ToolContext } from "../../platform/space-type";
@@ -29,7 +30,7 @@ const listActions: ReadTool<{}> = {
   kind: "read",
   name: "list_actions",
   title: "List the app's actions",
-  description: "The actions the user may call in this app, each with its description and the JSON Schema of its arguments. pageVersion is 0 while the app has no page.",
+  description: "The actions the user may call in this app, each with its description the JSON Schema of its arguments and the hosts it contacts. pageVersion is 0 while the app has no page.",
   input: {},
   minRole: "viewer",
   async run(ctx) {
@@ -157,12 +158,13 @@ export const appSpace = defineSpaceType({
     'Example: export const vote = { description: "Vote for an option", input: { type: "object", properties: { option: { type: "string" } }, required: ["option"] }, async run({ option }, ctx) { const votes = (await ctx.state.get("votes")) ?? {}; votes[option] = (votes[option] ?? 0) + 1; await ctx.state.set("votes", votes); return votes; } };',
     `run(args, ctx) gets ctx.viewer ({ userId, name, role }) and ctx.state: await get(key), set(key, value), delete(key), list(prefix, { limit }) → [{ key, value }]. Values are JSON, up to ${APP_LIMITS.valueBytes / 1024} KB each and ${APP_LIMITS.stateBytes / 1024 / 1024} MB in all. Keep lists as one key per item ("todo:<id>"), not one big array.`,
     "Actions run one at a time. If run throws, nothing it wrote is saved, and the message of the error is what the caller sees. Keep data only in ctx.state: variables outside run may vanish or survive between calls.",
-    `Actions have no network, no npm packages and ${CODE_LIMITS.cpuMs} ms of CPU. When the app needs outside data or a language model, fetch or think yourself and pass the result to an action.`,
+    `An action that needs outside data lists the hosts: hosts: ["api.example.com"] next to description, then const res = await ctx.fetch("https://api.example.com/...", { method, headers, body }) inside run; res is a normal Response. Only https, GET and POST, exact host names (redirects must stay on listed hosts), text bodies. Up to ${FETCH_LIMITS.perCall} requests and ${CODE_LIMITS.networkWallMs / 1000} s per call, ${FETCH_LIMITS.responseBytes / 1024 / 1024} MB per response, ${APP_LIMITS.fetchesPerDay} requests a day. Other calls wait while one runs, so split long work over several calls and cache results in ctx.state. Members see which hosts an action contacts. A request that was sent is not undone when run throws.`,
+    `Actions have no other network access, no npm packages and ${CODE_LIMITS.cpuMs} ms of CPU (waiting for the network does not count). There is no timer and no language model: you run an action on the user's behalf, and you do the thinking and pass the result to an action.`,
     `index.html is one self-contained page, up to ${APP_LIMITS.pageBytes / 1024} KB: inline <style> and <script>, images as data: URLs. It runs in a sandbox: nothing loads from the network (no CDN, fonts or fetch), and there is no localStorage, alert, confirm, popup or link to other sites.`,
     "The page talks to the app through window.app, ready before its scripts run: app.viewer ({ userId, name, role }) and app.locale; await app.call(action, args) returns the action's result or throws an Error with its message; await app.state({ keys: [...] }) or app.state({ prefix, limit }) returns { key: value }; app.onChange(fn) runs fn when anyone changed the state (checked every 30 s, and right after this page's own calls). Typical page: define render() using app.state, call it once, and pass it to app.onChange.",
     "Write the page for phones first, support dark mode with prefers-color-scheme, escape state before putting it in HTML (other members wrote it; prefer textContent), and hide controls the viewer's role cannot use.",
     "Publish actions.js before an index.html that needs its new actions.",
-    "Every member can read all of the state with get_state, viewers included: do not store secrets in it. Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
+    "Every member can read all of the state with get_state, viewers included: do not store secrets in it (an API key belongs in actions.js, which only the owner can read). Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
     "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. It goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
   ].join("\n"),
   settingsSchema: z.object({}),

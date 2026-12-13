@@ -13,6 +13,8 @@ export const APP_LIMITS = {
   listMax: 1000,
   /** Calls and publishes per app and UTC day. */
   runsPerDay: 2000,
+  /** Requests its actions may make per UTC day. */
+  fetchesPerDay: 10_000,
 } as const;
 
 export type StateRow = { key: string; json: string };

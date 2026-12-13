@@ -17,7 +17,7 @@ const load = (spaceId) => tool(spaceId, "list_actions");
 function aboutHtml(app, isOwner) {
   if (!app.version) return `<section class="card stack-sm"><h2 style="margin:0">${mh("emptyTitle")}</h2><p class="muted" style="margin:0">${mh(isOwner ? "emptyOwner" : "emptyMember")}</p></section>`;
   const rows = app.actions
-    .map((a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span><span class="meta" style="white-space:normal">${esc(a.description)}</span></span></div>`)
+    .map((a) => `<div class="list-row divided"><span class="text"><span class="title">${esc(a.name)}</span><span class="meta" style="white-space:normal">${esc(a.description)}</span>${a.hosts?.length ? `<span class="meta" style="white-space:normal">${mh("contacts", { hosts: a.hosts.join(", ") })}</span>` : ""}</span></div>`)
     .join("");
   return `<section class="card stack-sm">
     <div><h2 style="margin:0">${mh("actions")}</h2><p class="small muted" style="margin:0">${mh("actionsHint")}</p></div>

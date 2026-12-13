@@ -28,10 +28,12 @@ An `app` space runs JavaScript its owner wrote ([#77](https://github.com/LittleL
 
 | Part | Does |
 | --- | --- |
-| `src/platform/code-runner.ts` (platform) | The only place that loads a [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/): no network, no bindings, 50 ms CPU and 10 s in all per call. Reads the exported actions at publish, validates arguments, counts runs per space and day in `code_usage`. Stores neither code nor state. |
+| `src/platform/code-runner.ts` (platform) | The only place that loads a [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/): no network of its own, no bindings, 50 ms CPU and 10 s in all per call (20 s for an action with `hosts`). Reads the exported actions at publish, validates arguments, counts runs per space and day in `code_usage`. Stores neither code nor state. |
+| `src/platform/outbound.ts` (platform) | `ctx.fetch`: makes the request for the code if it goes to a host the action declared (`hosts`). https only, every redirect checked, capped per call and per day, counted in `code_usage`. |
 | `AppSpaceDO` (`src/spaces/app/do.ts`, one per space) | Keeps the code and the state in its own SQLite. Runs actions one at a time, checks each action's `minRole`, saves an action's writes in one transaction or not at all, enforces the daily run limit. |
 
 - **Order of a call:** `executeTool` → `call_action` → `AppSpaceDO` → code runner → Dynamic Worker. The activity row is written to D1 after the state is saved, so in the rare case that write fails the change has no activity line (the same as a machine command).
+- **Network:** the Dynamic Worker has `globalOutbound: null`; only `ctx.fetch` gets out. Members see each action's hosts on the space page, because an app can send those hosts whatever it stores. An action holds its space's queue while it waits for the network. A request already sent is not undone when the action fails.
 - **Cost:** a Dynamic Worker is billed per unique id and code per day, not per call, so always load it with a stable id. The id contains the space id: an isolate keeps module globals between calls, and two spaces with the same code must not share one. Needs Workers Paid.
 - **CPU limit:** enforced by Cloudflare only. `wrangler dev` and the tests do not stop a busy loop.
 - **The app's page:** `index.html` is untrusted too, and runs in the member's browser, so it never becomes a document of this site. `GET /api/spaces/:id/app/page` returns it as JSON, and `public/types/app.js` shows it through `srcdoc` in an iframe with `sandbox="allow-scripts allow-forms"`. Never add `allow-same-origin`: the page could then act as the member in all their spaces.

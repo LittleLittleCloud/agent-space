@@ -1,5 +1,5 @@
 import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { purgeSpace, sweepPurges } from "../src/platform/purge";
 import { addMember, apiCall, appEnv, callTool, connectAgent, createFeedingSpace, listTools, request, signUp, type TestUser } from "./helpers";
@@ -183,6 +183,88 @@ describe("app space", () => {
     await call(a.owner, a.spaceId, "count");
     await call(a.owner, a.spaceId, "count");
     expect((await call(b.owner, b.spaceId, "count")).body.result.result).toBe(1);
+  });
+
+  describe("ctx.fetch", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** The outside world: a path → response table. Records what was asked of it. */
+    function internet(replies: Record<string, () => Response>) {
+      const asked: { url: string; headers: Headers; method: string | undefined; body: unknown }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        asked.push({ url: String(url), headers: new Headers(init?.headers), method: init?.method, body: init?.body });
+        const reply = replies[String(url)];
+        if (!reply) throw new Error("unexpected request");
+        return reply();
+      });
+      return asked;
+    }
+    const net = (body: string, hosts = ["api.quotes.com", "cdn.quotes.com"]) => go(body, `hosts: ${JSON.stringify(hosts)},`);
+    const GET = 'input: { type: "object", properties: { url: { type: "string" } } }, hosts: ["api.quotes.com", "cdn.quotes.com"],';
+
+    it("reaches the hosts an action declares and nothing else", async () => {
+      const { owner, spaceId } = await appWith(go("const r = await ctx.fetch(args.url, { headers: { authorization: 'k', 'cf-worker': 'x' } }); return { status: r.status, type: r.headers.get('content-type'), body: await r.text() };", GET));
+      const redirect = (to: string) => () => new Response(null, { status: 302, headers: { location: to } });
+      const asked = internet({
+        "https://api.quotes.com/a": () => Response.json({ price: 1 }),
+        "https://api.quotes.com/moved": redirect("https://cdn.quotes.com/b"),
+        "https://cdn.quotes.com/b": () => new Response("moved"),
+        "https://api.quotes.com/away": redirect("https://evil.com/"),
+        "https://api.quotes.com/down": redirect("http://api.quotes.com/a"),
+        "https://api.quotes.com/loop": redirect("/loop"),
+      });
+      const get = async (url: string) => (await call(owner, spaceId, "go", { url })).body;
+
+      expect((await get("https://api.quotes.com/a")).result.result).toEqual({ status: 200, type: "application/json", body: '{"price":1}' });
+      expect(asked[0]!.headers.get("authorization")).toBe("k");
+      expect(asked[0]!.headers.has("cf-worker")).toBe(false);
+      expect((await get("https://api.quotes.com/moved")).result.result.body).toBe("moved");
+      expect(asked[2]!.headers.has("authorization")).toBe(false);
+
+      const before = asked.length;
+      for (const url of ["https://evil.com/", "https://api.quotes.com.evil.com/", "http://api.quotes.com/a", "https://api.quotes.com:8443/a", "https://u:p@api.quotes.com/a", "https://127.0.0.1/", "/a"]) {
+        expect((await get(url)).error.message, url).toMatch(/^ctx\.fetch: /);
+      }
+      expect(asked.length).toBe(before);
+      expect((await get("https://api.quotes.com/away")).error.message).toMatch(/evil\.com is not in this action's hosts/);
+      expect((await get("https://api.quotes.com/down")).error.message).toMatch(/only plain https/);
+      expect((await get("https://api.quotes.com/loop")).error.message).toMatch(/too many redirects/);
+
+      expect((await run(owner, spaceId, "list_actions")).body.result.actions[0].hosts).toEqual(["api.quotes.com", "cdn.quotes.com"]);
+      const usage = await appEnv.DB.prepare("SELECT fetches FROM code_usage WHERE space_id = ?").bind(spaceId).first<{ fetches: number }>();
+      expect(usage!.fetches).toBe(asked.length);
+    });
+
+    it("refuses without hosts, and caps requests, sizes and methods", async () => {
+      const asked = internet({ "https://api.quotes.com/a": () => new Response("ok"), "https://api.quotes.com/big": () => new Response("x".repeat(2 * 1024 * 1024 + 1)) });
+      const attempt = async (code: string) => {
+        const { owner, spaceId } = await appWith(code);
+        return (await call(owner, spaceId, "go")).body;
+      };
+      const one = 'return (await ctx.fetch("https://api.quotes.com/a")).text();';
+      expect((await attempt(go(one))).error.message).toMatch(/not in this action's hosts/);
+      expect((await attempt(net('return (await ctx.fetch("https://api.quotes.com/big")).text();'))).error.message).toMatch(/larger than 2 MB/);
+      expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "DELETE" });'))).error.message).toMatch(/only GET and POST/);
+      expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "POST", body: "hi" });'))).result).toBeDefined();
+      expect(asked.at(-1)).toMatchObject({ method: "POST", body: "hi" });
+      const before = asked.length;
+      expect((await attempt(net('await Promise.all(Array.from({ length: 80 }, () => ctx.fetch("https://api.quotes.com/a")));'))).error.message).toMatch(/at most 60 requests/);
+      expect(asked.length - before).toBe(60);
+
+      const { owner, spaceId } = await appWith(net(one));
+      await runInDurableObject(stubOf(spaceId), (_, ctx) => {
+        ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (name, value) VALUES ('fetches', 10000)");
+      });
+      expect((await call(owner, spaceId, "go")).body.error.message).toMatch(/requests for today/);
+    });
+
+    it("refuses hosts that are not public names", async () => {
+      const owner = await signUp("Owner");
+      const spaceId = await createAppSpace(owner);
+      for (const host of ["localhost", "10.0.0.1", "[::1]", "*.quotes.com", "https://quotes.com", "quotes.com:8443", "db.internal", "Quotes.com", new URL(appEnv.APP_URL).hostname]) {
+        expect((await publish(owner, spaceId, net("", [host]))).status, host).toBe(400);
+      }
+    });
   });
 
   it("gives up on an action that never finishes, and the next one runs", { timeout: 30_000 }, async () => {

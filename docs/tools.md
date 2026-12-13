@@ -129,7 +129,11 @@ export const vote = {
 };
 ```
 
-`ctx` has `viewer` (`{ userId, name, role }`) and `state` (`get`, `set`, `delete`, `list(prefix, { limit })`). Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+`ctx` has `viewer` (`{ userId, name, role }`), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`) and `fetch`.
+
+`ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space page show each action's hosts.
+
+Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
 
 The page is one self-contained file (inline styles and scripts, `data:` images, no network, no `localStorage`) with `window.app`:
 

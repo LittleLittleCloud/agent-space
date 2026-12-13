@@ -332,6 +332,8 @@ export const codeUsage = sqliteTable(
     failures: integer("failures").notNull(),
     /** Wall time, waiting included. CPU time is not available to the Worker. */
     durationMs: integer("duration_ms").notNull(),
+    /** Requests the code made through ctx.fetch. */
+    fetches: integer("fetches").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.day] })],
 );
