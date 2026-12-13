@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.13.0",
+    date: "2026-12-12",
+    notes: {
+      en: [
+        "Shared computer: a computer's settings are now chosen only at that computer, and the space page shows them. Use msc set network on|off and msc set gpu on|off, or msc's own screen. msc allow shell now also decides where commands run: directly on the computer when it is on, in the container when it is off. Update msc to change settings; older versions keep the settings they have. If you ran msc allow shell on a computer before, commands there now run directly; run msc deny shell to keep the container.",
+        "msc now runs only one copy per computer. A second copy started from another session (SSH, say) no longer makes the two keep replacing each other's connection. On Windows, msc restart only stops msc itself.",
+      ],
+      "zh-CN": [
+        "共享电脑：电脑的设置现在只能在那台电脑上修改，空间页面只显示。用 msc set network on|off、msc set gpu on|off，或 msc 自己的界面修改。msc allow shell 现在也决定命令在哪里运行：打开时直接在电脑上运行，关闭时在容器里运行。要修改设置，请先升级 msc；旧版本会保持现有设置。如果之前在某台电脑上运行过 msc allow shell，那里的命令现在会直接在电脑上运行；想继续用容器，请运行 msc deny shell。",
+        "每台电脑现在只会运行一个 msc。从别的会话（比如 SSH）再启动一个，不会再出现两个 msc 互相顶掉连接的情况。在 Windows 上，msc restart 只会停止 msc 自己。",
+      ],
+    },
+  },
+  {
     version: "v0.12.1",
     date: "2026-12-12",
     notes: {
