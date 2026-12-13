@@ -4,6 +4,7 @@ import type { SessionUser } from "../../auth";
 import type { Env } from "../../env";
 import { localeFromHeaders } from "../../i18n";
 import { SpaceError } from "../../platform/errors";
+import { hasRole } from "../../platform/roles";
 import { loadMemberSpace } from "../../platform/spaces";
 import { platformStyle } from "./page-style";
 import { appStub } from "./stub";
@@ -95,11 +96,14 @@ export const appApi = new Hono<{ Bindings: Env; Variables: { user: SessionUser }
 appApi.get("/spaces/:spaceId/app/page", async (c) => {
   const { space, actor } = await loadMemberSpace(c.env, c.req.param("spaceId"), c.get("user").id, "Web");
   if (space.type !== "app") throw new SpaceError("not_found", "Not an app space.");
-  const { content } = await appStub(c.env, space.id).readFile("index.html");
-  if (content === null) throw new SpaceError("not_found", "This app has no page yet.");
+  const wantsDraft = c.req.query("draft") !== undefined;
+  if (wantsDraft && !hasRole(actor.role, "owner")) throw new SpaceError("forbidden", "Only the owner can see the draft.");
+  const stub = appStub(c.env, space.id);
+  const { content, draft } = wantsDraft ? await stub.readDraft() : { ...(await stub.readFile("index.html")), draft: 0 };
+  if (content === null) throw new SpaceError("not_found", wantsDraft ? "There is no draft: it was published, or another page was." : "This app has no page yet.");
   const about = { viewer: { userId: actor.userId, name: actor.displayName, role: actor.role }, locale: localeFromHeaders(c.req.raw.headers) };
   // Ahead of the author's own doctype: a second doctype is ignored and <html>/<head> attributes still apply.
   // JSON, never HTML: the page must not be reachable as a document of this site.
   const style = await platformStyle(c.env, content);
-  return c.json({ html: bridge(about) + style + content, styled: style !== "" });
+  return c.json({ html: bridge(about) + style + content, styled: style !== "", draft });
 });

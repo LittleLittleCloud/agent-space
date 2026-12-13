@@ -316,6 +316,47 @@ describe("app space", () => {
     expect((await run(owner, spaceId, "write_app_file", { path: "index.html", content: "é".repeat(300 * 1024) })).status).toBe(413);
   });
 
+  it("keeps a draft of the page for the owner until it is published", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const member = await addMember(owner, spaceId, "admin", "Member");
+    const write = (content: string, extra = {}) => run(owner, spaceId, "write_app_file", { path: "index.html", content, ...extra });
+    const open = async (user: TestUser, query = "") => {
+      const res = await request(`/api/spaces/${spaceId}/app/page${query}`, { headers: { cookie: user.cookie } });
+      return { status: res.status, body: await res.json<{ html: string; draft: number }>() };
+    };
+    expect((await write("<h1>Live</h1>")).body.result).toMatchObject({ version: 2 });
+
+    const saved = await write("<h1>One</h1>", { draft: true, expectedVersion: 2 });
+    expect(saved.body.result).toEqual({ path: "index.html", version: 2, draft: 1, previewUrl: `${appEnv.APP_URL}/spaces/${spaceId}?draft` });
+    expect((await write("<h1>Old</h1>", { draft: true, expectedVersion: 1 })).status).toBe(409);
+    expect((await run(owner, spaceId, "write_app_file", { path: "actions.js", content: CODE, draft: true })).status).toBe(400);
+
+    // Nobody but the owner sees it or hears of it.
+    expect((await open(member)).body.html).toContain("<h1>Live</h1>");
+    expect((await open(member, "?draft")).status).toBe(403);
+    expect((await run(member, spaceId, "publish_draft", { draft: 1 })).status).toBe(403);
+    expect((await run(member, spaceId, "list_actions")).body.result).toMatchObject({ pageVersion: 2, draft: 0 });
+    expect((await run(owner, spaceId, "list_actions")).body.result).toMatchObject({ pageVersion: 2, draft: 1 });
+    expect((await open(owner, "?draft")).body).toMatchObject({ draft: 1, html: expect.stringContaining("<h1>One</h1>") });
+    expect((await run(owner, spaceId, "read_app_file", { path: "index.html", draft: true })).body.result).toEqual({ path: "index.html", version: 2, draft: 1, content: "<h1>One</h1>" });
+
+    // Signing in first leads back to it.
+    expect((await request(`/spaces/${spaceId}?draft`, { redirect: "manual" })).headers.get("location")).toBe(`/login?next=${encodeURIComponent(`/spaces/${spaceId}?draft`)}`);
+
+    // Only the draft that was looked at can go live.
+    await write("<h1>Two</h1>", { draft: true });
+    expect((await run(owner, spaceId, "publish_draft", { draft: 1 })).status).toBe(409);
+    expect((await run(owner, spaceId, "publish_draft", { draft: 2 })).body.result).toMatchObject({ path: "index.html", version: 3 });
+    expect((await open(member)).body.html).toContain("<h1>Two</h1>");
+    expect((await open(owner, "?draft")).status).toBe(404);
+    expect((await run(owner, spaceId, "publish_draft", { draft: 2 })).status).toBe(404);
+
+    // Publishing a page directly leaves no older draft to publish over it.
+    await write("<h1>Three</h1>", { draft: true });
+    await write("<h1>Four</h1>");
+    expect((await run(owner, spaceId, "list_actions")).body.result).toMatchObject({ version: 4, pageVersion: 4, draft: 0 });
+  });
+
   it("gives the site's look to a page that asks for it, and leaves others alone", async () => {
     const { owner, spaceId } = await appWith(CODE);
     const pageOf = async (content: string) => {

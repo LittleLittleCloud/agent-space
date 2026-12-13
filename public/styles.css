@@ -371,9 +371,10 @@ dialog.sheet::backdrop { background: var(--overlay); }
 body[data-type="app"][data-view="home"] .shell { min-height: 0; height: 100dvh; }
 body[data-type="app"][data-view="home"] .content { max-width: none; padding: 0; min-height: 0; flex: 1 1 0; display: flex; }
 body[data-type="app"][data-view="home"] .site-footer { display: none; }
-body[data-type="app"][data-view="home"] #space { flex: 1 1 auto; min-width: 0; display: flex; }
+body[data-type="app"][data-view="home"] #space { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; padding: 16px; }
-.app-frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--surface); }
+.app-draft { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--accent-soft); color: var(--accent-strong); }
+.app-frame { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: var(--surface); }
 
 /* Usage ------------------------------------------------------------------------ */
 .usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
