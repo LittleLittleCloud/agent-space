@@ -373,3 +373,23 @@ body[data-type="app"][data-view="home"] .site-footer { display: none; }
 body[data-type="app"][data-view="home"] #space { flex: 1 1 auto; min-width: 0; display: flex; }
 body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; padding: 16px; }
 .app-frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--surface); }
+
+/* Usage ------------------------------------------------------------------------ */
+.usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.usage-tile { display: flex; flex-direction: column; padding: 14px 16px; }
+.usage-tile strong { font-size: 26px; line-height: 1.25; }
+.usage-peak { line-height: 1; }
+.usage-bars { display: flex; height: 120px; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line); }
+/* The whole slot answers the pointer, not just the bar. */
+.usage-day { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; position: relative; }
+.usage-day i { width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.usage-day:hover { background: var(--sunken); }
+.usage-day:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; padding: 5px 9px; border-radius: 8px; background: var(--toast); color: var(--toast-ink); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.usage-day:nth-child(-n+5):hover::after { left: 0; transform: none; }
+.usage-day:nth-last-child(-n+5):hover::after { left: auto; right: 0; transform: none; }
+.usage-table { margin-top: 8px; border-collapse: collapse; }
+.usage-table th, .usage-table td { padding: 4px 24px 4px 0; text-align: left; border-bottom: 1px solid var(--line-soft); }
+.usage-storage { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.usage-storage .meta { white-space: nowrap; }
+.usage-meter { flex: 0 1 140px; height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
+.usage-meter i { display: block; height: 100%; background: var(--accent); }
