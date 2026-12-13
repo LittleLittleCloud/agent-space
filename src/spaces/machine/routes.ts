@@ -12,7 +12,7 @@ import { sha256, randomToken } from "../../lib/crypto";
 import { SpaceError } from "../../platform/errors";
 import { commitActivity } from "../../platform/executor";
 import { loadMemberSpace } from "../../platform/spaces";
-import { listActiveMachines, machineSettingsSchema, machineStub, mergeSettings, settingsOf } from ".";
+import { listActiveMachines, machineStub, settingsOf } from ".";
 import type { HostInfo } from "./protocol";
 import { installPs1, installSh } from "./install-scripts";
 import { machine, machineRequest } from "./schema";
@@ -253,14 +253,14 @@ machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   requireAdmin(actor.role);
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
-  const parsed = z.object({ name: nameInput.optional(), settings: machineSettingsSchema.optional() }).safeParse(await c.req.json().catch(() => ({})));
+  const body = await c.req.json().catch(() => ({}));
+  // Network, GPU and where commands run are chosen at the computer (msc set, msc allow shell); the space only shows them.
+  if (body && typeof body === "object" && "settings" in body) {
+    throw new SpaceError("invalid_input", "A computer's settings are chosen at that computer: msc set network on|off, msc set gpu on|off, msc allow shell.");
+  }
+  const parsed = z.object({ name: nameInput.optional() }).safeParse(body);
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
-  const patch: Partial<typeof machine.$inferInsert> = {};
-  if (parsed.data.name) patch.name = parsed.data.name;
-  const settings = parsed.data.settings ? mergeSettings(settingsOf(row), parsed.data.settings) : null;
-  if (settings) patch.settings = JSON.stringify(settings);
-  if (Object.keys(patch).length) await createDb(c.env).update(machine).set(patch).where(eq(machine.id, row.id));
-  if (settings && row.pairedAt) await machineStub(c.env, row.id).configure(settings);
+  if (parsed.data.name) await createDb(c.env).update(machine).set({ name: parsed.data.name }).where(eq(machine.id, row.id));
   return c.json({ ok: true });
 });
 

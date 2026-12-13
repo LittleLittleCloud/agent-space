@@ -1,4 +1,4 @@
-// Machine space type: the computers in the space, pairing new ones and their container settings.
+// Machine space type: the computers in the space, pairing new ones, and the settings each computer chose (read-only here).
 // Loaded by public/space.js; strings come from src/spaces/machine/ui-messages.ts.
 import { $, MINUTE, ago, api, confirmDialog, esc, icon, openSheet, t, th, toast, toastError } from "../lib.js";
 
@@ -34,23 +34,20 @@ function machineCard(machine, canManage, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
-  const direct = machine.settings.backend === "host";
-  // Offered when the connector can do it (msc 0.10.1+ on macOS and Linux), or to switch back.
-  const hostRow = direct || machine.host?.backends?.includes("host")
-    ? `<div class="setting-row">
-        <span class="text"><span class="title">${mh("hostRun")}</span><span class="meta">${mh("hostRunHint")}</span></span>
-        <button type="button" class="switch" role="switch" data-setting="backend" aria-checked="${direct}" aria-label="${mh("hostRun")}"></button>
-      </div>`
-    : "";
-  const containerRows = direct ? "" : `<div class="setting-row">
-        <span class="text"><span class="title">${mh("network")}</span><span class="meta">${mh("networkHint")}</span></span>
-        <button type="button" class="switch" role="switch" data-setting="network" aria-checked="${machine.settings.network}" aria-label="${mh("network")}"></button>
-      </div>
-      <div class="setting-row">
-        <span class="text"><span class="title">${mh("gpu")}</span><span class="meta">${mh("gpuHint")}</span></span>
-        <button type="button" class="switch" role="switch" data-setting="gpu" aria-checked="${machine.settings.gpu}" aria-label="${mh("gpu")}"></button>
+  // Settings are chosen at the computer (msc set, msc allow shell) and reported by msc; the card only shows them.
+  const settings = machine.host?.settings ?? machine.settings;
+  const direct = settings.backend === "host";
+  const windows = /windows/i.test(machine.host?.os ?? "");
+  const row = (title, value) => `<div class="setting-row">
+        <span class="text"><span class="title">${title}</span></span>
+        <span class="small muted">${value}</span>
       </div>`;
-  const toggles = canManage && machine.paired ? containerRows + hostRow : "";
+  const onOff = (on) => mh(on ? "on" : "off");
+  const settingRows = machine.paired
+    ? row(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer"))
+      + (direct ? "" : row(mh("network"), onOff(settings.network)) + row(mh("gpu"), onOff(settings.gpu)))
+      + (canManage ? `<p class="small muted" style="margin:0">${mh("settingsAtComputer")}</p>` : "")
+    : "";
   const actions = canManage
     ? `<div class="form-actions">
         ${machine.paired ? "" : `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>`}
@@ -70,7 +67,7 @@ function machineCard(machine, canManage, connector) {
     ${machine.paired && canManage && machine.host && !machine.host.backends ? `<p class="small muted" style="margin:0">${mh("oldConnector")}</p>`
       : machine.paired && canManage && olderVersion(machine.host?.connectorVersion, connector.latestVersion)
         ? `<p class="small muted" style="margin:0">${mh("updateAvailable", { version: connector.latestVersion })}</p><div class="copybox"><code>${esc(connector.command)} update</code></div>` : ""}
-    ${toggles}
+    ${settingRows}
     ${actions}
   </section>`;
 }
@@ -175,15 +172,7 @@ function renderHome(ctx) {
     const machine = machines.find((x) => x.id === card.dataset.machine);
     const path = `/api/spaces/${spaceId}/machines/${machine.id}`;
     try {
-      const toggle = event.target.closest("[data-setting]");
-      if (toggle) {
-        const value = toggle.getAttribute("aria-checked") !== "true";
-        toggle.setAttribute("aria-checked", String(value));
-        const setting = toggle.dataset.setting;
-        await api(path, { method: "PATCH", body: { settings: { [setting]: setting === "backend" ? (value ? "host" : "docker") : value } } });
-        toast(m("saved"), { timeout: 2500 });
-        await refresh();
-      } else if (event.target.closest("[data-new-code]")) {
+      if (event.target.closest("[data-new-code]")) {
         showPairing(machine.name, await api(`${path}/pairing`, { method: "POST", body: {} }));
         await refresh();
       } else if (event.target.closest("[data-remove]")) {

@@ -7,6 +7,7 @@ import { SpaceError } from "../../platform/errors";
 import { defineSpaceType, type ActionTool, type ReadTool, type ToolContext } from "../../platform/space-type";
 import { DEFAULT_MACHINE_SETTINGS, MACHINE_BACKENDS, type CallResult, type HostInfo, type MachineMethod, type MachineSettings } from "./protocol";
 import { machine } from "./schema";
+import { mergeSettings } from "./settings";
 import { machineText, type PowerAction } from "./text";
 import { machineUiMessages } from "./ui-messages";
 
@@ -14,18 +15,12 @@ export { MachineDO } from "./do";
 
 type MachineRow = typeof machine.$inferSelect;
 
-export const machineSettingsSchema = z.object({ network: z.boolean(), gpu: z.boolean(), backend: z.enum(MACHINE_BACKENDS) }).partial();
+export { machineSettingsSchema, mergeSettings } from "./settings";
 
 export function settingsOf(row: Pick<MachineRow, "settings">): MachineSettings {
   return mergeSettings(DEFAULT_MACHINE_SETTINGS, JSON.parse(row.settings || "{}"));
 }
 
-/** Applies a partial patch (unknown keys and wrong types ignored) on top of complete settings. */
-export function mergeSettings(current: MachineSettings, patch: unknown): MachineSettings {
-  const parsed = machineSettingsSchema.safeParse(patch);
-  const p = parsed.success ? parsed.data : {};
-  return { network: p.network ?? current.network, gpu: p.gpu ?? current.gpu, backend: p.backend ?? current.backend };
-}
 
 export const machineStub = (env: Env, machineId: string) => env.MACHINE.get(env.MACHINE.idFromName(machineId));
 
@@ -417,6 +412,7 @@ export const machineSpace = defineSpaceType({
     "Long tasks: exec returns status running and a jobId after wait seconds; poll exec_output with the returned nextOffset until status is exited. Tell the user the job id; they get a notification when it ends.",
     "status shows whether a machine is online. power (owner or admin) restarts, shuts down, sleeps or locks the host: always confirm with the user first.",
     "If a call fails with unavailable, the machine is offline (asleep, shut down or its connector stopped); say so instead of retrying in a loop.",
+    "A machine's settings (network, gpu, backend) are chosen at that computer and only shown here: if the user wants one changed, tell them the person at the computer runs msc set network on|off, msc set gpu on|off, or msc allow shell / msc deny shell (commands directly on the computer, or back in the container).",
     "A machine whose settings say backend host has no container: commands run directly on that computer (usually a VM or a dedicated computer) as its user, starting in its shared folder, with the host's own tools and paths. When host.os is Windows, commands are PowerShell 7 (pwsh) scripts, not bash: use PowerShell syntax and Windows paths. It works only while the person at that computer allows it (msc allow shell); otherwise exec says so.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
     "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",

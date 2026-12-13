@@ -5,7 +5,7 @@
  *
  * DO → connector
  *   { type: "request", id, method, params }       a tool call, answered by one response
- *   { type: "config", settings }                  container settings; sent on connect and on change
+ *   { type: "config", settings }                  stored settings, on connect (only connectors before msc 0.13 use it)
  * connector → DO
  *   { type: "response", id, result }              or { type: "response", id, error: { code, message } }
  *   { type: "hello", info }                       once after connecting: host and connector facts
@@ -52,6 +52,8 @@ export type HostInfo = {
    */
   computer?: "host" | "vm";
   browser?: "host" | "vm";
+  /** The settings chosen at the computer (msc 0.13+); also stored as the machine's settings, which the space only shows. */
+  settings?: MachineSettings;
 };
 
 export type FinishedJob = {

@@ -153,23 +153,28 @@ describe("machine space", () => {
     ws.close();
   });
 
-  it("pushes settings changes and disconnects a removed machine", async () => {
+  it("shows the settings the computer reports, refuses changes from the space and disconnects a removed machine", async () => {
     const owner = await signUp("Owner");
     const spaceId = await createMachineSpace(owner);
     const { machineId, secret } = await addAndPair(owner, spaceId);
-    const { ws, frames } = await connect(machineId, secret);
+    const { ws } = await connect(machineId, secret);
     let closed = false;
     ws.addEventListener("close", () => (closed = true));
 
-    const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { network: false } });
-    expect(patched.status).toBe(200);
+    // Settings are chosen at the computer (msc set, msc allow shell); msc reports them in hello.
+    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" } } }));
     await settle();
-    expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false, backend: "docker" } });
+    const listed = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
+    expect(listed.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
+    expect(listed.body.machines[0].host.settings).toEqual({ network: false, gpu: true, backend: "host" });
+    const ownerToken = await connectAgent(owner, spaceId);
+    expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
 
-    // "Run commands directly": the space picks the host backend; the connector still needs msc allow shell.
-    expect((await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { backend: "host" } })).status).toBe(200);
-    await settle();
-    expect(frames.at(-1)).toEqual({ type: "config", settings: { network: false, gpu: false, backend: "host" } });
+    // The space can no longer change them; renaming still works.
+    const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { network: true } });
+    expect(patched.status).toBe(400);
+    expect((await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { name: "Studio" })).status).toBe(200);
+    expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]).toMatchObject({ name: "Studio", settings: { network: false } });
 
     const removed = await apiCall(owner, "DELETE", `/spaces/${spaceId}/machines/${machineId}`, {});
     expect(removed.status).toBe(200);
@@ -248,8 +253,8 @@ describe("machine space", () => {
     const diagnosed = await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "diagnose", { machine: "Mac" });
     expect(diagnosed.value).toMatchObject({ online: false, summary: "Not paired yet." });
 
-    const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${(await apiCall<{ machines: { id: string }[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]!.id}`, { settings: { backend: "vm" } });
-    expect(patched.status).toBe(400); // docker and host only so far
+    const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${(await apiCall<{ machines: { id: string }[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0]!.id}`, { settings: { backend: "host" } });
+    expect(patched.status).toBe(400); // settings are chosen at the computer
   });
 
   it("rate-limits pairing with Cloudflare's rate limiter: 429 with Retry-After", async () => {
@@ -344,8 +349,8 @@ describe("machine space", () => {
     expect((await callTool(memberToken, `/mcp/spaces/${spaceId}`, "power", { machine: "Studio PC", action: "lock", confirm: true })).value.error.code).toBe("forbidden");
     ws.close();
 
-    expect((await apiCall(admin, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: false } })).status).toBe(200);
-    expect((await apiCall(member, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { settings: { network: true } })).status).toBe(403);
+    expect((await apiCall(admin, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { name: "Studio" })).status).toBe(200);
+    expect((await apiCall(member, "PATCH", `/spaces/${spaceId}/machines/${added.body.id}`, { name: "Mine" })).status).toBe(403);
     expect((await apiCall(member, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(403);
     expect((await apiCall(admin, "DELETE", `/spaces/${spaceId}/machines/${added.body.id}`, {})).status).toBe(200);
   });

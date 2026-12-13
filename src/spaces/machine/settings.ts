@@ -1,0 +1,16 @@
+import * as z from "zod/v4";
+
+import { MACHINE_BACKENDS, type MachineSettings } from "./protocol";
+
+/**
+ * A machine's settings, as the connector reports them in hello. They are chosen only at the computer
+ * (msc set network|gpu, msc allow shell); the space shows them and never changes them.
+ */
+export const machineSettingsSchema = z.object({ network: z.boolean(), gpu: z.boolean(), backend: z.enum(MACHINE_BACKENDS) }).partial();
+
+/** Applies a partial patch (unknown keys and wrong types ignored) on top of complete settings. */
+export function mergeSettings(current: MachineSettings, patch: unknown): MachineSettings {
+  const parsed = machineSettingsSchema.safeParse(patch);
+  const p = parsed.success ? parsed.data : {};
+  return { network: p.network ?? current.network, gpu: p.gpu ?? current.gpu, backend: p.backend ?? current.backend };
+}
