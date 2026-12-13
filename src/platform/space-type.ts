@@ -176,6 +176,12 @@ export type SpaceType = {
   /** Statements that delete all of this type's rows for a space. */
   deleteSpaceData(env: Env, spaceId: string): D1PreparedStatement[];
   /**
+   * Optional: clears what a deleted space keeps outside D1 (a Durable Object).
+   * Runs after the space is gone and is retried until it succeeds. Must be safe
+   * to repeat, and on the id of a space of any other type: the type is no longer known.
+   */
+  purgeSpaceData?(env: Env, spaceId: string): Promise<void>;
+  /**
    * Optional: statements that seed a new space's rows (e.g. a starter chart of
    * accounts). Run in the same batch that creates the space, so a space never
    * exists without them. They write no activity and do not bump seq.

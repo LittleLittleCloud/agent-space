@@ -104,3 +104,42 @@ Pairing is rate limited with Cloudflare's Workers Rate Limiting binding (`PAIRIN
 
 **Shared folders.** The owner can let the container see existing folders, chosen only on the computer itself: `msc share <folder> [--name <name>] [--write]` mounts it at `/shares/<name>`, read-only unless `--write`; `unshare <name>` and `shares` remove and list. Drives, the home folder (or a parent of it) and credential folders (`~/.ssh`, `~/.aws`, `~/.config`, `~/.docker`, `~/.agent-space`) are refused. The running connector notices the change, re-reports its shares and recreates the container once no job is running. Connector tests: `npm run test:connector` (`dotnet test`, .NET 11 SDK; no Docker needed).
 
+## App tools
+
+An app space is one small app: two files the owner's agent writes, `actions.js` (what it can do) and `index.html` (its page), and the state it keeps. Members use the page on the web, and their agents use the actions. How it runs: [architecture.md › User code](architecture.md#user-code).
+
+| Tool | Role | Purpose |
+| --- | --- | --- |
+| `list_actions` | viewer | the actions the caller may run, with their argument schemas; the app's version, its page's version (0: no page) and runs used today |
+| `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
+| `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
+| `read_app_file` / `write_app_file` | owner | the live source of either file; publishing replaces it at once, `actions.js` only after a check that it loads (`expectedVersion` guards against overwriting someone else's) |
+
+```js
+export const vote = {
+  description: "Vote for an option",
+  minRole: "member", // viewer / member (default) / admin / owner
+  input: { type: "object", properties: { option: { type: "string" } }, required: ["option"] },
+  async run({ option }, ctx) {
+    const votes = (await ctx.state.get("votes")) ?? {};
+    votes[option] = (votes[option] ?? 0) + 1;
+    await ctx.state.set("votes", votes);
+    return votes;
+  },
+};
+```
+
+`ctx` has `viewer` (`{ userId, name, role }`), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`) and `fetch`.
+
+`ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
+
+Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day, 2000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+
+The page is one self-contained file (inline styles and scripts, `data:` images, no network, no `localStorage`) with `window.app`:
+
+| | |
+| --- | --- |
+| `app.viewer`, `app.locale` | who is looking: `{ userId, name, role }`, and their language |
+| `await app.call(action, args)` | runs an action as the viewer; returns its result or throws its message |
+| `await app.state({ keys })` or `({ prefix, limit })` | stored values, `{ key: value }` |
+| `app.onChange(fn)` | calls `fn` when the state changed: once this page's own calls are done, and every 30 s (while the tab is visible) for other people's |

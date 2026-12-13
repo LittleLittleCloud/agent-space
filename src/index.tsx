@@ -7,15 +7,18 @@ import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
 import { safeNext } from "./lib/next";
 import { createOAuthProvider } from "./oauth";
-import { purgeSpace, sweepBlobs } from "./platform/blobs";
+import { sweepBlobs } from "./platform/blobs";
 import { SpaceError } from "./platform/errors";
+import { purgeSpace, sweepPurges } from "./platform/purge";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
+import { usageForUser } from "./platform/usage";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
 import { api } from "./routes/api";
+import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
-import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, SpacePage, SpacesPage } from "./ui";
+import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -98,6 +101,7 @@ async function spacePage(c: Context<{ Bindings: Env }>, view: string) {
       return c.html(<ErrorPage locale={localeOf(c)} user={user} title={m.notFoundTitle} message={m.notFound} />, 404);
     }
   }
+  c.header("content-security-policy", SPACE_PAGE_CSP);
   return c.html(<SpacePage locale={localeOf(c)} user={user} spaceId={spaceId} view={view} spaces={spaces} />);
 }
 
@@ -115,6 +119,13 @@ app.get("/invite/:token", async (c) => {
     if (!(error instanceof SpaceError)) throw error;
     return c.html(<InvitePage locale={localeOf(c)} user={user} token={token} spaceName={null} role={null} error={error.message} />, 404);
   }
+});
+
+app.get("/usage", async (c) => {
+  const user = await getSessionUser(c.env, c.req.raw.headers);
+  if (!user) return c.redirect("/login?next=/usage");
+  const [spaces, usage] = await Promise.all([listSpacesForUser(c.env, user.id), usageForUser(c.env, user.id)]);
+  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} />);
 });
 
 app.get("/settings", async (c) => {
@@ -143,6 +154,7 @@ const defaultHandler: ExportedHandler<Env> = {
 };
 
 export { app };
+export { AppSpaceDO } from "./spaces/app/do";
 export { MachineDO } from "./spaces/machine/do";
 
 /**
@@ -179,6 +191,6 @@ export default {
     }
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env)]).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepBlobs(env), sweepPurges(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;

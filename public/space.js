@@ -48,7 +48,8 @@ export async function start() {
   // Sync through the space: re-read periodically and whenever the tab regains focus.
   const refresh = () => current?.refresh?.().catch(() => {});
   refresh();
-  setInterval(refresh, 30_000);
+  // A tab nobody looks at costs nothing; it catches up when it is shown again.
+  setInterval(() => document.visibilityState === "visible" && refresh(), 30_000);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && refresh());
 }
 

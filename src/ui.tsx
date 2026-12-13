@@ -4,6 +4,7 @@ import { raw } from "hono/html";
 import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
+import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { RELEASES } from "./releases";
 import { spaceTypes } from "./spaces/registry";
@@ -35,6 +36,7 @@ const ICON_PATHS: Record<string, string> = {
   activity: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   family: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
   spaces: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  usage: '<path d="M4 20h16M6.5 16v-5M12 16V5M17.5 16V9"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   chevronDown: '<path d="M6 9l6 6 6-6"/>',
   updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
@@ -43,11 +45,13 @@ const ICON_PATHS: Record<string, string> = {
   feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
   ledger: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   machine: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  actions: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  app: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 };
 /** Icon and colour class of each space type's badge. */
-const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" } };
+const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
 const badge = (type: string) => TYPE_BADGE[type] ?? { icon: "spaces", cls: "" };
 
 const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
@@ -62,7 +66,7 @@ export type ShellNav = {
   spaces: SpaceSummary[];
   /** The space being viewed, when the page belongs to one. */
   space?: { id: string; name: string; type: string } | null;
-  /** Current page: a space view ("home", "activity", "settings", a type view) or "spaces" / "account". */
+  /** Current page: a space view ("home", "activity", "settings", a type view) or "spaces" / "usage" / "account". */
   current: string;
 };
 
@@ -73,6 +77,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
   if (!nav.space) {
     return [
       { id: "spaces", href: "/spaces", label: m.mySpaces, icon: "spaces" },
+      { id: "usage", href: "/usage", label: m.usage, icon: "usage" },
       { id: "account", href: "/settings", label: m.account, icon: "settings" },
     ];
   }
@@ -108,6 +113,7 @@ const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up
       <div class={`menu-pop ${align === "right" ? "right" : ""}`} style={align === "up" ? "top:auto;bottom:calc(100% + 6px)" : ""}>
         <div class="menu-label">{user.email}</div>
         <a href="/spaces"><Icon name="spaces" size={18} />{m.mySpaces}</a>
+        <a href="/usage"><Icon name="usage" size={18} />{m.usage}</a>
         <a href="/settings"><Icon name="settings" size={18} />{m.account}</a>
         <hr />
         <div class="menu-label">{m.language}</div>
@@ -196,10 +202,12 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
   const shell: ShellNav = nav ?? { spaces: [], current: "" };
   const items = navItems(locale, shell);
   const inSpace = Boolean(shell.space);
+  // Pages outside the navigation (an invitation, OAuth consent) have no tabs on phones.
+  const hasTabs = inSpace || items.some((item) => item.id === shell.current);
   return (
     <html lang={locale}>
       <Head locale={locale} title={title} />
-      <body data-page={page ?? ""} class={inSpace ? "has-tabbar" : ""} {...dataAttrs}>
+      <body data-page={page ?? ""} class={hasTabs ? "has-tabbar" : ""} {...dataAttrs}>
         <div class="shell">
           <aside class="sidebar">
             <a class="brand" href="/spaces"><span class="brand-mark">A</span>Agent Space</a>
@@ -245,7 +253,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
             <main class={`content ${narrow ? "narrow" : ""}`}>{children}</main>
             <Footer locale={locale} />
           </div>
-          {inSpace ? (
+          {hasTabs ? (
             <nav class="tabbar" aria-label={m.nav.mainNav} style={`--tabs:${items.length}`}>
               {items.map((item) => (
                 <a href={item.href} aria-current={item.id === shell.current ? "page" : undefined}><Icon name={item.icon} size={24} />{item.label}</a>
@@ -522,6 +530,99 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: strin
             <button type="button" class="btn secondary" data-action="disable-push">{m.disablePush}</button>
           </div>
           <p class="status" id="push-status" role="status"></p>
+        </section>
+      </div>
+    </Layout>
+  );
+};
+
+/** "12.3 MB", in the viewer's number format. */
+function formatBytes(bytes: number, locale: Locale): string {
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toLocaleString(locale, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
+}
+
+export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; usage: Usage }> = ({ locale, user, spaces, usage }) => {
+  const m = messagesFor(locale).usage;
+  const num = (n: number) => n.toLocaleString(locale);
+  const total = (key: "runs" | "failures" | "fetches" | "records" | "storageBytes") => usage.spaces.reduce((sum, s) => sum + s[key], 0);
+  const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", month: "numeric", day: "numeric" });
+  const peak = Math.max(...usage.days.map((d) => d.runs));
+  const bySpace = new Map(usage.spaces.map((s) => [s.spaceId, s]));
+  const tiles = [
+    { label: m.runs, value: num(total("runs")), note: total("failures") ? m.failed(num(total("failures"))) : "" },
+    { label: m.fetches, value: num(total("fetches")), note: "" },
+    { label: m.records, value: num(total("records")), note: "" },
+    { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: m.allSpaces },
+  ];
+  return (
+    <Layout locale={locale} title={m.title} user={user} page="usage" nav={{ spaces, current: "usage" }}>
+      <div class="stack" style="max-width:860px">
+        <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{m.intro(USAGE_DAYS)}</p></div></div>
+        <div class="usage-tiles">
+          {tiles.map((tile) => (
+            <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
+          ))}
+        </div>
+        <section class="card stack-sm">
+          <h2>{m.perDay}</h2>
+          {peak ? (
+            <>
+              <div class="usage-peak small muted num">{num(peak)}</div>
+              <div class="usage-bars" role="img" aria-label={m.perDay}>
+                {usage.days.map((d) => (
+                  <span class="usage-day" data-tip={m.runsOn(shortDay(d.day), num(d.runs))}>
+                    {d.runs ? <i style={`height:${Math.max(2, (d.runs / peak) * 100)}%`}></i> : null}
+                  </span>
+                ))}
+              </div>
+              <div class="spread small muted num"><span>{shortDay(usage.days[0]!.day)}</span><span>{shortDay(usage.days.at(-1)!.day)}</span></div>
+              <details class="small">
+                <summary>{m.table}</summary>
+                <table class="usage-table num">
+                  <thead><tr><th>{m.day}</th><th>{m.runs}</th></tr></thead>
+                  <tbody>{usage.days.filter((d) => d.runs).reverse().map((d) => <tr><td>{d.day}</td><td>{num(d.runs)}</td></tr>)}</tbody>
+                </table>
+              </details>
+            </>
+          ) : (
+            <p class="muted" style="margin:0">{m.noRuns}</p>
+          )}
+        </section>
+        <h2 class="group-title">{m.bySpace}</h2>
+        <section class="card flush">
+          <div class="list">
+            {spaces.map((s) => {
+              const used = bySpace.get(s.id);
+              if (!used) return null;
+              const facts = [
+                used.runs ? `${m.runs} ${num(used.runs)}${used.failures ? ` (${m.failed(num(used.failures))})` : ""}` : "",
+                used.fetches ? `${m.fetches} ${num(used.fetches)}` : "",
+                `${m.records} ${num(used.records)}`,
+              ].filter(Boolean);
+              const storage = m.ofQuota(formatBytes(used.storageBytes, locale), formatBytes(usage.storageQuotaBytes, locale));
+              return (
+                <a class="list-row divided" href={`/spaces/${s.id}`}>
+                  <span class={`dot ${badge(s.type).cls}`}><Icon name={badge(s.type).icon} /></span>
+                  <span class="text">
+                    <span class="title">{s.name}</span>
+                    <span class="meta">{facts.join(" · ")}</span>
+                    <span class="usage-storage">
+                      <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (used.storageBytes / usage.storageQuotaBytes) * 100)}%`}></i></span>
+                      <span class="meta num">{m.storage} {storage}</span>
+                    </span>
+                  </span>
+                </a>
+              );
+            })}
+            {spaces.length ? null : <div class="list-empty">{messagesFor(locale).spaces.empty}</div>}
+          </div>
         </section>
       </div>
     </Layout>

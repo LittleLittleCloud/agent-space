@@ -1,0 +1,1 @@
+ALTER TABLE `code_usage` ADD `fetches` integer DEFAULT 0 NOT NULL;

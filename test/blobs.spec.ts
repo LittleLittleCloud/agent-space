@@ -13,6 +13,7 @@ import {
   stripWebpMetadata,
   sweepBlobs,
 } from "../src/platform/blobs";
+import { sweepPurges } from "../src/platform/purge";
 import { executeTool } from "../src/platform/executor";
 import type { SpaceType, ToolContext, WriteTool } from "../src/platform/space-type";
 import { loadMemberSpace } from "../src/platform/spaces";
@@ -304,7 +305,7 @@ describe("blob cleanup", () => {
 
     expect((await apiCall(mom, "DELETE", `/spaces/${spaceId}`)).status).toBe(200);
     expect((await appEnv.DB.prepare("SELECT COUNT(*) AS n FROM blob WHERE space_id = ?").bind(spaceId).first<{ n: number }>())?.n).toBe(0);
-    await sweepBlobs(appEnv);
+    await sweepPurges(appEnv);
     expect(await objectKeys(spaceId)).toEqual([]);
     expect(await appEnv.DB.prepare("SELECT space_id FROM blob_purge WHERE space_id = ?").bind(spaceId).first()).toBeNull();
   });

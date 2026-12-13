@@ -1,0 +1,205 @@
+import { DurableObject } from "cloudflare:workers";
+
+import type { Env } from "../../env";
+import { type CodeHandler, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
+import { type ErrorCode, SpaceError } from "../../platform/errors";
+import { hasRole } from "../../platform/roles";
+import { APP_LIMITS, StateBuffer, type StateRow } from "./state";
+
+/** Errors cross the RPC boundary as values: a thrown SpaceError would arrive without its code. */
+export type AppReply<T> = { ok: true; value: T } | { ok: false; error: { code: ErrorCode; message: string; details?: Record<string, unknown> } };
+
+/** actions.js holds the actions, index.html the page members see. An app may have either or both. */
+export const APP_FILES = ["actions.js", "index.html"] as const;
+export type AppFile = (typeof APP_FILES)[number];
+
+/** version counts publishes of any file. */
+export type AppInfo = { version: number; pageVersion: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * One per app space (named by the space id). Holds the app's code and its
+ * state, and runs its actions one at a time: each action sees what the last
+ * one saved, and its writes are kept together or not at all. It trusts its
+ * caller for membership; it checks an action's minRole itself, against the
+ * same code it is about to run.
+ */
+export class AppSpaceDO extends DurableObject<Env> {
+  private tail: Promise<unknown> = Promise.resolve();
+  private ready = false;
+
+  private get sql() {
+    if (!this.ready) {
+      const sql = this.ctx.storage.sql;
+      sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
+      // The live files. version: the app version that published this one.
+      sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+      // version: publishes so far. actions: what actions.js exports, as JSON. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys.
+      sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
+      this.ready = true;
+    }
+    return this.ctx.storage.sql;
+  }
+
+  private meta(name: "version" | "seq" | "bytes" | "runs" | "fetches" | "writes"): number {
+    return Number(this.sql.exec<{ value: number }>("SELECT value FROM meta WHERE name = ?", name).toArray()[0]?.value ?? 0);
+  }
+
+  private setMeta(name: string, value: number | string) {
+    this.sql.exec("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", name, value);
+  }
+
+  private runsToday(): number {
+    const day = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE name = 'day'").toArray()[0]?.value;
+    return day === today() ? this.meta("runs") : 0;
+  }
+
+  /** Counts a run against the day's limit before it starts, so failing code uses it up too. */
+  private countRun() {
+    const runs = this.runsToday();
+    if (runs >= APP_LIMITS.runsPerDay) {
+      throw new SpaceError("rate_limited", `This app has used its ${APP_LIMITS.runsPerDay} runs for today; the count restarts at 00:00 UTC.`);
+    }
+    if (!runs) {
+      this.setMeta("fetches", 0);
+      this.setMeta("writes", 0);
+    }
+    this.setMeta("day", today());
+    this.setMeta("runs", runs + 1);
+  }
+
+  private countFetch() {
+    const fetches = this.meta("fetches");
+    if (fetches >= APP_LIMITS.fetchesPerDay) throw new Error(`ctx.fetch: this app has used its ${APP_LIMITS.fetchesPerDay} requests for today; the count restarts at 00:00 UTC`);
+    this.setMeta("fetches", fetches + 1);
+  }
+
+  private file(path: AppFile) {
+    return this.sql.exec<{ content: string; version: number }>("SELECT content, version FROM file WHERE path = ?", path).toArray()[0] ?? null;
+  }
+
+  private actions(): CodeHandler[] {
+    const json = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE name = 'actions'").toArray()[0]?.value;
+    return json ? (JSON.parse(json) as CodeHandler[]) : [];
+  }
+
+  /**
+   * Runs `work` after everything queued before it. Awaiting the Dynamic Worker
+   * lets other events into this object, so input gates alone do not keep two
+   * actions apart.
+   */
+  private async inTurn<T>(work: () => Promise<T> | T): Promise<AppReply<T>> {
+    const turn = this.tail.then(work);
+    this.tail = turn.catch(() => undefined);
+    try {
+      return { ok: true, value: await turn };
+    } catch (error) {
+      if (!(error instanceof SpaceError)) throw error;
+      return { ok: false, error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } };
+    }
+  }
+
+  info(): AppInfo {
+    return {
+      version: this.meta("version"),
+      pageVersion: this.file("index.html")?.version ?? 0,
+      actions: this.actions(),
+      stateSeq: this.meta("seq"),
+      runsToday: this.runsToday(),
+    };
+  }
+
+  /** version is the app's, the one publish() expects. */
+  readFile(path: AppFile): { version: number; content: string | null } {
+    return { version: this.meta("version"), content: this.file(path)?.content ?? null };
+  }
+
+  /** Makes a file live; actions.js is checked in the sandbox first. `expectedVersion` refuses to overwrite what the caller has not seen. */
+  publish(spaceId: string, path: AppFile, content: string, userId: string, expectedVersion: number | null) {
+    return this.inTurn(async () => {
+      const current = this.meta("version");
+      if (expectedVersion !== null && expectedVersion !== current) {
+        throw new SpaceError("conflict", `The live version is ${current}, not ${expectedVersion}. Read the file again and redo the change.`, { version: current });
+      }
+      let actions = this.actions();
+      if (path === "actions.js") {
+        this.countRun();
+        actions = await describeCode(this.env, spaceId, content);
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("INSERT OR REPLACE INTO file (path, content, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)", path, content, current + 1, userId, Date.now());
+        this.setMeta("actions", JSON.stringify(actions));
+        this.setMeta("version", current + 1);
+      });
+      return { version: current + 1, actions };
+    });
+  }
+
+  callAction(spaceId: string, name: string, input: Record<string, unknown>, viewer: CodeViewer) {
+    return this.inTurn(async () => {
+      const code = this.file("actions.js");
+      if (!code) throw new SpaceError("not_found", "This app has no actions yet. Its owner publishes them with write_app_file.");
+      const actions = this.actions();
+      const handler = actions.find((a) => a.name === name);
+      if (!handler) {
+        throw new SpaceError("not_found", `This app has no action "${name}".`, { actions: actions.filter((a) => hasRole(viewer.role, a.minRole)).map((a) => a.name) });
+      }
+      if (!hasRole(viewer.role, handler.minRole)) throw new SpaceError("forbidden", `Action ${name} requires the ${handler.minRole} role; you are ${viewer.role}.`);
+      this.countRun();
+      const buffer = new StateBuffer(this.sql);
+      let result: unknown;
+      try {
+        result = await runCode(this.env, { spaceId, code: code.content, handler }, input, viewer, buffer, () => this.countFetch());
+      } finally {
+        // Code that is still running after a timeout can no longer read or write.
+        buffer.close();
+      }
+      const changed = this.commit(buffer, viewer.userId);
+      return { result, changed, stateSeq: this.meta("seq") };
+    });
+  }
+
+  /** Saves an action's writes in one transaction; returns how many keys really changed. */
+  private commit(buffer: StateBuffer, userId: string): number {
+    return this.ctx.storage.transactionSync(() => {
+      const { changed, bytesDelta } = buffer.apply(userId, Date.now());
+      if (!changed) return 0;
+      const writes = this.meta("writes") + changed;
+      // Throwing rolls the transaction back.
+      if (writes > APP_LIMITS.writesPerDay) {
+        throw new SpaceError("rate_limited", `This app may change ${APP_LIMITS.writesPerDay} values a day; nothing was saved. The count restarts at 00:00 UTC.`);
+      }
+      this.setMeta("writes", writes);
+      const bytes = this.meta("bytes") + bytesDelta;
+      // Shrinking is always allowed.
+      if (bytes > APP_LIMITS.stateBytes && bytesDelta > 0) {
+        throw new SpaceError("quota_exceeded", `This app's state would exceed ${APP_LIMITS.stateBytes / 1024 / 1024} MB; nothing was saved.`);
+      }
+      this.setMeta("bytes", bytes);
+      this.setMeta("seq", this.meta("seq") + 1);
+      return changed;
+    });
+  }
+
+  /** Reads state: the given keys, or a page of a prefix. Never waits for a running action and never sees its unsaved writes. */
+  readState(query: { keys: string[] } | { prefix: string; limit: number }): { stateSeq: number; rows: StateRow[] } {
+    const buffer = new StateBuffer(this.sql);
+    const rows =
+      "keys" in query
+        ? query.keys.flatMap((key) => {
+            const json = buffer.get(key);
+            return json === null ? [] : [{ key, json }];
+          })
+        : buffer.list(query.prefix, query.limit);
+    return { stateSeq: this.meta("seq"), rows };
+  }
+
+  /** The space was deleted. Safe to repeat, and on a space that never was an app. */
+  async purge() {
+    await this.inTurn(async () => {
+      await this.ctx.storage.deleteAll();
+      this.ready = false;
+    });
+  }
+}

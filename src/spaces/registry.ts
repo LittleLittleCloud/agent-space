@@ -1,4 +1,5 @@
 import type { SpaceType } from "../platform/space-type";
+import { appSpace } from "./app";
 import { feedingSpace } from "./feeding";
 import { ledgerSpace } from "./ledger";
 import { machineSpace } from "./machine";
@@ -8,4 +9,5 @@ export const spaceTypes: ReadonlyMap<string, SpaceType> = new Map([
   [feedingSpace.id, feedingSpace],
   [ledgerSpace.id, ledgerSpace],
   [machineSpace.id, machineSpace],
+  [appSpace.id, appSpace],
 ]);

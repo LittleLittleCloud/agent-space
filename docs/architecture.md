@@ -4,21 +4,9 @@ How Agent Space is built: the platform layer every space type shares, the space 
 
 ## Architecture
 
-```
-agents (Claude, ChatGPT, …)          browser
-        │                               │
-  /mcp (root)  /mcp/spaces/:id     web app + /api
-        └──────────────┬────────────────┘
-               platform layer  ── OAuth & connections · membership & roles ·
-                               ── executor (minRole, idempotency, seq, activity) · Web Push
-                               ── file storage (blobs: upload, read, references, cleanup)
-                       │ ctx (space, actor, db)
-               space type layer ── feeding · ledger · machine: schema + tools (machine also MachineDO)
-                       │
-         D1 (platform tables + type tables, all scoped by space_id) · R2 (files)
-```
+![Components: the platform and the space types](images/architecture.svg)
 
-- **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log and push notifications.
+- **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log, push notifications and the code runner.
 - **Space types** (`src/spaces/<type>`) declare a settings schema, their own tables, and a list of tools with a `minRole`. Write tools return a *plan* (statements + result + activity); the platform executes it atomically with the seq increment, activity row and idempotency record. Adding a type = a folder plus one line in `src/spaces/registry.ts`, and for the web app a module `public/types/<type>.js` (see below).
 
 ### Key decisions
@@ -34,6 +22,26 @@ agents (Claude, ChatGPT, …)          browser
 | Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
 | Files | Platform blobs (`src/platform/blobs.ts`, design in [#38](https://github.com/LittleLittleCloud/agent-space/issues/38)). A type declares `blobs: { kinds }`; the web app uploads raw bytes to `POST /api/spaces/:id/blobs` (same-origin, type sniffed from the bytes) and gets a *staged* blob; a write tool's `plan()` calls `claimBlobs` + `attachBlobs` to use it, `releaseBlobs` / `restoreBlobs` on soft delete and undo. Images are re-encoded to WebP `thumb` (400px) and `display` (1600px) by the Images binding, with EXIF and GPS removed; originals are not kept. Audio and documents (PDF, ≤ 10 MB) are stored as uploaded (`orig`). Reads go through `GET /api/spaces/:id/blobs/:blobId/:variant`, which checks membership. The cron sweep deletes staged blobs after 24 h, released ones after 30 days, and a deleted space's files. 5 GB per space, 200 uploads per user per hour. Agents: a `blobInput({ kinds })` parameter takes a file inline as base64 (≤ 5 MB) and the executor stores it before `plan()`, which sees the blob id; a read tool returns `withImages(result, [{ blobId }])` to add up to 4 display-size image blocks to its MCP result. |
 
+### User code
+
+An `app` space runs JavaScript its owner wrote ([#77](https://github.com/LittleLittleCloud/agent-space/issues/77)). Two parts share the work:
+
+| Part | Does |
+| --- | --- |
+| `src/platform/code-runner.ts` (platform) | The only place that loads a [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/): no network of its own, no bindings, 50 ms CPU and 10 s in all per call (20 s for an action with `hosts`). Reads the exported actions at publish, validates arguments, counts runs per space and day in `code_usage`. Stores neither code nor state. |
+| `src/platform/outbound.ts` (platform) | `ctx.fetch`: makes the request for the code if it goes to a host the action declared (`hosts`). https only, every redirect checked, capped per call and per day, counted in `code_usage`. |
+| `AppSpaceDO` (`src/spaces/app/do.ts`, one per space) | Keeps the code and the state in its own SQLite. Runs actions one at a time, checks each action's `minRole`, saves an action's writes in one transaction or not at all, enforces the daily limits on runs, requests and changed values. |
+
+- **Order of a call:** `executeTool` → `call_action` → `AppSpaceDO` → code runner → Dynamic Worker. The activity row is written to D1 after the state is saved, so in the rare case that write fails the change has no activity line (the same as a machine command).
+- **Network:** the Dynamic Worker has `globalOutbound: null`; only `ctx.fetch` gets out. Members see each action's hosts on the Actions tab, because an app can send those hosts whatever it stores. An action holds its space's queue while it waits for the network. A request already sent is not undone when the action fails.
+- **Cost:** a Dynamic Worker is billed per unique id and code per day, not per call, so always load it with a stable id. The id contains the space id: an isolate keeps module globals between calls, and two spaces with the same code must not share one. Needs Workers Paid.
+- **CPU limit:** enforced by Cloudflare only. `wrangler dev` and the tests do not stop a busy loop.
+- **The app's page:** `index.html` is untrusted too, and runs in the member's browser, so it never becomes a document of this site. `GET /api/spaces/:id/app/page` returns it as JSON, and `public/types/app.js` shows it through `srcdoc` in an iframe with `sandbox="allow-scripts allow-forms"`. Never add `allow-same-origin`: the page could then act as the member in all their spaces.
+  - Its first element is a policy that blocks all network access (`PAGE_CSP` in `src/spaces/app/routes.ts`), and the space page's `frame-src 'none'` stops it from navigating away.
+  - It reaches the app only through `window.app`: messages to the surrounding page, which calls `call_action` and `get_state` of this one space as the signed-in member.
+  - Known gap: browsers have no working switch for WebRTC, so a page written to leak could still send out what its viewer can read in the app.
+- **Deleting a space:** `deleteSpaceData` covers D1 only. A type that keeps data elsewhere adds `purgeSpaceData`, which runs from the queue after the delete and is retried by the cron sweep (`src/platform/purge.ts`).
+
 ## Web app
 
 Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step. Mobile first: a top bar and bottom tabs on phones, a sidebar from 960px. Design tokens (colours per entry kind, light and dark) and shared components live in `public/styles.css`; `public/lib.js` has the helpers (API, i18n, time, sheet, toast, confirm).
@@ -41,6 +49,7 @@ Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step
 | Path | Rendered by |
 | --- | --- |
 | `/spaces`, `/spaces/new`, `/settings` | platform (`src/ui.tsx`, `public/app.js`) |
+| `/usage` | platform, server only (`src/platform/usage.ts`): code runs, outside requests, activity entries and file storage of the spaces the user belongs to |
 | `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
 | `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
 
