@@ -43,9 +43,17 @@ function machineCard(machine, canManage, connector) {
         <span class="small muted">${value}</span>
       </div>`;
   const onOff = (on) => mh(on ? "on" : "off");
+  // Computer and browser use: turned on only at the computer (msc allow computer|browser); msc reports them.
+  // Connectors before computer use existed (0.10) or before the native msc can't say: shown as unknown, not off.
+  const knowsCapabilities = Boolean(machine.host?.backends) && !olderVersion(machine.host?.connectorVersion, "0.10.0");
+  const capability = (where) => !knowsCapabilities ? mh("unknown") : where === "vm" ? mh("onInVm") : where === "host" ? mh("onHere") : mh("off");
+  const capabilityRows = machine.paired && machine.host
+    ? row(mh("computerUse"), capability(machine.host.computer)) + row(mh("browserUse"), capability(machine.host.browser))
+    : "";
   const settingRows = machine.paired
     ? row(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer"))
       + (direct ? "" : row(mh("network"), onOff(settings.network)) + row(mh("gpu"), onOff(settings.gpu)))
+      + capabilityRows
       + (canManage ? `<p class="small muted" style="margin:0">${mh("settingsAtComputer")}</p>` : "")
     : "";
   const actions = canManage

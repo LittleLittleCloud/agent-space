@@ -162,13 +162,22 @@ describe("machine space", () => {
     ws.addEventListener("close", () => (closed = true));
 
     // Settings are chosen at the computer (msc set, msc allow shell); msc reports them in hello.
-    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" } } }));
+    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" }, computer: "host", browser: "nope" } }));
     await settle();
     const listed = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
     expect(listed.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
     expect(listed.body.machines[0].host.settings).toEqual({ network: false, gpu: true, backend: "host" });
     const ownerToken = await connectAgent(owner, spaceId);
     expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host" });
+    // Computer and browser use as msc reports them (only "host" or "vm"; anything else is dropped), for the card and status.
+    expect(listed.body.machines[0].host).toMatchObject({ computer: "host" });
+    expect(listed.body.machines[0].host.browser).toBeUndefined();
+    expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0]).toMatchObject({ computer: "host", browser: null });
+    // Turning one off at the computer sends hello again without it.
+    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" }, browser: "host" } }));
+    await settle();
+    expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0].host).toMatchObject({ browser: "host" });
+    expect((await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`)).body.machines[0].host.computer).toBeUndefined();
 
     // The space can no longer change them; renaming still works.
     const patched = await apiCall(owner, "PATCH", `/spaces/${spaceId}/machines/${machineId}`, { settings: { network: true } });

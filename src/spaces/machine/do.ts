@@ -160,6 +160,10 @@ export class MachineDO extends DurableObject<Env> {
         .slice(0, 20)
         .map((s) => ({ name: s.name, write: s.write === true }));
     }
+    // Computer and browser use, while the person at the computer has them on (msc sends hello again on each change).
+    for (const key of ["computer", "browser"] as const) {
+      if (info?.[key] === "host" || info?.[key] === "vm") clean[key] = info[key];
+    }
     if (Array.isArray(info?.backends)) {
       clean.backends = info.backends.filter((b) => typeof b === "string" && /^[a-z0-9-]{1,20}$/.test(b)).slice(0, 10);
     }

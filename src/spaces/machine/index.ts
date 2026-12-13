@@ -79,7 +79,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
   name: "status",
   title: "Machine status",
   description:
-    "Without machine: every machine in the space with whether it is online. With machine: also the work container's state, host load and the jobs that are running.",
+    "Without machine: every machine in the space with whether it is online and whether computer / browser use is on (\"host\" or \"vm\", null when off). With machine: also the work container's state, host load and the jobs that are running.",
   input: { machine: machineRef },
   minRole: "viewer",
   async run(ctx, input) {
@@ -90,7 +90,10 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
           machines.map(async (m) => {
             const live = m.pairedAt ? await machineStub(ctx.env, m.id).status() : { online: false };
             const host = m.hostInfo ? (JSON.parse(m.hostInfo) as HostInfo) : null;
-            return { id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m) };
+            return {
+              id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m),
+              computer: host?.computer ?? null, browser: host?.browser ?? null,
+            };
           }),
         ),
       };
