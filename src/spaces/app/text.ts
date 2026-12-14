@@ -5,11 +5,15 @@ export const appText = {
   "zh-CN": {
     called: (who: string, action: string) => `${who} 执行了 ${action}`,
     published: (who: string, file: string, version: number) => `${who} 发布了 ${file}（应用第 ${version} 版）`,
+    iconSet: (who: string) => `${who} 更换了应用图标`,
+    iconRemoved: (who: string) => `${who} 移除了应用图标`,
     paused: (action: string) => `定时操作 ${action} 连续失败，已暂停。请所有者让 agent 修复后重新发布。`,
   },
   en: {
     called: (who: string, action: string) => `${who} ran ${action}`,
     published: (who: string, file: string, version: number) => `${who} published ${file} (app version ${version})`,
+    iconSet: (who: string) => `${who} changed the app's icon`,
+    iconRemoved: (who: string) => `${who} removed the app's icon`,
     paused: (action: string) => `The scheduled action ${action} kept failing and is paused. The owner can ask their agent to fix it and publish again.`,
   },
 };
@@ -45,6 +49,11 @@ const en = {
   runs: "{runs} of {limit} runs used today",
   cardActions: "Actions",
   cardRuns: "Runs today",
+  iconTitle: "Icon",
+  iconHint: "Shown next to the app's name. A square image works best.",
+  iconChoose: "Choose image",
+  iconChange: "Change",
+  iconRemove: "Remove",
 };
 
 const zh: typeof en = {
@@ -77,6 +86,11 @@ const zh: typeof en = {
   runs: "今天已运行 {runs} 次，上限 {limit} 次",
   cardActions: "操作",
   cardRuns: "今日运行",
+  iconTitle: "图标",
+  iconHint: "显示在应用名称旁边，正方形图片效果最好。",
+  iconChoose: "选择图片",
+  iconChange: "更换",
+  iconRemove: "移除",
 };
 
 export const appUiMessages: Localized<Record<string, string>> = { en, "zh-CN": zh };

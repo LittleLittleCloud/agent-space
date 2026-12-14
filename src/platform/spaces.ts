@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { createDb } from "../db/client";
 import {
   activity,
+  blobRef,
   invitation,
   membership,
   notificationPref,
@@ -17,6 +18,7 @@ import { randomToken, sha256 } from "../lib/crypto";
 import { deleteSpaceBlobStatements } from "./blobs";
 import { spaceTypes } from "../spaces/registry";
 import { SpaceError } from "./errors";
+import { ICON_REF_TYPE, iconUrl } from "./icon";
 import { canGrantRole, canManageMember, hasRole, type Role } from "./roles";
 import type { Actor, SpaceRecord, SpaceType } from "./space-type";
 
@@ -71,21 +73,29 @@ export type SpaceSummary = {
   role: Role;
   timezone: string;
   isDefault: boolean;
+  /** Path of the space's own icon (members only); null: its type's. */
+  icon: string | null;
 };
 
 export async function listSpacesForUser(env: Env, userId: string): Promise<SpaceSummary[]> {
   const db = createDb(env);
   const [rows, defaults] = await Promise.all([
     db
-      .select({ id: space.id, type: space.type, name: space.name, timezone: space.timezone, role: membership.role })
+      .select({ id: space.id, type: space.type, name: space.name, timezone: space.timezone, role: membership.role, iconId: blobRef.blobId })
       .from(membership)
       .innerJoin(space, eq(space.id, membership.spaceId))
+      .leftJoin(blobRef, and(eq(blobRef.spaceId, space.id), eq(blobRef.refType, ICON_REF_TYPE), eq(blobRef.refId, space.id), isNull(blobRef.releasedAt)))
       .where(eq(membership.userId, userId))
       .orderBy(asc(space.createdAt)),
     db.select().from(userSpaceDefault).where(eq(userSpaceDefault.userId, userId)),
   ]);
   const defaultIds = new Set(defaults.map((d) => d.spaceId));
-  return rows.map((row) => ({ ...row, timezone: canonicalTimeZone(row.timezone) ?? row.timezone, isDefault: defaultIds.has(row.id) }));
+  return rows.map(({ iconId, ...row }) => ({
+    ...row,
+    timezone: canonicalTimeZone(row.timezone) ?? row.timezone,
+    isDefault: defaultIds.has(row.id),
+    icon: iconUrl(row.id, iconId),
+  }));
 }
 
 /** The space plus the caller's membership; throws not_found for non-members so space ids don't leak. */

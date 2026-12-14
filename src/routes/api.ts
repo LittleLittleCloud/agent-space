@@ -12,6 +12,7 @@ import { findReadableBlob, uploadBlob } from "../platform/blobs";
 import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
+import { spaceIcon } from "../platform/icon";
 import { hasRole, ROLES } from "../platform/roles";
 import {
   acceptInvitation,
@@ -107,6 +108,7 @@ api.get("/spaces/:spaceId", async (c) => {
   const base = c.env.APP_URL.replace(/\/$/, "");
   return c.json({
     space,
+    icon: await spaceIcon(c.env, space.id),
     type: {
       id: type.id,
       displayName: type.displayName[localeFromHeaders(c.req.raw.headers)],

@@ -30,6 +30,9 @@ async function fetchFile(url, init) {
   throw new Error(data?.error?.message ?? t("common.requestFailed", { status: res.status }));
 }
 
+const uploadFile = async (spaceId, file) =>
+  (await fetchFile(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file })).json();
+
 const load = (spaceId) => tool(spaceId, "list_actions");
 
 const emptyHtml = (ctx) =>
@@ -74,8 +77,7 @@ function connect(frame, spaceId) {
     },
     async upload({ file }) {
       if (!(file instanceof Blob)) throw new Error(m("badFile"));
-      const res = await fetchFile(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
-      const { blobId, kind, mime, bytes, width, height } = await res.json();
+      const { blobId, kind, mime, bytes, width, height } = await uploadFile(spaceId, file);
       return { value: { id: blobId, kind, mime, bytes, width, height } };
     },
     async file({ fileId, size }) {
@@ -217,6 +219,51 @@ function renderActions(ctx) {
 }
 
 export const views = { home: renderHome, actions: renderActions };
+
+/** Admins can change the icon next to the app's name (the same as the set_icon tool). */
+export function settingsSection(ctx) {
+  if (!["owner", "admin"].includes(ctx.you.role)) return null;
+  const { icon } = ctx.detail;
+  return {
+    html: `<h2 class="group-title">${mh("title")}</h2>
+      <section class="card flush">
+        <div class="setting-row">
+          ${icon ? `<span class="dot lg own"><img src="${esc(icon)}" alt="" /></span>` : ""}
+          <span class="text grow"><span class="title">${mh("iconTitle")}</span><span class="meta">${mh("iconHint")}</span></span>
+          <span class="row" style="flex-shrink:0;justify-content:flex-end">
+            <button type="button" class="btn sm secondary" id="app-icon-choose">${mh(icon ? "iconChange" : "iconChoose")}</button>
+            ${icon ? `<button type="button" class="btn sm ghost" id="app-icon-remove">${mh("iconRemove")}</button>` : ""}
+          </span>
+          <input type="file" id="app-icon-file" accept="image/jpeg,image/png,image/webp,image/heic" hidden />
+        </div>
+      </section>`,
+    wire(root) {
+      const choose = $("#app-icon-choose", root);
+      const remove = $("#app-icon-remove", root);
+      const input = $("#app-icon-file", root);
+      const change = async (makeInput) => {
+        choose.disabled = true;
+        if (remove) remove.disabled = true;
+        try {
+          await tool(ctx.spaceId, "set_icon", await makeInput());
+          // The menus, drawn by the server, show it too.
+          location.reload();
+        } catch (error) {
+          choose.disabled = false;
+          if (remove) remove.disabled = false;
+          toastError(error);
+        }
+      };
+      choose.addEventListener("click", () => input.click());
+      input.addEventListener("change", () => {
+        const [file] = input.files;
+        input.value = "";
+        if (file) change(async () => ({ fileId: (await uploadFile(ctx.spaceId, file)).blobId }));
+      });
+      remove?.addEventListener("click", () => change(() => ({ remove: true })));
+    },
+  };
+}
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId) {

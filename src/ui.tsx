@@ -59,6 +59,13 @@ const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ""}</svg>`,
   );
 
+/** A space's badge: its own icon if it has one, else its type's. Decorative: the name is always next to it. */
+const SpaceBadge: FC<{ type: string; icon?: string | null | undefined; large?: boolean; size?: number; style?: string }> = ({ type, icon, large, size, style }) => (
+  <span class={`dot ${large ? "lg " : ""}${icon ? "own" : badge(type).cls}`} style={style}>
+    {icon ? <img src={icon} alt="" /> : <Icon name={badge(type).icon} {...(size ? { size } : {})} />}
+  </span>
+);
+
 const initial = (text: string) => [...(text.trim() || "?")][0]!.toUpperCase();
 
 /** Where the signed-in shell is: inside one space (its pages) or on account-level pages. */
@@ -135,7 +142,7 @@ const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav 
     <div class="menu-pop">
       {nav.spaces.map((s) => (
         <a href={`/spaces/${s.id}`} aria-current={s.id === nav.space?.id ? "page" : undefined}>
-          <span class={`dot ${badge(s.type).cls}`} style="width:28px;height:28px"><Icon name={badge(s.type).icon} size={16} /></span>
+          <SpaceBadge type={s.type} icon={s.icon} style="width:28px;height:28px" size={16} />
           {s.name}
         </a>
       ))}
@@ -214,7 +221,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
             {inSpace ? (
               <details class="menu">
                 <summary class="switcher-card">
-                  <span class={`dot lg ${badge(shell.space!.type).cls}`} style="width:36px;height:36px;border-radius:11px"><Icon name={badge(shell.space!.type).icon} /></span>
+                  <SpaceBadge type={shell.space!.type} icon={shell.spaces.find((s) => s.id === shell.space!.id)?.icon} large style="width:36px;height:36px;border-radius:11px" />
                   <span class="grow"><strong style="font-size:14px">{shell.space!.name}</strong><span class="small muted">{m.nav.switchSpace}</span></span>
                   <Icon name="updown" size={16} />
                 </summary>
@@ -365,7 +372,7 @@ export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSu
             {spaces.map((s) => (
               <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
                 <div class="row" style="gap:12px;flex-wrap:nowrap">
-                  <span class={`dot lg ${badge(s.type).cls}`}><Icon name={badge(s.type).icon} size={22} /></span>
+                  <SpaceBadge type={s.type} icon={s.icon} large size={22} />
                   <span class="grow" style="display:flex;flex-direction:column">
                     <span class="name">{s.name}</span>
                     <span class="small muted">
@@ -611,7 +618,7 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
               const storage = m.ofQuota(formatBytes(used.storageBytes, locale), formatBytes(usage.storageQuotaBytes, locale));
               return (
                 <a class="list-row divided" href={`/spaces/${s.id}`}>
-                  <span class={`dot ${badge(s.type).cls}`}><Icon name={badge(s.type).icon} /></span>
+                  <SpaceBadge type={s.type} icon={s.icon} />
                   <span class="text">
                     <span class="title">{s.name}</span>
                     <span class="meta">{facts.join(" · ")}</span>
