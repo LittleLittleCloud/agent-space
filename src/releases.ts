@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.19.0",
+    date: "2026-12-14",
+    notes: {
+      en: [
+        "App pages update within about a second when anyone changes the app's data, instead of up to 30 seconds later. Someone watching a game, for example, sees each move as it is made.",
+        "Apps whose page already listens for changes need no edit. If a page checks for changes on a timer, ask your agent to switch it to app.onChange: each action it calls that way counts towards the app's daily limit.",
+      ],
+      "zh-CN": [
+        "任何人改动应用的数据后，打开着的应用页面约 1 秒内就会更新，不用再等最多 30 秒。比如观战时，对方一走棋就能看到。",
+        "页面已经在监听变化的应用不需要修改。如果页面是定时查询变化的，可以让 agent 改用 app.onChange：定时调用的每次操作都会占用应用每天的运行次数。",
+      ],
+    },
+  },
+  {
     version: "v0.18.0",
     date: "2026-12-13",
     notes: {

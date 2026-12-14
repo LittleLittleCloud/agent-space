@@ -195,6 +195,8 @@ export type SpaceType = {
   reminders?(ctx: ReadContext, window: { from: Date; to: Date }): Promise<ReminderDue[]>;
   /** Optional: the space's time zone changed; `space` has the new one. For types that store times computed from it. */
   onTimezoneChange?(env: Env, space: SpaceRecord): Promise<void>;
+  /** Optional: someone was removed from the space or left it. For types that hold open connections; failing does not undo the removal. */
+  onMemberRemoved?(env: Env, spaceId: string, userId: string): Promise<void>;
   /** The reminder kinds this type sends, so members can turn each off. */
   reminderKinds?: readonly { id: string; label: Localized<string> }[];
 };

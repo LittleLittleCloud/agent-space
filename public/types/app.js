@@ -10,6 +10,10 @@ const MAX_OPEN = 20;
 /** A change is announced once the page has had no request open for this long, or after MAX_WAIT at the latest. */
 const SETTLE = 150;
 const MAX_WAIT = 10_000;
+/** Changes pushed by the server reach the page at most this often; the last one always does. */
+const PUSH_GAP = 1000;
+const PING = 30_000;
+const MAX_RETRY = 60_000;
 
 export function setup(ctx) {
   ctx.setSubtitle(m("title"));
@@ -110,6 +114,67 @@ function connect(frame, spaceId) {
   return { seen };
 }
 
+/**
+ * Calls `onSeq` with the state's number soon after anyone changed it. Connected only while the tab is visible.
+ * Whatever goes wrong here, the 30-second refresh in space.js still finds the change.
+ */
+function live(spaceId, onSeq) {
+  let ws = null;
+  let retry = 0;
+  let retryTimer;
+  let over = false;
+  let gap = null;
+  let latest = null;
+  const deliver = () => {
+    gap = null;
+    if (latest === null) return;
+    const seq = latest;
+    latest = null;
+    gap = setTimeout(deliver, PUSH_GAP);
+    onSeq(seq);
+  };
+  const open = () => {
+    clearTimeout(retryTimer);
+    if (ws || over || document.visibilityState !== "visible") return;
+    const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/spaces/${spaceId}/app/live`);
+    ws = socket;
+    let answered = true;
+    // Keeps the connection from being dropped as idle, and notices one that died silently.
+    const ping = setInterval(() => {
+      if (!answered) return lost();
+      answered = false;
+      if (socket.readyState === WebSocket.OPEN) socket.send("ping");
+    }, PING);
+    const lost = (event) => {
+      clearInterval(ping);
+      if (ws !== socket) return;
+      ws = null;
+      socket.close();
+      // No longer a member, or the space is gone.
+      if (event?.code === 4003) over = true;
+      // Spread out: a deploy cuts everyone off at the same moment.
+      const wait = Math.min(MAX_RETRY, 1000 * 2 ** retry++) * (0.5 + Math.random() / 2);
+      if (!over) retryTimer = setTimeout(open, wait);
+    };
+    socket.addEventListener("close", lost);
+    socket.addEventListener("message", ({ data }) => {
+      answered = true;
+      if (data === "pong") return;
+      retry = 0;
+      latest = JSON.parse(data).stateSeq;
+      if (gap === null) deliver();
+    });
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") return open();
+    clearTimeout(retryTimer);
+    const socket = ws;
+    ws = null;
+    socket?.close();
+  });
+  open();
+}
+
 /** Puts the page into a frame and connects it. */
 function mount(ctx, { html, styled }) {
   const frame = document.createElement("iframe");
@@ -120,7 +185,9 @@ function mount(ctx, { html, styled }) {
   // Same background as the page will have, so nothing flashes before it is drawn.
   if (styled) frame.style.background = "var(--bg)";
   frame.srcdoc = html;
-  return { frame, page: connect(frame, ctx.spaceId) };
+  const page = connect(frame, ctx.spaceId);
+  live(ctx.spaceId, page.seen);
+  return { frame, page };
 }
 
 /** The owner's look at a page that is not live yet (/spaces/:id?draft), with the button that makes it so. */
