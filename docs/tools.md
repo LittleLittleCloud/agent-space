@@ -116,6 +116,7 @@ An app space is one small app: two files the owner's agent writes, `actions.js` 
 | `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
 | `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
 | `upload_file` | member | stores an image, audio file or PDF passed inline (≤ 5 MB) and returns a `fileId` to hand to an action |
+| `set_icon` | admin | the small image next to the app's name in the list of spaces and the menus: an image inline (`file`), one already uploaded (`fileId`), or `remove`. Also on the space's settings page |
 | `get_file` | viewer | a file by id: images are shown to the agent, other kinds come as a link |
 | `read_app_file` / `write_app_file` | owner | the live source of either file; publishing replaces it at once, `actions.js` only after a check that it loads (`expectedVersion` guards against overwriting someone else's). With `draft: true`, `index.html` is kept as a draft instead, and the result has a `previewUrl` only the owner can open |
 | `publish_draft` | owner | makes the draft of the page live; refused if there is a newer draft than the one named. The preview has a button for it too |

@@ -2,10 +2,11 @@ import * as z from "zod/v4";
 
 import { formatSpaceTime } from "../../lib/time";
 import { BLOB_KINDS } from "../../db/schema";
-import { blobUrl, findReadableBlob } from "../../platform/blobs";
+import { attachBlobs, blobUrl, claimBlobs, findReadableBlob, releaseBlobs } from "../../platform/blobs";
 import { CODE_LIMITS } from "../../platform/code-runner";
 import { FETCH_LIMITS } from "../../platform/outbound";
 import { SpaceError } from "../../platform/errors";
+import { iconRef, spaceIcon } from "../../platform/icon";
 import { hasRole } from "../../platform/roles";
 import { SCHEDULE_LIMITS } from "../../platform/schedule";
 import { type ActionTool, blobInput, defineSpaceType, type ReadTool, type ToolContext, withImages, type WriteTool } from "../../platform/space-type";
@@ -230,6 +231,38 @@ const getFile: ReadTool<{ fileId: z.ZodString }> = {
   },
 };
 
+const iconInput = {
+  file: blobInput({ kinds: ["image"] }).optional(),
+  fileId: z.string().optional().describe("Instead of file: an image the user uploaded (upload_file) that no action has kept."),
+  remove: z.boolean().optional().describe("true: go back to the default icon."),
+};
+
+const setIcon: WriteTool<typeof iconInput> = {
+  kind: "write",
+  name: "set_icon",
+  title: "Set the app's icon",
+  description:
+    "The small image shown next to the app's name in the list of spaces and the menus, for every member. Pass exactly one of file, fileId or remove. JPEG, PNG or WebP, not SVG; square, at least 128×128, one simple shape that still reads at 28 px, on a filled background so it works in light and dark mode. If you cannot pass an image, the user can choose one on the space's settings page.",
+  input: iconInput,
+  minRole: "admin",
+  async plan(ctx, input) {
+    if ([input.file, input.fileId, input.remove || undefined].filter((v) => v !== undefined).length !== 1) {
+      throw new SpaceError("invalid_input", "Pass exactly one of file, fileId or remove.");
+    }
+    const ref = iconRef(ctx.space.id);
+    const blobId = input.file ?? input.fileId;
+    if (blobId === undefined && !(await spaceIcon(ctx.env, ctx.space.id))) return { noWrite: true, result: { icon: "default" } };
+    if (blobId !== undefined) await claimBlobs(ctx, [blobId], { kinds: ["image"], max: 1 });
+    const summary = blobId === undefined ? text(ctx).iconRemoved : text(ctx).iconSet;
+    return {
+      // The old icon goes first: a space has one at a time.
+      statements: [...releaseBlobs(ctx, ref), ...(blobId === undefined ? [] : attachBlobs(ctx, [blobId], ref))],
+      result: { icon: blobId === undefined ? "default" : "custom" },
+      activity: { entityType: "icon", entityId: ctx.space.id, action: blobId === undefined ? "remove" : "set", summary: summary(ctx.actor.displayName) },
+    };
+  },
+};
+
 export const appSpace = defineSpaceType({
   id: "app",
   displayName: { en: "App", "zh-CN": "应用" },
@@ -258,11 +291,12 @@ export const appSpace = defineSpaceType({
     "Publish actions.js before an index.html that needs its new actions.",
     "Every member can read all of the state with get_state, viewers included: do not store secrets in it (an API key belongs in actions.js, which only the owner can read). Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
     "Let the user see a page before members do: write_app_file with draft: true, give them previewUrl, and publish_draft when they agree. If you can open the link in a browser where they are signed in, look at it yourself first, at phone width and in dark mode. Publish directly only for a small fix or when they ask. The draft uses the live actions and the real state, so its buttons change real data; publish actions.js first if the draft needs new actions, and keep the live page working with them.",
+    "The app can have its own icon next to its name: set_icon (owner and admins). Offer one when you publish a new app.",
     "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. actions.js goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
   ].join("\n"),
   blobs: { kinds: BLOB_KINDS },
   settingsSchema: z.object({}),
-  tools: [listActions, callAction, getState, uploadFile, getFile, readFile, writeFile, publishDraft],
+  tools: [listActions, callAction, getState, uploadFile, getFile, readFile, writeFile, publishDraft, setIcon],
   // Code and state live in the space's AppSpaceDO.
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM app_schedule WHERE space_id = ?").bind(spaceId)],
   purgeSpaceData: (env, spaceId) => appStub(env, spaceId).purge(),

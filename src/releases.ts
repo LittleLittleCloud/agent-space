@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.18.0",
+    date: "2026-12-13",
+    notes: {
+      en: [
+        "An app can have its own icon, shown next to its name in the list of spaces and the menus. The owner and admins choose an image on the Family & settings page, or ask their agent to set one.",
+        "Agents connected before this release may need to reconnect once to set icons.",
+      ],
+      "zh-CN": [
+        "应用可以有自己的图标了，显示在空间列表和菜单里应用名称的旁边。所有者和管理员可以在「家人与设置」页选择图片，也可以让 agent 来设置。",
+        "之前已连接的 agent 可能需要重新连接一次，才能设置图标。",
+      ],
+    },
+  },
+  {
     version: "v0.17.1",
     date: "2026-12-13",
     notes: {

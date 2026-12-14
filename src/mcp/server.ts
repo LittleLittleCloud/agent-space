@@ -141,7 +141,7 @@ export async function handleMcpRequest(
       },
       async () =>
         respond(async () => ({
-          spaces: (await listSpacesForUser(env, auth.userId)).map((s) => ({
+          spaces: (await listSpacesForUser(env, auth.userId)).map(({ icon: _icon, ...s }) => ({
             ...s,
             typeName: spaceTypes.get(s.type)?.displayName ?? s.type,
           })),
