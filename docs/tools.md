@@ -183,4 +183,4 @@ The page is one self-contained file (inline styles and scripts, `data:` images, 
 | `await app.upload(file)` | stores a `File` or `Blob` as the viewer (member or higher); returns `{ id, kind, mime, bytes, width, height }`. Pass the id to an action that attaches it |
 | `await app.file(id, { size })` | a `blob:` URL for `img.src` or `audio.src`; `size: "thumb"` for a small image |
 | `app.open(id)` | opens a file in a new tab, the way to show a PDF; call it directly in a click handler |
-| `app.onChange(fn)` | calls `fn` when the state changed: once this page's own calls are done, and every 30 s (while the tab is visible) for other people's |
+| `app.onChange(fn)` | calls `fn` within about a second after anyone changed the state (while the tab is visible), and once this page's own calls are done. Do not poll for changes: every `app.call` counts towards the app's daily runs |

@@ -262,6 +262,12 @@ export async function removeMember(env: Env, actor: Actor, spaceId: string, targ
     env.DB.prepare("DELETE FROM notification_pref WHERE space_id = ? AND user_id = ?").bind(spaceId, targetUserId),
     env.DB.prepare("UPDATE agent_connection SET revoked_at = ? WHERE space_id = ? AND user_id = ? AND revoked_at IS NULL").bind(now, spaceId, targetUserId),
   ]);
+  const row = await createDb(env).select({ type: space.type }).from(space).where(eq(space.id, spaceId)).get();
+  try {
+    await spaceTypes.get(row?.type ?? "")?.onMemberRemoved?.(env, spaceId, targetUserId);
+  } catch (error) {
+    console.error("onMemberRemoved failed", error);
+  }
 }
 
 export async function transferOwnership(env: Env, actor: Actor, spaceId: string, targetUserId: string) {

@@ -107,3 +107,15 @@ appApi.get("/spaces/:spaceId/app/page", async (c) => {
   const style = await platformStyle(c.env, content);
   return c.json({ html: bridge(about) + style + content, styled: style !== "", draft });
 });
+
+/** Tells an open page when the state changes (AppSpaceDO.fetch). For the surrounding page: the app's own page has no network. */
+appApi.get("/spaces/:spaceId/app/live", async (c) => {
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error: { code: "invalid_input", message: "Expected a WebSocket upgrade" } }, 426);
+  // Browsers let any site open a WebSocket to this one, with the member's cookies.
+  if (c.req.header("origin") !== new URL(c.env.APP_URL).origin) throw new SpaceError("forbidden", "Same-origin connections only");
+  const { space, actor } = await loadMemberSpace(c.env, c.req.param("spaceId"), c.get("user").id, "Web");
+  if (space.type !== "app") throw new SpaceError("not_found", "Not an app space.");
+  const upgraded = await appStub(c.env, space.id).fetch(new Request(c.req.url, { headers: { upgrade: "websocket", "x-user-id": actor.userId } }));
+  // A fresh response: the DO's has immutable headers, and middleware adds security headers.
+  return new Response(upgraded.body, { status: upgraded.status, headers: new Headers(upgraded.headers), webSocket: upgraded.webSocket });
+});

@@ -21,6 +21,9 @@ const DRAFT = "index.html#draft";
 /** version counts publishes of any file. draft: the number of the page's draft, 0 if there is none. */
 export type AppInfo = { version: number; pageVersion: number; draft: number; actions: CodeHandler[]; stateSeq: number; runsToday: number };
 
+/** Open pages one member may have connected at once; a further one still has its 30-second check. */
+const MAX_SOCKETS_PER_USER = 20;
+
 /** How a scheduled run went. Kept until the action's next one, so asking again gets the same answer instead of a second run. */
 export type ScheduledOutcome = { dueAt: number; error: { code: ErrorCode; message: string } | null; notice: CodeNotice | null };
 
@@ -31,11 +34,54 @@ const today = () => new Date().toISOString().slice(0, 10);
  * state, and runs its actions one at a time: each action sees what the last
  * one saved, and its writes are kept together or not at all. It trusts its
  * caller for membership; it checks an action's minRole itself, against the
- * same code it is about to run.
+ * same code it is about to run. Open pages hold a WebSocket here (Hibernation
+ * API, so waiting costs nothing) and are told when the state changes.
  */
 export class AppSpaceDO extends DurableObject<Env> {
   private tail: Promise<unknown> = Promise.resolve();
   private ready = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /**
+   * WebSocket upgrade from an open page, forwarded by the Worker after it
+   * checked the membership. Each message is { stateSeq }: the current one at
+   * once, then one per change. Never the state itself, which pages read
+   * through get_state as before.
+   */
+  override async fetch(request: Request): Promise<Response> {
+    const userId = request.headers.get("x-user-id");
+    if (!userId || request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket upgrade", { status: 426 });
+    if (this.ctx.getWebSockets(userId).length >= MAX_SOCKETS_PER_USER) return new Response("Too many open pages", { status: 429 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [userId]);
+    server.send(JSON.stringify({ stateSeq: this.meta("seq") }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Pages only listen. */
+  override webSocketMessage(ws: WebSocket) {
+    ws.close(1008, "Unexpected message");
+  }
+
+  private announce() {
+    const message = JSON.stringify({ stateSeq: this.meta("seq") });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(message);
+      } catch {
+        // Closing: the page connects again and is told then.
+      }
+    }
+  }
+
+  /** Closes a member's connections, or everyone's. 4003 tells the page not to come back. */
+  disconnect(userId?: string) {
+    for (const ws of this.ctx.getWebSockets(userId)) ws.close(4003, "No longer a member");
+  }
 
   private get sql() {
     if (!this.ready) {
@@ -230,6 +276,7 @@ export class AppSpaceDO extends DurableObject<Env> {
       await takeBack();
       throw error;
     }
+    if (changed) this.announce();
     await files.drop();
     return { result: outcome.result, changed: changed + files.changed };
   }
@@ -303,6 +350,7 @@ export class AppSpaceDO extends DurableObject<Env> {
 
   /** The space was deleted. Safe to repeat, and on a space that never was an app. */
   async purge() {
+    this.disconnect();
     await this.inTurn(async () => {
       await this.ctx.storage.deleteAll();
       this.ready = false;
