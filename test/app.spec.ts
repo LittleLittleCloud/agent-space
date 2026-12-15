@@ -316,6 +316,22 @@ describe("app space", () => {
     expect((await run(owner, spaceId, "write_app_file", { path: "index.html", content: "é".repeat(300 * 1024) })).status).toBe(413);
   });
 
+  it("saves a page that polls, and warns the agent to use app.onChange", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const write = (content: string, extra = {}) => run(owner, spaceId, "write_app_file", { path: "index.html", content, ...extra });
+    const polling = `<script>function refresh() { app.call("me").then(render); } setInterval(refresh, 5000);</script>`;
+
+    const live = await write(polling);
+    expect(live.status).toBe(200);
+    expect(live.body.result).toMatchObject({ version: 2, warnings: [expect.stringContaining("app.onChange")] });
+    expect((await run(owner, spaceId, "read_app_file", { path: "index.html" })).body.result.content).toBe(polling);
+    expect((await write(polling, { draft: true })).body.result.warnings).toHaveLength(1);
+
+    const fixed = `<script>function refresh() { app.call("me").then(render); } refresh(); app.onChange(refresh);</script>`;
+    expect((await write(fixed)).body.result).not.toHaveProperty("warnings");
+    expect((await run(owner, spaceId, "write_app_file", { path: "actions.js", content: CODE })).body.result).not.toHaveProperty("warnings");
+  });
+
   it("keeps a draft of the page for the owner until it is published", async () => {
     const { owner, spaceId } = await appWith(CODE);
     const member = await addMember(owner, spaceId, "admin", "Member");
