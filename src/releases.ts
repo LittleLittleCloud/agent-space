@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.20.1",
+    date: "2026-12-15",
+    notes: {
+      en: [
+        "Apps no longer stop after 5000 runs a day. As long as the owner has credit left, an app keeps running.",
+        "When the owner's credit is used up, the app pauses: its actions and scheduled runs wait, and agents and the page are told why. It runs again as soon as the owner has more credit. Your remaining credit is on the Usage page.",
+      ],
+      "zh-CN": [
+        "应用不再有每天 5000 次的运行上限。只要所有者还有余额，应用就一直能运行。",
+        "所有者的余额用完后，应用会暂停：操作和定时任务都不再运行，agent 和页面会收到说明。有了新的余额后会马上恢复。剩余多少可以在「用量」页查看。",
+      ],
+    },
+  },
+  {
     version: "v0.20.0",
     date: "2026-12-15",
     notes: {
