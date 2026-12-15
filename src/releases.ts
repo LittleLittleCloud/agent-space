@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.20.0",
+    date: "2026-12-15",
+    notes: {
+      en: [
+        "This month's bill on the Usage page: what the spaces you own used, priced item by item (code runs, run time, app active days, app values written, image processing, storage). The prices are a draft and nothing is charged yet.",
+        "Every account has a one-time starter credit of $2, which pays for usage first. The bill shows how much of it is left.",
+        "Look at the usage of one space at a time with the chips at the top of the Usage page. The bill also lists what each of your spaces cost this month.",
+        "When an agent writes an app page that checks for changes on a timer, it is now told to use app.onChange instead, which costs no runs.",
+      ],
+      "zh-CN": [
+        "「用量」页新增本月账单：列出你拥有的空间用了多少，按项目计价（代码运行次数、运行时长、应用活跃天数、应用数据写入、图片处理、存储）。价格还是草案，现在不会收费。",
+        "每个账号都有一次性的 $2 新用户赠金，用量先从赠金里扣。账单上会显示赠金还剩多少。",
+        "可以用「用量」页顶部的按钮单独查看某个空间的用量。账单里也会列出每个空间本月花了多少。",
+        "agent 写应用页面时，如果用定时器反复查询变化，现在会收到提醒，让它改用 app.onChange，这样不占用运行次数。",
+      ],
+    },
+  },
+  {
     version: "v0.19.1",
     date: "2026-12-14",
     notes: {
