@@ -4,7 +4,7 @@
 
 # Agent Space
 
-**Shared spaces for the people you live and work with — used through the AI agent each of you already has.**
+**Describe an app to your AI agent. Get one your whole family or team uses — each through their own agent.**
 
 [**Get started → agentspace.littlelittlecloud.com**](https://agentspace.littlelittlecloud.com) · [Release notes](https://agentspace.littlelittlecloud.com/releases) · [中文](README.zh-CN.md)
 
@@ -12,79 +12,73 @@
 
 ---
 
-Most AI agents are personal: what you tell yours, nobody else's knows. Agent Space gives a family or a team **one shared place** that every member's agent reads and writes.
+AI app builders such as Muse turn a sentence into a working app. **App Space** does that too, with one difference: **the app is shared.** Everyone you invite opens the same page, sees the same data and gets the same reminders. Each of them can also use the app through the agent they already have: Claude, ChatGPT or any MCP client.
 
-Create a space, invite your people, and each of them connects it to the agent they already use — Claude, ChatGPT, or any MCP client. From then on you just talk:
+> **You (to Claude):** Make us a chore chart. Each kid gets points for a chore, and every Sunday at 8 pm it tells everyone who won the week.
+> **Claude:** Done. The app has a page with this week's board and actions to add chores, mark them done and show the scores. Here's a preview before I publish it.
+>
+> **Your partner (to ChatGPT), on Tuesday:** Mia emptied the dishwasher.
+> **ChatGPT:** Marked done: 5 points for Mia. She's at 15 this week, 5 ahead of Leo.
+>
+> **Leo, on the family iPad:** *taps "Walked the dog" on the app's page*
 
-> **You (to Claude):** Fed the baby 120 ml of formula just now.
-> **Your partner (to ChatGPT), an hour later:** When did the baby last eat?
-> **ChatGPT:** 120 ml of formula at 14:05, logged by your partner. That's 1 h 10 min ago.
+One app, one set of data, as many people and agents as you like. No one has to install anything new, and nobody becomes the family's data-entry clerk.
 
-No new app to learn, no one stuck being the family's data-entry clerk. Everyone uses the tool they like; the records stay in one place.
+## Build an app by talking
 
-## What you can do with it
+Tell your agent what you need. It writes the app and you can see the page before anyone else does.
 
-### 🍼 Baby log — for new parents and caregivers
-Whoever feeds the baby, changes a diaper or puts them down for a nap tells their agent. Everyone sees it instantly.
+- **A real page.** A mobile-friendly page every member opens on the web or adds to their home screen. It can match the site's own look, or have its own style and icon.
+- **Actions every agent can use.** The app's actions (*add a chore*, *log a vote*, *book the car*) are tools for every member's agent. Whoever is talking to an agent can use the app by talking.
+- **Data that lives in one place.** The page and every agent read and write the same state, and open pages update within a second when someone else changes something.
+- **Change it any time.** *"Add a column for allowance."* Your agent rewrites the app; members see the new version the moment it's published. Page changes can wait as a draft until you've looked.
 
-- Feeds, diapers, sleep, weight, height, jaundice readings, baths and time outdoors
-- *"How much did she eat today?"* — daily summaries and trends, time since the last feed
-- A **growth guide** for the baby's age, with milestones, activities and warning signs, each citing its sources (WHO, CDC, AAP, China NHC); corrected age for preemies
-- Daily to-dos and gentle reminders, plus your own family to-dos
-- A shared **family album**: send a photo to your agent and tag the first smile
-- Import past records from another app in one go
+## Built for more than one person
 
-<p align="center">
-<img src="docs/images/baby-home.jpg" width="240" alt="Baby log home: time since the last feed, sleep and diaper status, one-tap logging">&nbsp;&nbsp;<img src="docs/images/baby-trends.jpg" width="240" alt="Weight trend since birth">&nbsp;&nbsp;<img src="docs/images/baby-growth.jpg" width="240" alt="Growth guide to-dos with their sources">
-</p>
-
-### 💰 Household ledger — for families who share money
-Snap a receipt to your agent; it reads the store, date, total and items, files one expense split by category, attaches the photo and repeats it back.
-
-- Real double-entry books underneath: cash, cards, WeChat Pay, Alipay, credit cards — balances and net worth always add up
-- Multiple currencies, monthly budgets per category, recurring bills with reminders
-- Reports: spending by category, 12-month trend, net worth over time
-- Import WeChat Pay, Alipay and bank statements; duplicates are caught
-- Export to CSV or Beancount any time — your data is never locked in
-
-<p align="center">
-<img src="docs/images/ledger-home.jpg" width="240" alt="Ledger home: this month's spending, budgets and top categories">&nbsp;&nbsp;<img src="docs/images/ledger-reports.jpg" width="240" alt="Reports: spending by category, CSV and Beancount export">
-</p>
-
-### 🖥️ Shared computer — for teams and power users
-Pair a computer once, and the members' agents can run commands on it — like SSH, but through the agents you already use.
-
-- One-line setup, no ports to open: it connects out, so it works behind home and office routers
-- Every command runs in a locked-down Linux container that sees only one folder; nothing touches the host
-- Long jobs keep running in the background and notify everyone when they finish
-- Optional GPU pass-through for ML work; every command is logged with who ran it and from which agent
-
-## Why Agent Space
+This is what a personal app builder doesn't give you:
 
 | | |
 | --- | --- |
-| **Bring your own agent** | Works with Claude, ChatGPT and any client that speaks [MCP](https://modelcontextprotocol.io). Each person keeps their favorite. |
-| **One source of truth** | Every agent and the web app read and write the same records, in real time. |
-| **Accountable** | Every change records who made it and from which agent. Mistakes are one *"undo that"* away. |
-| **Roles and permissions** | Owner, admin, member and viewer — grandparents can follow along without editing; inviting and removing people is web-only, never something an agent can do. |
-| **Notifications that respect you** | Push notifications to your phone, never for your own actions, with per-space mute and quiet hours. |
-| **Works on any device** | A mobile-first web app you can add to your home screen, for when you'd rather tap than talk. |
-| **Bilingual** | Full English and 简体中文, for the app and for each space. |
-| **Private by design** | Photos are stripped of location data; files are only visible to the space's members. |
-| **Open source** | The whole service is in this repository under the MIT license. Read the code, audit it, or run your own. |
+| **Shared by many agents** | Each member connects the app to the agent they prefer. Claude, ChatGPT and the web page all work on the same data at the same time. |
+| **Knows who's who** | Every action knows who called it, so an app can keep *my* list and *your* list, or count votes once per person. |
+| **Roles** | Owner, admin, member and viewer. Each action says who may run it: grandparents can watch the board without changing it. Inviting and removing people happens only on the web, never through an agent. |
+| **Accountable** | Every change records who made it and from which agent, in the space's activity log. |
+| **Runs on its own** | Actions can run on a schedule (*every day at 21:00*, *every hour*) even when nobody has the app open, and send a push notification to every member. |
+| **Photos, voice notes and PDFs** | Members upload files from the page or send them to their agent; the app keeps them, visible to members only. Location data is removed from photos. |
+| **Talks to the outside world** | An action can call web APIs, such as weather, exchange rates or your own service, but only the hosts it lists, and members can see which ones. |
+
+## Ideas to start with
+
+- 🧹 **Chore chart** with points, a weekly winner and a Sunday-night announcement
+- 🗳️ **Where should we eat?** Everyone votes from their own agent; the page shows the tally
+- 🚗 **Shared car or room booking** that refuses double bookings
+- 🛒 **Grocery list** that your partner adds to from ChatGPT while you shop with the page open
+- 💊 **Medication tracker** for an older parent, shared by siblings, with a reminder if a dose is missed
+- 📚 **Team reading list** with notes and ratings, and a Friday summary pushed to everyone
+- 🌤️ **Morning brief** that fetches the weather and today's events at 7:00
+
+If you can describe it, your agent can build it.
+
+## Safe to share
+
+An app is code, and it runs where it can't hurt anyone:
+
+- Each app runs in its own isolated sandbox with no network access of its own; it can reach only the hosts its actions list.
+- The page runs in a locked-down frame that can't touch your account or your other spaces.
+- An action either saves all its changes or none of them.
+- Usage is paid from the owner's credit, never from members. Every account starts with free credit, and you can see what each app uses on the usage page.
+- The whole service is open source under the MIT license. Read the code, audit it, or run your own.
 
 ## Get started in 2 minutes
 
-1. **Sign up** at [agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) with your email — no password needed.
-2. **Create a space** — baby log, household ledger or shared computer — and invite your family or team.
-3. **Connect your agent.** Each space page shows its connection URL. Add it as a custom connector (MCP server) in Claude, ChatGPT or your MCP client, and approve access.
-4. **Start talking.** *"Log a wet diaper."* *"Here's the receipt from dinner."* *"Run the tests on the shared machine."*
-
-Prefer a screen? Everything the agents can do is also in the web app.
+1. **Sign up** at [agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) with your email. No password needed.
+2. **Create an App space** and invite your family or team.
+3. **Connect your agent.** The space page shows its connection URL. Add it as a custom connector (MCP server) in Claude, ChatGPT or your MCP client, and approve access. Every member does this once for their own agent.
+4. **Describe your app.** *"Make us a chore chart where…"* Look at the preview, publish it, and everyone can start using it.
 
 ## Run it yourself
 
-Agent Space runs on Cloudflare Workers (D1, R2, Durable Objects, Queues). To run it locally:
+Agent Space runs on Cloudflare Workers (D1, R2, Durable Objects, Queues, Dynamic Workers). To run it locally:
 
 ```bash
 npm install && cp .dev.vars.example .dev.vars && npm run db:migrate:local && npm run dev
@@ -94,15 +88,15 @@ See [docs/development.md](docs/development.md) for the full setup and deployment
 
 ## Documentation
 
-- [Agent tools](docs/tools.md) — every tool by space type, with the role it requires
-- [Architecture](docs/architecture.md) — the platform layer, space type contract, web app and i18n
+- [App tools](docs/tools.md#app-tools) — how an app is written: actions, state, files, schedules, outside requests and the page's `window.app`
+- [Architecture › User code](docs/architecture.md#user-code) — how apps are sandboxed, run and billed
 - [Development and deployment](docs/development.md) — local setup, CI, previews and releases
 
 ## Contributing
 
-Issues and pull requests are welcome. Every change goes through a pull request: CI runs typecheck and tests and posts a live preview URL on the PR. New space types are a folder under `src/spaces/` plus one line in the registry — see [Architecture](docs/architecture.md).
+Issues and pull requests are welcome. Every change goes through a pull request: CI runs typecheck and tests and posts a live preview URL on the PR.
 
-**Running a business, clinic, school or community that wants its own space type?** [Open an issue](https://github.com/LittleLittleCloud/agent-space/issues) and tell us about it.
+Built something with App Space you'd like to share, or need a capability it doesn't have yet? [Open an issue](https://github.com/LittleLittleCloud/agent-space/issues) and tell us about it.
 
 ## License
 
