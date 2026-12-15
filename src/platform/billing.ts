@@ -299,3 +299,13 @@ export async function spaceBills(env: Env, ownerId: string, now = Date.now()): P
     }),
   );
 }
+
+/**
+ * Whether the owner of a space still has credit left, for usage that stops when it is gone.
+ * A space without an owner is never stopped.
+ */
+export async function ownerHasCredit(env: Env, spaceId: string, now = Date.now()): Promise<boolean> {
+  const owner = await env.DB.prepare("SELECT user_id FROM membership WHERE space_id = ? AND role = 'owner'").bind(spaceId).first<{ user_id: string }>();
+  if (!owner) return true;
+  return (await monthBill(env, owner.user_id, now)).credit.leftUsd > 0;
+}

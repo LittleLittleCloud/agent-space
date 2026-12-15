@@ -13,8 +13,6 @@ export const APP_LIMITS = {
   listMax: 1000,
   /** Keys its actions may change per UTC day: what keeps a runaway app's database bill small. */
   writesPerDay: 50_000,
-  /** Calls and publishes per app and UTC day. */
-  runsPerDay: 5000,
   /** Requests its actions may make per UTC day. */
   fetchesPerDay: 10_000,
 } as const;

@@ -100,8 +100,8 @@ export async function runSchedule(env: Env, message: Extract<NotifyMessage, { ki
     addReminder(env, spaceId, { key, kind: REMINDER_KIND, dueAt: new Date(dueAt), title, body, url: `/spaces/${spaceId}` }, now);
   if (outcome.notice) await remind(`scheduled:${action}:${dueAt}`, outcome.notice.title, outcome.notice.body);
 
-  // Running out of the day's runs is not the action's fault and ends by itself.
-  const counts = outcome.error !== null && outcome.error.code !== "rate_limited" ? 1 : 0;
+  // Running out of the day's quota or of the owner's credit is not the action's fault and ends by itself.
+  const counts = outcome.error !== null && outcome.error.code !== "rate_limited" && outcome.error.code !== "credit_exhausted" ? 1 : 0;
   const row = await env.DB.prepare(
     `UPDATE app_schedule SET last_due_at = ?1, last_run_at = ?2, last_error = ?3,
        failures = CASE WHEN ?3 IS NULL THEN 0 ELSE failures + ?4 END,
