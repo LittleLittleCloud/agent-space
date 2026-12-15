@@ -340,6 +340,43 @@ export const codeUsage = sqliteTable(
   (t) => [primaryKey({ columns: [t.spaceId, t.day] })],
 );
 
+/**
+ * Usage that code_usage does not hold, per space, UTC day and meter (src/platform/meter.ts):
+ * counts that add up (state_writes, image_transforms, machine_calls) and a size that is set
+ * (state_bytes: the app's state at the end of its last change that day). Kept when the space is deleted.
+ */
+export const usageMeter = sqliteTable(
+  "usage_meter",
+  {
+    spaceId: text("space_id").notNull(),
+    day: text("day").notNull(),
+    meter: text("meter").notNull(),
+    quantity: integer("quantity").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.day, t.meter] })],
+);
+
+/**
+ * The usage ledger: what each owner's spaces used per closed UTC day, by meter (src/platform/billing.ts).
+ * Written once a day for the day before, so it stays when a space is deleted or changes hands.
+ */
+export const ownerUsage = sqliteTable(
+  "owner_usage",
+  {
+    ownerId: text("owner_id").notNull(),
+    day: text("day").notNull(),
+    meter: text("meter").notNull(),
+    quantity: integer("quantity").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerId, t.day, t.meter] })],
+);
+
+/** Days already written to owner_usage. */
+export const usageRollup = sqliteTable("usage_rollup", {
+  day: text("day").primaryKey(),
+  rolledAt: integer("rolled_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export * from "../spaces/app/schema";
 export * from "../spaces/feeding/schema";
 export * from "../spaces/ledger/schema";

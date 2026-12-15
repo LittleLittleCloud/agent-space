@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+
+import { monthBill, PRICES, rollupUsage, usageOn } from "../src/platform/billing";
+import { utcDay } from "../src/platform/meter";
+import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
+import { addMember, apiCall, appEnv, appWith, BASE, createFeedingSpace, request, runTool, signUp } from "./helpers";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z");
+
+const addRuns = (spaceId: string, day: string, runs: number, durationMs = 0, fetches = 0) =>
+  appEnv.DB.prepare("INSERT INTO code_usage (space_id, day, runs, failures, duration_ms, fetches) VALUES (?, ?, ?, 0, ?, ?)").bind(spaceId, day, runs, durationMs, fetches).run();
+const addMeter = (spaceId: string, day: string, meter: string, quantity: number) =>
+  appEnv.DB.prepare("INSERT INTO usage_meter (space_id, day, meter, quantity) VALUES (?, ?, ?, ?)").bind(spaceId, day, meter, quantity).run();
+const addBlob = (spaceId: string, userId: string, bytes: number) =>
+  appEnv.DB.prepare("INSERT INTO blob (id, space_id, kind, mime, bytes, sha256, uploaded_by, uploaded_via, created_at) VALUES (?, ?, 'image', 'image/webp', ?, 'x', ?, 'Web', 0)").bind(crypto.randomUUID(), spaceId, bytes, userId).run();
+const meters = async (spaceId: string) =>
+  Object.fromEntries((await appEnv.DB.prepare("SELECT meter, quantity FROM usage_meter WHERE space_id = ?").bind(spaceId).all<{ meter: string; quantity: number }>()).results.map((r) => [r.meter, r.quantity]));
+const line = (bill: Awaited<ReturnType<typeof monthBill>>, item: string) => bill.lines.find((l) => l.item === item)!;
+
+const CODE = `
+export const add = {
+  description: "Add a dish",
+  input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+  async run({ name }, ctx) { await ctx.state.set("dish:" + name, { name }); },
+};
+export const look = { description: "Read", minRole: "viewer", input: { type: "object" }, run: (_, ctx) => ctx.state.get("dish:soup") };
+`;
+
+describe("usage meters", () => {
+  it("records an app's state writes and size, only when an action changed something", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const call = (action: string, args: unknown) => runTool(owner, spaceId, "call_action", { action, args });
+    expect((await call("add", { name: "soup" })).status).toBe(200);
+    expect((await call("add", { name: "rice" })).status).toBe(200);
+    expect((await call("look", {})).status).toBe(200);
+    // Written after the reply; wait for it.
+    await expect.poll(() => meters(spaceId)).toMatchObject({ state_writes: 2 });
+    const size = (await meters(spaceId)).state_bytes;
+    expect(size).toBeGreaterThan(0);
+
+    // Setting the same value again changes nothing and records nothing.
+    expect((await call("add", { name: "soup" })).status).toBe(200);
+    expect((await meters(spaceId)).state_writes).toBe(2);
+  });
+});
+
+describe("image meter", () => {
+  it("counts the two transformations of an uploaded image, and none for the same file again", async () => {
+    const owner = await signUp("Uploader");
+    const spaceId = await createFeedingSpace(owner, "Photos");
+    const jpeg = Uint8Array.from(atob(JPEG_WITH_GPS_BASE64), (c) => c.charCodeAt(0));
+    for (let i = 0; i < 2; i++) {
+      const res = await request(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { cookie: owner.cookie, origin: BASE }, body: jpeg });
+      expect(res.status).toBe(201);
+    }
+    // The second upload is the same file: kept once, not processed again.
+    expect((await meters(spaceId)).image_transforms).toBe(2);
+  });
+});
+
+describe("billing", () => {
+  it("counts each space's usage against its owner, not its members", async () => {
+    const mom = await signUp("Mom");
+    const app = await createFeedingSpace(mom, "A");
+    const dad = await addMember(mom, app, "member", "Dad");
+    const own = await createFeedingSpace(dad, "Dad's");
+    await addRuns(app, "2026-12-15", 100, 3000, 7);
+    await addRuns(own, "2026-12-15", 5);
+    await addMeter(app, "2026-12-15", "state_writes", 40);
+    await addMeter(app, "2026-12-15", "image_transforms", 2);
+    await addMeter(app, "2026-12-15", "machine_calls", 3);
+    await addMeter(app, "2026-12-10", "state_bytes", 1000);
+    await addMeter(app, "2026-12-16", "state_bytes", 9999);
+    await addBlob(app, mom.id, 500);
+
+    const day = await usageOn(appEnv, "2026-12-15");
+    expect(day.get(mom.id)).toEqual({ runs: 100, run_ms: 3000, app_days: 1, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3, storage_byte_days: 1500 });
+    expect(day.get(dad.id)).toMatchObject({ runs: 5, app_days: 1, storage_byte_days: 0 });
+    expect((await usageOn(appEnv, "2026-12-15", dad.id)).has(mom.id)).toBe(false);
+  });
+
+  it("prices this month above the free allowance", async () => {
+    const owner = await signUp("Heavy");
+    const spaceId = await createFeedingSpace(owner, "Busy");
+    // Last month does not count.
+    await addRuns(spaceId, "2026-11-30", 1_000_000);
+    for (const day of ["2026-12-01", "2026-12-02"]) await addRuns(spaceId, day, 20_000, 3_000_000);
+    await addMeter(spaceId, "2026-12-02", "state_writes", 1_100_000);
+    await addMeter(spaceId, "2026-12-02", "image_transforms", 1300);
+    await addMeter(spaceId, "2026-12-02", "machine_calls", 50);
+    await addBlob(spaceId, owner.id, 31e9);
+
+    const bill = await monthBill(appEnv, owner.id, NOW);
+    expect(bill).toMatchObject({ month: "2026-12", through: "2026-12-15", draft: true });
+    expect(line(bill, "runs")).toMatchObject({ used: 40_000, free: 15_000, billable: 25_000 });
+    expect(line(bill, "runs").amountUsd).toBeCloseTo(0.5);
+    expect(line(bill, "run_seconds")).toMatchObject({ used: 6000, billable: 1000 });
+    expect(line(bill, "run_seconds").amountUsd).toBeCloseTo(0.01);
+    expect(line(bill, "app_days")).toMatchObject({ used: 2, billable: 0, amountUsd: 0 });
+    expect(line(bill, "state_writes").amountUsd).toBeCloseTo(3);
+    expect(line(bill, "image_transforms").amountUsd).toBeCloseTo(1.5);
+    // 31 GB on each of 15 days of a 31-day month: 15 GB-months, 14 above the free one.
+    expect(line(bill, "storage").used).toBeCloseTo(15);
+    expect(line(bill, "storage").amountUsd).toBeCloseTo(14 * PRICES.storage!.usd);
+    expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, free: null, billable: 0, amountUsd: 0 });
+    expect(bill.totalUsd).toBeCloseTo(0.5 + 0.01 + 3 + 1.5 + 0.7);
+
+    const nobody = await monthBill(appEnv, (await signUp("Nobody")).id, NOW);
+    expect(nobody.totalUsd).toBe(0);
+    expect(nobody.lines.every((l) => l.used === 0)).toBe(true);
+  });
+
+  it("keeps closed days in the ledger, also after the space is deleted", async () => {
+    const owner = await signUp("Leaver");
+    const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "app", name: "Gone", displayName: "Owner", timezone: "UTC", locale: "en" });
+    const spaceId = created.body.id;
+    const today = utcDay();
+    const yesterday = utcDay(Date.now() - 86_400_000);
+    const monthStart = `${today.slice(0, 8)}01`;
+    await addRuns(spaceId, monthStart, 30);
+    await addRuns(spaceId, yesterday, 40);
+    await addRuns(spaceId, today, 50);
+
+    await rollupUsage(appEnv);
+    const ledger = () => appEnv.DB.prepare("SELECT SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND meter = 'runs'").bind(owner.id).first<{ n: number }>();
+    const closedRuns = monthStart === today ? 0 : monthStart === yesterday ? 40 : 70;
+    expect((await ledger())?.n ?? 0).toBe(closedRuns);
+    // Today is not closed yet.
+    expect(await appEnv.DB.prepare("SELECT day FROM usage_rollup WHERE day = ?").bind(today).first()).toBeNull();
+    // Running it again writes nothing twice.
+    await rollupUsage(appEnv);
+    expect((await ledger())?.n ?? 0).toBe(closedRuns);
+
+    expect(line(await monthBill(appEnv, owner.id), "runs").used).toBe(closedRuns + 50);
+    expect((await apiCall(owner, "DELETE", `/spaces/${spaceId}`)).status).toBe(200);
+    // Closed days stay with the owner; today's runs had no owner any more.
+    expect(line(await monthBill(appEnv, owner.id), "runs").used).toBe(closedRuns);
+  });
+
+  it("shows the bill on the usage page", async () => {
+    const user = await signUp("Reader");
+    const spaceId = await createFeedingSpace(user, "Log");
+    await addRuns(spaceId, utcDay(), 16_234);
+    const html = await (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "en" } })).text();
+    expect(html).toContain('id="bill"');
+    expect(html).toContain("16,234");
+    expect(html).toContain("nothing is charged yet");
+    expect(html).toMatch(/data-item="runs".*?\$0\.02/s);
+    const zh = await (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "zh-CN" } })).text();
+    expect(zh).toContain("本月账单");
+  });
+});

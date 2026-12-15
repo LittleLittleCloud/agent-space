@@ -8,6 +8,7 @@ import type { Env } from "../env";
 import { concatBytes } from "../lib/crypto";
 import { parseSpaceTime } from "../lib/time";
 import { SpaceError } from "./errors";
+import { recordMeters } from "./meter";
 import { hasRole } from "./roles";
 import type { Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
 
@@ -174,9 +175,12 @@ async function encodeVariant(env: Env, bytes: Bytes, longEdge: number): Promise<
   return stripWebpMetadata(new Uint8Array(await result.response().arrayBuffer()));
 }
 
-async function processImage(env: Env, bytes: Bytes) {
+async function processImage(env: Env, bytes: Bytes, spaceId: string) {
   try {
-    const [thumb, display] = await Promise.all([encodeVariant(env, bytes, IMAGE_VARIANTS.thumb), encodeVariant(env, bytes, IMAGE_VARIANTS.display)]);
+    const variants = [IMAGE_VARIANTS.thumb, IMAGE_VARIANTS.display];
+    // Counted before they run: Cloudflare bills a transformation that then fails too.
+    await recordMeters(env, spaceId, { add: { image_transforms: variants.length } });
+    const [thumb, display] = await Promise.all(variants.map((edge) => encodeVariant(env, bytes, edge))) as [Bytes, Bytes];
     const info = await env.IMAGES.info(new Blob([display]).stream());
     const size = "width" in info ? { width: info.width, height: info.height } : { width: null, height: null };
     return { variants: { thumb, display } as Partial<Record<BlobVariant, Bytes>>, ...size };
@@ -304,7 +308,7 @@ export async function storeBlob(
 
   const processed =
     sniffed.kind === "image"
-      ? { mime: "image/webp", ...(await processImage(env, bytes)), takenAt: await readTakenAt(bytes, space.timezone) }
+      ? { mime: "image/webp", ...(await processImage(env, bytes, space.id)), takenAt: await readTakenAt(bytes, space.timezone) }
       : { mime: sniffed.mime, variants: { orig: bytes } as Partial<Record<BlobVariant, Bytes>>, width: null, height: null, takenAt: null };
   const stored = Object.entries(processed.variants) as [BlobVariant, Bytes][];
   const size = stored.reduce((n, [, data]) => n + data.length, 0);

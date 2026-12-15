@@ -400,6 +400,13 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .usage-day:nth-last-child(-n+5):hover::after { left: auto; right: 0; transform: none; }
 .usage-table { margin-top: 8px; border-collapse: collapse; }
 .usage-table th, .usage-table td { padding: 4px 24px 4px 0; text-align: left; border-bottom: 1px solid var(--line-soft); }
+.bill-table { width: 100%; }
+.bill-table th:not(:first-child), .bill-table td:not(:first-child) { text-align: right; }
+.bill-table th, .bill-table td { padding-right: 12px; }
+.bill-table th:last-child, .bill-table td:last-child { padding-right: 0; }
+.bill-table tfoot th { border-bottom: none; padding-top: 8px; }
+.bill-table tfoot th:first-child { text-align: left; }
+@media (max-width: 560px) { .bill-table th:nth-child(3), .bill-table td:nth-child(3), .bill-table th:nth-child(4), .bill-table td:nth-child(4) { display: none; } .bill-table tfoot th:first-child { text-align: left; } }
 .usage-storage { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .usage-storage .meta { white-space: nowrap; }
 .usage-meter { flex: 0 1 140px; height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }

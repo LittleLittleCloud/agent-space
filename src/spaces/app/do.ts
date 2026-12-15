@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../../env";
 import { type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
 import { type ErrorCode, SpaceError } from "../../platform/errors";
+import { recordMeters } from "../../platform/meter";
 import { hasRole } from "../../platform/roles";
 import type { Schedule } from "../../platform/schedule";
 import { FilesBuffer } from "./files";
@@ -276,7 +277,10 @@ export class AppSpaceDO extends DurableObject<Env> {
       await takeBack();
       throw error;
     }
-    if (changed) this.announce();
+    if (changed) {
+      this.announce();
+      this.ctx.waitUntil(recordMeters(this.env, spaceId, { add: { state_writes: changed }, set: { state_bytes: this.meta("bytes") } }));
+    }
     await files.drop();
     return { result: outcome.result, changed: changed + files.changed };
   }
