@@ -3,11 +3,15 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../../env";
 import { type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
 import { type ErrorCode, SpaceError } from "../../platform/errors";
+import { ownerHasCredit } from "../../platform/billing";
 import { recordMeters } from "../../platform/meter";
 import { hasRole } from "../../platform/roles";
 import type { Schedule } from "../../platform/schedule";
 import { FilesBuffer } from "./files";
 import { APP_LIMITS, StateBuffer, type StateRow } from "./state";
+
+/** How long a check that the owner has credit is reused. */
+const CREDIT_CHECK_MS = 5 * 60 * 1000;
 
 /** Errors cross the RPC boundary as values: a thrown SpaceError would arrive without its code. */
 export type AppReply<T> = { ok: true; value: T } | { ok: false; error: { code: ErrorCode; message: string; details?: Record<string, unknown> } };
@@ -110,12 +114,26 @@ export class AppSpaceDO extends DurableObject<Env> {
     return day === today() ? this.meta("runs") : 0;
   }
 
-  /** Counts a run against the day's limit before it starts, so failing code uses it up too. */
+  /** When the owner last had credit left; the check is repeated after CREDIT_CHECK_MS. */
+  private creditCheckedAt = 0;
+
+  /**
+   * Runs are paid from the space owner's credit: none left, no run. A positive answer is
+   * reused for a few minutes (runs in between may overshoot the credit a little); a negative
+   * one is not, so new credit lets the app run again at once.
+   */
+  private async requireCredit(spaceId: string) {
+    const now = Date.now();
+    if (now - this.creditCheckedAt < CREDIT_CHECK_MS) return;
+    if (!(await ownerHasCredit(this.env, spaceId, now))) {
+      throw new SpaceError("credit_exhausted", "This app is paused: its owner's credit is used up. It runs again as soon as the owner has credit; they can see it on their Usage page.");
+    }
+    this.creditCheckedAt = now;
+  }
+
+  /** Counts a run before it starts, so failing code counts too. */
   private countRun() {
     const runs = this.runsToday();
-    if (runs >= APP_LIMITS.runsPerDay) {
-      throw new SpaceError("rate_limited", `This app has used its ${APP_LIMITS.runsPerDay} runs for today; the count restarts at 00:00 UTC.`);
-    }
     if (!runs) {
       this.setMeta("fetches", 0);
       this.setMeta("writes", 0);
@@ -227,6 +245,7 @@ export class AppSpaceDO extends DurableObject<Env> {
       if (path === "index.html") {
         return { version: this.ctx.storage.transactionSync(() => this.savePage(content, userId)), actions: this.actions() };
       }
+      await this.requireCredit(spaceId);
       this.countRun();
       const actions = await describeCode(this.env, spaceId, content);
       this.ctx.storage.transactionSync(() => {
@@ -255,6 +274,7 @@ export class AppSpaceDO extends DurableObject<Env> {
 
   /** Runs a handler and saves what it did to state and files, or nothing. `alongside` is saved in the same transaction as the state. */
   private async execute(spaceId: string, code: string, handler: CodeHandler, input: Record<string, unknown>, run: CodeRun, alongside?: (notice: CodeNotice | null) => void) {
+    await this.requireCredit(spaceId);
     this.countRun();
     const buffer = new StateBuffer(this.sql);
     const files = new FilesBuffer(this.env, spaceId, run.viewer?.userId ?? null);

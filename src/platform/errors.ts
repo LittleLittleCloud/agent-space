@@ -9,6 +9,8 @@ export type ErrorCode =
   | "unsupported_media_type"
   | "quota_exceeded"
   | "rate_limited"
+  /** The space owner's credit is used up: paid usage (app runs) waits until they have more. */
+  | "credit_exhausted"
   /** The target exists but cannot answer right now (e.g. a machine is offline). */
   | "unavailable";
 
@@ -26,7 +28,7 @@ export class SpaceError extends Error {
     return { error: { code: this.code, message: this.message, ...(this.details ?? {}) } };
   }
 
-  get httpStatus(): 400 | 403 | 404 | 409 | 413 | 415 | 429 | 503 {
+  get httpStatus(): 400 | 402 | 403 | 404 | 409 | 413 | 415 | 429 | 503 {
     switch (this.code) {
       case "not_found":
         return 404;
@@ -41,6 +43,8 @@ export class SpaceError extends Error {
         return 415;
       case "rate_limited":
         return 429;
+      case "credit_exhausted":
+        return 402;
       case "unavailable":
         return 503;
       default:

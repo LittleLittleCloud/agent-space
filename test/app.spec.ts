@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { STYLE_GUIDE, STYLE_TAG } from "../src/spaces/app/page-style";
+import { grantCredit } from "../src/platform/billing";
 import { purgeSpace, sweepPurges } from "../src/platform/purge";
 import { addMember, apiCall, appEnv, callTool, connectAgent, createFeedingSpace, listTools, request, signUp, type TestUser } from "./helpers";
 
@@ -400,21 +401,38 @@ describe("app space", () => {
     }
   });
 
-  it("counts usage for the platform and stops at the daily limit", async () => {
+  it("counts usage for the platform, with no daily limit on runs", async () => {
     const { owner, spaceId } = await appWith(CODE);
     await call(owner, spaceId, "vote", { option: "a" });
     await publish(owner, spaceId, "nonsense(");
     const usage = await appEnv.DB.prepare("SELECT SUM(runs) AS runs, SUM(failures) AS failures FROM code_usage WHERE space_id = ?").bind(spaceId).first();
     expect(usage).toEqual({ runs: 3, failures: 1 });
 
+    // The old cap was 5000 a day.
     await runInDurableObject(stubOf(spaceId), (_, ctx) => {
-      ctx.storage.sql.exec("UPDATE meta SET value = 5000 WHERE name = 'runs'");
+      ctx.storage.sql.exec("UPDATE meta SET value = 50000 WHERE name = 'runs'");
     });
-    expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(429);
-    // Yesterday's count does not carry over.
-    await runInDurableObject(stubOf(spaceId), (_, ctx) => {
-      ctx.storage.sql.exec("UPDATE meta SET value = '2000-01-01' WHERE name = 'day'");
-    });
+    expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(200);
+  });
+
+  it("pauses runs while the owner's credit is used up, and runs again with new credit", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const recheck = () =>
+      runInDurableObject(stubOf(spaceId), (instance) => {
+        (instance as unknown as { creditCheckedAt: number }).creditCheckedAt = 0;
+      });
+    await grantCredit(appEnv, { userId: owner.id, amountCents: -200, reason: "test: no credit", grantedBy: "test" });
+    await recheck();
+    const paused = await call(owner, spaceId, "vote", { option: "a" });
+    expect(paused.status).toBe(402);
+    expect(JSON.stringify(paused.body)).toContain("credit_exhausted");
+    expect((await publish(owner, spaceId, CODE)).status).toBe(402);
+    // Refused runs are not counted.
+    const runs = await appEnv.DB.prepare("SELECT SUM(runs) AS runs FROM code_usage WHERE space_id = ?").bind(spaceId).first<{ runs: number }>();
+    expect(runs?.runs).toBe(1);
+
+    // No waiting for the cache: a refusal is never reused.
+    await grantCredit(appEnv, { userId: owner.id, amountCents: 100, reason: "test: more credit", grantedBy: "test" });
     expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(200);
   });
 

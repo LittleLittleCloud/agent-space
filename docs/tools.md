@@ -164,14 +164,14 @@ export const summary = {
 ```
 
 - `ctx.viewer` is `null` on a scheduled run, and it leaves no activity line. The action must work without arguments.
-- A run starts up to 5 minutes late. Of several missed times only the latest runs. At most 5 scheduled actions per app; their runs count toward the daily limit.
+- A run starts up to 5 minutes late. Of several missed times only the latest runs. At most 5 scheduled actions per app; their runs are paid from the owner's credit like any other.
 - What a run saves to the state is saved once per planned time. A request it sends with `ctx.fetch` can, rarely, be sent twice.
 - `ctx.notify({ title, body })` pushes to every member once the run succeeded (80 and 300 characters, one per run; mute, quiet hours and the reminder switch apply). It does nothing when a member runs the action.
 - After 5 failures in a row the schedule pauses and members are told once; publishing `actions.js` starts it again. The Actions tab shows the schedule, the next and last run and the error.
 
 `ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
 
-Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day, 5000 runs per space and UTC day (publishes included). Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
+Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day. Runs (action calls and publishes) have no daily limit: they are paid from the space owner's credit, and the app pauses while that is used up. Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
 
 The page is one self-contained file (inline styles and scripts, `data:` images, no network, no `localStorage`) with `window.app`:
 

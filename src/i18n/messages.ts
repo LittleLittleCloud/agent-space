@@ -147,8 +147,8 @@ const en = {
     billCreditLeft: (usd: string) => `${usd} left`,
     billCreditTotal: (usd: string) => `Credit ${usd}`,
     billGrantStarter: "Starter credit",
-    billCreditNote: "Usage is paid from your credit first, this month and later ones. Once payments start, your apps will pause when it is gone, until you top up.",
-    billOwed: (usd: string) => `The starter credit is used up; ${usd} more than it covers. Once payments start, your apps pause until a top-up.`,
+    billCreditNote: "Usage is paid from your credit, this month and later ones. When it is used up, your apps pause until you have more.",
+    billOwed: (usd: string) => `Your credit is used up (${usd} over): your apps are paused until you have more.`,
     billPer: (usd: string, per: string) => (per === "1" ? usd : `${usd} / ${per}`),
     billItems: {
       runs: "Code runs",
@@ -329,8 +329,8 @@ const zh: AppMessages = {
     billCreditLeft: (usd) => `剩余 ${usd}`,
     billCreditTotal: (usd) => `赠金合计 ${usd}`,
     billGrantStarter: "新用户赠金",
-    billCreditNote: "用量先从赠金里扣，本月和以后各月都是。开始收费后，赠金用完时应用会暂停，充值后恢复。",
-    billOwed: (usd) => `赠金已用完，超出 ${usd}。开始收费后，应用会暂停，直到充值。`,
+    billCreditNote: "用量从赠金里扣，本月和以后各月都是。赠金用完后，你的应用会暂停运行，有了新的赠金就恢复。",
+    billOwed: (usd) => `赠金已用完（超出 ${usd}）：你的应用已暂停运行，有了新的赠金就恢复。`,
     billPer: (usd, per) => (per === "1" ? usd : `${usd} / ${per}`),
     billItems: {
       runs: "代码运行次数",
