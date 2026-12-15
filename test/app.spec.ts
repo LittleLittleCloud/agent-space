@@ -392,7 +392,7 @@ describe("app space", () => {
     expect(usage).toEqual({ runs: 3, failures: 1 });
 
     await runInDurableObject(stubOf(spaceId), (_, ctx) => {
-      ctx.storage.sql.exec("UPDATE meta SET value = 2000 WHERE name = 'runs'");
+      ctx.storage.sql.exec("UPDATE meta SET value = 5000 WHERE name = 'runs'");
     });
     expect((await call(owner, spaceId, "vote", { option: "a" })).status).toBe(429);
     // Yesterday's count does not carry over.
