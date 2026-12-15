@@ -4,7 +4,8 @@ import { utcDay } from "./meter";
 /**
  * Usage billing, before payments: the ledger of what each owner's spaces used per UTC day
  * (owner_usage, written by the cron for closed days) and this month's bill from it.
- * Usage counts against the space's owner; members and their agents never pay. Nothing is charged yet.
+ * Usage counts against the space's owner; members and their agents never pay. There is no free
+ * allowance each month: each owner gets STARTER_CREDIT_USD once. Nothing is charged yet.
  */
 
 /** What the ledger holds per owner and day. */
@@ -16,24 +17,28 @@ export type DayUsage = Record<LedgerMeter, number>;
 export const BILL_ITEMS = ["runs", "run_seconds", "app_days", "state_writes", "image_transforms", "storage", "fetches", "machine_calls"] as const;
 export type BillItem = (typeof BILL_ITEMS)[number];
 
-type Price = { free: number; usd: number; per: number } | null;
+type Price = { usd: number; per: number } | null;
 
 /**
- * Draft prices in USD (issue #121: about 3–5× what each costs us), with the free allowance per month.
- * null: recorded and shown, not charged. Set the real ones from production data before charging.
+ * Draft prices in USD (issue #121: about 3–5× what each costs us). Every unit counts: there is no
+ * monthly allowance, only the one-time STARTER_CREDIT_USD. null: recorded and shown, not charged.
+ * Set the real ones from production data before charging.
  */
 export const PRICES: Record<BillItem, Price> = {
-  runs: { free: 15_000, usd: 0.02, per: 1000 },
-  run_seconds: { free: 5_000, usd: 0.01, per: 1000 },
+  runs: { usd: 0.02, per: 1000 },
+  run_seconds: { usd: 0.01, per: 1000 },
   // Cloudflare bills a Dynamic Worker per id and day it runs, however often.
-  app_days: { free: 31, usd: 0.005, per: 1 },
-  state_writes: { free: 100_000, usd: 3, per: 1_000_000 },
-  image_transforms: { free: 300, usd: 1.5, per: 1000 },
+  app_days: { usd: 0.005, per: 1 },
+  state_writes: { usd: 3, per: 1_000_000 },
+  image_transforms: { usd: 1.5, per: 1000 },
   // In GB-months: GB stored each day, over the days of the month.
-  storage: { free: 1, usd: 0.05, per: 1 },
+  storage: { usd: 0.05, per: 1 },
   fetches: null,
   machine_calls: null,
 };
+
+/** What every owner gets once, to try things; usage is paid from it until it is gone. */
+export const STARTER_CREDIT_USD = 2;
 
 export const PRICES_ARE_DRAFT = true;
 
@@ -111,9 +116,6 @@ export async function rollupUsage(env: Env, now = Date.now()) {
 export type BillLine = {
   item: BillItem;
   used: number;
-  /** null: not charged. */
-  free: number | null;
-  billable: number;
   amountUsd: number;
 };
 
@@ -122,44 +124,72 @@ export type Bill = {
   month: string;
   /** Up to and including this UTC day. */
   through: string;
+  /** This month. */
   lines: BillLine[];
   totalUsd: number;
+  /** The one-time starter credit: everything the owner's spaces used so far, this month included, is paid from it first. */
+  credit: { grantedUsd: number; usedUsd: number; leftUsd: number };
+  /** Usage beyond the credit, all months together: what a payment would have to cover. */
+  owedUsd: number;
   draft: boolean;
 };
 
-/** This month's usage by the spaces a user owns, and what it would cost at PRICES. Today counts as it stands. */
-export async function monthBill(env: Env, ownerId: string, now = Date.now()): Promise<Bill> {
-  const today = utcDay(now);
-  const start = monthStart(today);
-  const [ledger, rolled] = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day >= ? AND day < ? GROUP BY meter").bind(ownerId, start, today),
-    env.DB.prepare("SELECT day FROM usage_rollup WHERE day >= ? AND day < ?").bind(start, today),
-  ]);
-  const total = empty();
-  for (const row of ledger!.results) if (row.meter as LedgerMeter in total) total[row.meter as LedgerMeter] += Number(row.n);
-  // Days the cron has not closed yet, today among them.
-  const closed = new Set(rolled!.results.map((r) => r.day as string));
-  for (let day = start; day <= today; day = nextDay(day)) {
-    if (closed.has(day)) continue;
-    const usage = (await usageOn(env, day, ownerId)).get(ownerId);
-    if (usage) for (const meter of LEDGER_METERS) total[meter] += usage[meter];
-  }
-
+/** One month's meters as bill lines at PRICES. */
+function price(total: DayUsage, month: string): BillLine[] {
   const used: Record<BillItem, number> = {
     runs: total.runs,
     run_seconds: total.run_ms / 1000,
     app_days: total.app_days,
     state_writes: total.state_writes,
     image_transforms: total.image_transforms,
-    storage: total.storage_byte_days / GB / daysInMonth(today),
+    storage: total.storage_byte_days / GB / daysInMonth(month),
     fetches: total.fetches,
     machine_calls: total.machine_calls,
   };
-  const lines = BILL_ITEMS.map((item): BillLine => {
-    const price = PRICES[item];
-    if (!price) return { item, used: used[item], free: null, billable: 0, amountUsd: 0 };
-    const billable = Math.max(0, used[item] - price.free);
-    return { item, used: used[item], free: price.free, billable, amountUsd: (billable / price.per) * price.usd };
+  return BILL_ITEMS.map((item) => {
+    const p = PRICES[item];
+    return { item, used: used[item], amountUsd: p ? (used[item] / p.per) * p.usd : 0 };
   });
-  return { month: today.slice(0, 7), through: today, lines, totalUsd: lines.reduce((sum, l) => sum + l.amountUsd, 0), draft: PRICES_ARE_DRAFT };
+}
+
+const sumUsd = (lines: BillLine[]) => lines.reduce((sum, l) => sum + l.amountUsd, 0);
+
+/**
+ * This month's usage by the spaces a user owns, what it costs at PRICES, and how much of the
+ * starter credit all months so far used up. Today counts as it stands.
+ */
+export async function monthBill(env: Env, ownerId: string, now = Date.now()): Promise<Bill> {
+  const today = utcDay(now);
+  const start = monthStart(today);
+  const [ledger, rolled] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare("SELECT substr(day, 1, 7) AS month, meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day < ? GROUP BY month, meter").bind(ownerId, today),
+    env.DB.prepare("SELECT day FROM usage_rollup WHERE day >= ? AND day < ?").bind(start, today),
+  ]);
+  const months = new Map<string, DayUsage>([[today.slice(0, 7), empty()]]);
+  for (const row of ledger!.results) {
+    const month = row.month as string;
+    if (!months.has(month)) months.set(month, empty());
+    if ((row.meter as string) in months.get(month)!) months.get(month)![row.meter as LedgerMeter] += Number(row.n);
+  }
+  // Days of this month the cron has not closed yet, today among them.
+  const current = months.get(today.slice(0, 7))!;
+  const closed = new Set(rolled!.results.map((r) => r.day as string));
+  for (let day = start; day <= today; day = nextDay(day)) {
+    if (closed.has(day)) continue;
+    const usage = (await usageOn(env, day, ownerId)).get(ownerId);
+    if (usage) for (const meter of LEDGER_METERS) current[meter] += usage[meter];
+  }
+
+  const lines = price(current, start);
+  const allTimeUsd = [...months].reduce((sum, [month, total]) => sum + (month === today.slice(0, 7) ? sumUsd(lines) : sumUsd(price(total, `${month}-01`))), 0);
+  const usedUsd = Math.min(STARTER_CREDIT_USD, allTimeUsd);
+  return {
+    month: today.slice(0, 7),
+    through: today,
+    lines,
+    totalUsd: sumUsd(lines),
+    credit: { grantedUsd: STARTER_CREDIT_USD, usedUsd, leftUsd: STARTER_CREDIT_USD - usedUsd },
+    owedUsd: Math.max(0, allTimeUsd - STARTER_CREDIT_USD),
+    draft: PRICES_ARE_DRAFT,
+  };
 }

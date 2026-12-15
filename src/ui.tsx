@@ -568,7 +568,7 @@ const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
       <h2>{m.billTitle(monthName)}</h2>
       <p class="small muted" style="margin:0">{m.billIntro}</p>
       <table class="usage-table bill-table num">
-        <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th>{m.billFree}</th><th>{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
+        <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th>{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
         <tbody>
           {bill.lines.map((line) => {
             const price = PRICES[line.item];
@@ -576,15 +576,22 @@ const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
               <tr data-item={line.item}>
                 <td>{m.billItems[line.item]}</td>
                 <td>{quantity(line.item, line.used)}</td>
-                <td>{line.free === null ? "" : quantity(line.item, line.free)}</td>
                 <td>{price ? m.billPer(usd(price.usd, price.usd < 0.01 ? 3 : 2), price.per.toLocaleString(locale)) : m.billNotCharged}</td>
                 <td>{price ? amount(line.amountUsd) : ""}</td>
               </tr>
             );
           })}
         </tbody>
-        <tfoot><tr><th colspan={4}>{m.billTotal}</th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
+        <tfoot><tr><th colspan={3}>{m.billTotal}</th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
       </table>
+      <div class="bill-credit">
+        <div class="spread small">
+          <span>{m.billCredit(usd(bill.credit.grantedUsd))}</span>
+          <span class="num">{m.billCreditLeft(usd(bill.credit.leftUsd))}</span>
+        </div>
+        <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (bill.credit.usedUsd / bill.credit.grantedUsd) * 100)}%`}></i></span>
+        <span class="small muted">{bill.owedUsd > 0 ? m.billOwed(amount(bill.owedUsd)) : m.billCreditNote}</span>
+      </div>
     </section>
   );
 };

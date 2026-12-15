@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { monthBill, PRICES, rollupUsage, usageOn } from "../src/platform/billing";
+import { monthBill, PRICES, rollupUsage, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
 import { utcDay } from "../src/platform/meter";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
 import { addMember, apiCall, appEnv, appWith, BASE, createFeedingSpace, request, runTool, signUp } from "./helpers";
@@ -79,11 +79,11 @@ describe("billing", () => {
     expect((await usageOn(appEnv, "2026-12-15", dad.id)).has(mom.id)).toBe(false);
   });
 
-  it("prices this month above the free allowance", async () => {
+  it("prices every unit at full price, and pays all months from the one-time starter credit", async () => {
     const owner = await signUp("Heavy");
     const spaceId = await createFeedingSpace(owner, "Busy");
-    // Last month does not count.
-    await addRuns(spaceId, "2026-11-30", 1_000_000);
+    // Last month is in the ledger: not on this month's lines, but it used up credit.
+    await appEnv.DB.prepare("INSERT INTO owner_usage (owner_id, day, meter, quantity) VALUES (?, '2026-11-30', 'runs', 100000)").bind(owner.id).run();
     for (const day of ["2026-12-01", "2026-12-02"]) await addRuns(spaceId, day, 20_000, 3_000_000);
     await addMeter(spaceId, "2026-12-02", "state_writes", 1_100_000);
     await addMeter(spaceId, "2026-12-02", "image_transforms", 1300);
@@ -92,21 +92,32 @@ describe("billing", () => {
 
     const bill = await monthBill(appEnv, owner.id, NOW);
     expect(bill).toMatchObject({ month: "2026-12", through: "2026-12-15", draft: true });
-    expect(line(bill, "runs")).toMatchObject({ used: 40_000, free: 15_000, billable: 25_000 });
-    expect(line(bill, "runs").amountUsd).toBeCloseTo(0.5);
-    expect(line(bill, "run_seconds")).toMatchObject({ used: 6000, billable: 1000 });
-    expect(line(bill, "run_seconds").amountUsd).toBeCloseTo(0.01);
-    expect(line(bill, "app_days")).toMatchObject({ used: 2, billable: 0, amountUsd: 0 });
-    expect(line(bill, "state_writes").amountUsd).toBeCloseTo(3);
-    expect(line(bill, "image_transforms").amountUsd).toBeCloseTo(1.5);
-    // 31 GB on each of 15 days of a 31-day month: 15 GB-months, 14 above the free one.
+    expect(line(bill, "runs")).toMatchObject({ used: 40_000 });
+    expect(line(bill, "runs").amountUsd).toBeCloseTo(0.8);
+    expect(line(bill, "run_seconds")).toMatchObject({ used: 6000 });
+    expect(line(bill, "run_seconds").amountUsd).toBeCloseTo(0.06);
+    expect(line(bill, "app_days").amountUsd).toBeCloseTo(0.01);
+    expect(line(bill, "state_writes").amountUsd).toBeCloseTo(3.3);
+    expect(line(bill, "image_transforms").amountUsd).toBeCloseTo(1.95);
+    // 31 GB on each of 15 days of a 31-day month: 15 GB-months.
     expect(line(bill, "storage").used).toBeCloseTo(15);
-    expect(line(bill, "storage").amountUsd).toBeCloseTo(14 * PRICES.storage!.usd);
-    expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, free: null, billable: 0, amountUsd: 0 });
-    expect(bill.totalUsd).toBeCloseTo(0.5 + 0.01 + 3 + 1.5 + 0.7);
+    expect(line(bill, "storage").amountUsd).toBeCloseTo(15 * PRICES.storage!.usd);
+    expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, amountUsd: 0 });
+    expect(bill.totalUsd).toBeCloseTo(6.87);
+    // November's 100,000 runs ($2) and December's $6.87, less the $2 credit.
+    expect(bill.credit).toEqual({ grantedUsd: STARTER_CREDIT_USD, usedUsd: STARTER_CREDIT_USD, leftUsd: 0 });
+    expect(bill.owedUsd).toBeCloseTo(6.87);
+
+    const light = await signUp("Light");
+    await addRuns(await createFeedingSpace(light, "Log"), "2026-12-03", 10_000);
+    const small = await monthBill(appEnv, light.id, NOW);
+    // 10,000 runs and one active day.
+    expect(small.totalUsd).toBeCloseTo(0.205);
+    expect(small.credit.leftUsd).toBeCloseTo(STARTER_CREDIT_USD - 0.205);
+    expect(small.owedUsd).toBe(0);
 
     const nobody = await monthBill(appEnv, (await signUp("Nobody")).id, NOW);
-    expect(nobody.totalUsd).toBe(0);
+    expect([nobody.totalUsd, nobody.credit.leftUsd, nobody.owedUsd]).toEqual([0, STARTER_CREDIT_USD, 0]);
     expect(nobody.lines.every((l) => l.used === 0)).toBe(true);
   });
 
@@ -145,6 +156,8 @@ describe("billing", () => {
     expect(html).toContain('id="bill"');
     expect(html).toContain("16,234");
     expect(html).toContain("nothing is charged yet");
+    expect(html).toContain("Starter credit $2.00, once");
+    expect(html).toContain("$1.67 left");
     expect(html).toMatch(/data-item="runs".*?\$0\.02/s);
     const zh = await (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "zh-CN" } })).text();
     expect(zh).toContain("本月账单");
