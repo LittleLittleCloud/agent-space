@@ -408,7 +408,10 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .bill-table tfoot th:first-child { text-align: left; }
 .bill-credit { display: grid; gap: 6px; padding-top: 4px; }
 .bill-credit .usage-meter { width: 100%; }
-@media (max-width: 560px) { .bill-table thead th:nth-child(3), .bill-table tbody td:nth-child(3) { display: none; } .bill-table tfoot th:first-child { text-align: left; } }
+.bill-credit.over .usage-meter { background: var(--danger-soft); }
+.bill-credit.over .usage-meter i { background: var(--danger); }
+.bill-credit.over .bill-credit-note { color: var(--danger); }
+@media (max-width: 560px) { .bill-table .bill-price { display: none; } }
 .usage-storage { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .usage-storage .meta { white-space: nowrap; }
 .usage-meter { flex: 0 1 140px; height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }

@@ -559,7 +559,7 @@ function formatBytes(bytes: number, locale: Locale): string {
 /** This month's bill at the draft prices: one line per meter, nothing charged yet. */
 const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
   const m = messagesFor(locale).usage;
-  const usd = (n: number, digits = 2) => n.toLocaleString(locale, { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const usd = (n: number, digits = 2) => n.toLocaleString(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits });
   const amount = (n: number) => (n > 0 && n < 0.005 ? `< ${usd(0.01)}` : usd(n));
   const quantity = (item: BillItem, n: number) => n.toLocaleString(locale, { maximumFractionDigits: item === "storage" ? 3 : item === "run_seconds" ? 1 : 0 });
   const monthName = new Date(`${bill.month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
@@ -568,7 +568,7 @@ const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
       <h2>{m.billTitle(monthName)}</h2>
       <p class="small muted" style="margin:0">{m.billIntro}</p>
       <table class="usage-table bill-table num">
-        <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th>{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
+        <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th class="bill-price">{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
         <tbody>
           {bill.lines.map((line) => {
             const price = PRICES[line.item];
@@ -576,21 +576,21 @@ const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
               <tr data-item={line.item}>
                 <td>{m.billItems[line.item]}</td>
                 <td>{quantity(line.item, line.used)}</td>
-                <td>{price ? m.billPer(usd(price.usd, price.usd < 0.01 ? 3 : 2), price.per.toLocaleString(locale)) : m.billNotCharged}</td>
+                <td class="bill-price">{price ? m.billPer(usd(price.usd, price.usd < 0.01 ? 3 : 2), price.per.toLocaleString(locale)) : m.billNotCharged}</td>
                 <td>{price ? amount(line.amountUsd) : ""}</td>
               </tr>
             );
           })}
         </tbody>
-        <tfoot><tr><th colspan={3}>{m.billTotal}</th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
+        <tfoot><tr><th>{m.billTotal}</th><th></th><th class="bill-price"></th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
       </table>
-      <div class="bill-credit">
+      <div class={bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
         <div class="spread small">
           <span>{m.billCredit(usd(bill.credit.grantedUsd))}</span>
           <span class="num">{m.billCreditLeft(usd(bill.credit.leftUsd))}</span>
         </div>
         <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (bill.credit.usedUsd / bill.credit.grantedUsd) * 100)}%`}></i></span>
-        <span class="small muted">{bill.owedUsd > 0 ? m.billOwed(amount(bill.owedUsd)) : m.billCreditNote}</span>
+        <span class={bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>{bill.owedUsd > 0 ? m.billOwed(amount(bill.owedUsd)) : m.billCreditNote}</span>
       </div>
     </section>
   );
