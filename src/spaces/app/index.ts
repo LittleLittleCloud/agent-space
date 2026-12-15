@@ -12,6 +12,7 @@ import { SCHEDULE_LIMITS } from "../../platform/schedule";
 import { type ActionTool, blobInput, defineSpaceType, type ReadTool, type ToolContext, withImages, type WriteTool } from "../../platform/space-type";
 import { APP_FILES, type AppReply } from "./do";
 import { STYLE_GUIDE } from "./page-style";
+import { pollingWarning } from "./poll-check";
 import { MAX_FAILURES, REMINDER_KIND, rescheduleSpace, scheduleStatuses, syncSchedules } from "./schedules";
 import { APP_LIMITS } from "./state";
 import { appStub } from "./stub";
@@ -146,11 +147,17 @@ const writeInput = {
   draft: z.boolean().optional().describe("index.html only: keep it as a draft that only the owner can open, instead of publishing it. Replaces the last draft."),
 };
 
+/** Saved all the same; `warnings` tells the agent what to fix in the page. */
+const pageWarnings = (html: string) => {
+  const polling = pollingWarning(html);
+  return polling ? { warnings: [polling] } : {};
+};
+
 const writeFile: ActionTool<typeof writeInput> = {
   kind: "action",
   name: "write_app_file",
   title: "Publish one of the app's files",
-  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns, unless it is a draft: then give the user previewUrl to look at, and publish it with publish_draft. actions.js is checked first: code that does not load is refused and the old version stays. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
+  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns, unless it is a draft: then give the user previewUrl to look at, and publish it with publish_draft. actions.js is checked first: code that does not load is refused and the old version stays. If the result has warnings, the file was saved but needs fixing: fix it and write it again. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
   input: writeInput,
   minRole: "owner",
   destructive: true,
@@ -163,7 +170,7 @@ const writeFile: ActionTool<typeof writeInput> = {
       const saved = unwrap(await appStub(ctx.env, ctx.space.id).saveDraft(input.content, ctx.actor.userId, input.expectedVersion ?? null));
       const previewUrl = new URL(`/spaces/${ctx.space.id}?draft`, ctx.env.APP_URL).toString();
       // Nothing changed for the members yet.
-      return { result: { path: input.path, ...saved, previewUrl }, activity: null };
+      return { result: { path: input.path, ...saved, previewUrl, ...pageWarnings(input.content) }, activity: null };
     }
     const published = unwrap(await appStub(ctx.env, ctx.space.id).publish(ctx.space.id, input.path, input.content, ctx.actor.userId, input.expectedVersion ?? null));
     if (input.path === "actions.js") {
@@ -175,7 +182,7 @@ const writeFile: ActionTool<typeof writeInput> = {
       }
     }
     return {
-      result: { path: input.path, ...published },
+      result: { path: input.path, ...published, ...(input.path === "index.html" ? pageWarnings(input.content) : {}) },
       activity: publishedLine(ctx, input.path, published),
     };
   },
