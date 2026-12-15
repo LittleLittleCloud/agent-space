@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { createDb } from "../../db/client";
 import type { Env } from "../../env";
 import { SpaceError } from "../../platform/errors";
+import { recordMeters } from "../../platform/meter";
 import { defineSpaceType, type ActionTool, type ReadTool, type ToolContext } from "../../platform/space-type";
 import { DEFAULT_MACHINE_SETTINGS, MACHINE_BACKENDS, type CallResult, type HostInfo, type MachineMethod, type MachineSettings } from "./protocol";
 import { machine } from "./schema";
@@ -52,6 +53,7 @@ async function resolveMachine(ctx: ToolContext, ref: string | undefined): Promis
 /** Calls the connector through the machine's Durable Object; connector errors become SpaceErrors. */
 async function callMachine(ctx: ToolContext, target: MachineRow, method: MachineMethod, params: Record<string, unknown>, timeoutMs: number) {
   if (!target.pairedAt) throw new SpaceError("unavailable", `"${target.name}" has not been set up yet: run the pairing command on that computer.`);
+  await recordMeters(ctx.env, ctx.space.id, { add: { machine_calls: 1 } });
   const outcome = (await machineStub(ctx.env, target.id).call(method, params, timeoutMs)) as CallResult;
   if (outcome.ok) return outcome.result as Record<string, unknown>;
   const { code, message } = outcome.error;

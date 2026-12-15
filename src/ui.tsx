@@ -4,6 +4,7 @@ import { raw } from "hono/html";
 import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
+import { type Bill, type BillItem, PRICES } from "./platform/billing";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { RELEASES } from "./releases";
@@ -555,7 +556,47 @@ function formatBytes(bytes: number, locale: Locale): string {
   return `${value.toLocaleString(locale, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
-export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; usage: Usage }> = ({ locale, user, spaces, usage }) => {
+/** This month's bill at the draft prices: one line per meter, nothing charged yet. */
+const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
+  const m = messagesFor(locale).usage;
+  const usd = (n: number, digits = 2) => n.toLocaleString(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const amount = (n: number) => (n > 0 && n < 0.005 ? `< ${usd(0.01)}` : usd(n));
+  const quantity = (item: BillItem, n: number) => n.toLocaleString(locale, { maximumFractionDigits: item === "storage" ? 3 : item === "run_seconds" ? 1 : 0 });
+  const monthName = new Date(`${bill.month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
+  return (
+    <section class="card stack-sm" id="bill">
+      <h2>{m.billTitle(monthName)}</h2>
+      <p class="small muted" style="margin:0">{m.billIntro}</p>
+      <table class="usage-table bill-table num">
+        <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th class="bill-price">{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
+        <tbody>
+          {bill.lines.map((line) => {
+            const price = PRICES[line.item];
+            return (
+              <tr data-item={line.item}>
+                <td>{m.billItems[line.item]}</td>
+                <td>{quantity(line.item, line.used)}</td>
+                <td class="bill-price">{price ? m.billPer(usd(price.usd, price.usd < 0.01 ? 3 : 2), price.per.toLocaleString(locale)) : m.billNotCharged}</td>
+                <td>{price ? amount(line.amountUsd) : ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot><tr><th>{m.billTotal}</th><th></th><th class="bill-price"></th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
+      </table>
+      <div class={bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
+        <div class="spread small">
+          <span>{m.billCredit(usd(bill.credit.grantedUsd))}</span>
+          <span class="num">{m.billCreditLeft(usd(bill.credit.leftUsd))}</span>
+        </div>
+        <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (bill.credit.usedUsd / bill.credit.grantedUsd) * 100)}%`}></i></span>
+        <span class={bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>{bill.owedUsd > 0 ? m.billOwed(amount(bill.owedUsd)) : m.billCreditNote}</span>
+      </div>
+    </section>
+  );
+};
+
+export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; usage: Usage; bill: Bill }> = ({ locale, user, spaces, usage, bill }) => {
   const m = messagesFor(locale).usage;
   const num = (n: number) => n.toLocaleString(locale);
   const runNotes = (scheduled: number, failures: number) => [scheduled ? m.scheduled(num(scheduled)) : "", failures ? m.failed(num(failures)) : ""].filter(Boolean).join(" · ");
@@ -573,6 +614,7 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
     <Layout locale={locale} title={m.title} user={user} page="usage" nav={{ spaces, current: "usage" }}>
       <div class="stack" style="max-width:860px">
         <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{m.intro(USAGE_DAYS)}</p></div></div>
+        <BillCard locale={locale} bill={bill} />
         <div class="usage-tiles">
           {tiles.map((tile) => (
             <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
