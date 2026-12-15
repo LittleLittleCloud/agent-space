@@ -581,6 +581,8 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
     if (n > 0 && n < 10 ** -digits / 2) return `< ${(10 ** -digits).toLocaleString(locale)}`;
     return n.toLocaleString(locale, { maximumFractionDigits: digits });
   };
+  const grants = account?.bill.credit.grants ?? [];
+  const onlyStarter = grants.length <= 1 && grants.every((g) => g.reason === "starter");
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
   return (
     <section class="card stack-sm" id="bill">
@@ -621,10 +623,20 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
           ) : null}
           <div class={account.bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
             <div class="spread small">
-              <span>{m.billCredit(usd(account.bill.credit.grantedUsd))}</span>
+              <span>{onlyStarter ? m.billCredit(usd(account.bill.credit.grantedUsd)) : m.billCreditTotal(usd(account.bill.credit.grantedUsd))}</span>
               <span class="num">{m.billCreditLeft(usd(account.bill.credit.leftUsd))}</span>
             </div>
-            <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (account.bill.credit.usedUsd / account.bill.credit.grantedUsd) * 100)}%`}></i></span>
+            {onlyStarter ? null : (
+              <ul class="bill-grants small muted" id="bill-grants">
+                {account.bill.credit.grants.map((g) => (
+                  <li class="spread">
+                    <span>{g.reason === "starter" ? m.billGrantStarter : g.reason} · {new Date(g.at).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" })}</span>
+                    <span class="num">{usd(g.amountUsd)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <span class="usage-meter" aria-hidden="true"><i style={`width:${account.bill.credit.grantedUsd > 0 ? Math.min(100, (account.bill.credit.usedUsd / account.bill.credit.grantedUsd) * 100) : 100}%`}></i></span>
             <span class={account.bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>
               {account.bill.owedUsd > 0 ? m.billOwed(amount(account.bill.owedUsd)) : m.billCreditNote}
             </span>

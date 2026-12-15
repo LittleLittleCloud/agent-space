@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins";
 
 import { createDb } from "./db/client";
+import { grantStarterCredit } from "./platform/billing";
 import * as schema from "./db/schema";
 import { sendEmail, signInCodeEmail } from "./email";
 import type { Env } from "./env";
@@ -54,6 +55,10 @@ export function createAuth(env: Env) {
         },
       }),
     ],
+    databaseHooks: {
+      // Every new account starts with the one-time starter credit.
+      user: { create: { after: async (created) => void (await grantStarterCredit(env, created.id)) } },
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
