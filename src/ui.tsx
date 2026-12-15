@@ -4,7 +4,7 @@ import { raw } from "hono/html";
 import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
-import { type Bill, type BillItem, PRICES } from "./platform/billing";
+import { type Bill, type BillItem, type BillLine, PRICES, type SpaceBill } from "./platform/billing";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { RELEASES } from "./releases";
@@ -557,20 +557,39 @@ function formatBytes(bytes: number, locale: Locale): string {
 }
 
 /** This month's bill at the draft prices: one line per meter, nothing charged yet. */
-const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
+const usdFormat = (locale: Locale) => (n: number, digits = 2) =>
+  n.toLocaleString(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/**
+ * This month's bill at the draft prices: one line per meter, nothing charged yet. For all the
+ * user's spaces: with the starter credit and what each owned space cost. For one space: its lines only.
+ */
+const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd: number; space?: SpaceSummary; account?: { bill: Bill; bySpace: { space: SpaceSummary; totalUsd: number }[]; deletedUsd: number } }> = ({
+  locale,
+  month,
+  lines,
+  totalUsd,
+  space,
+  account,
+}) => {
   const m = messagesFor(locale).usage;
-  const usd = (n: number, digits = 2) => n.toLocaleString(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const usd = usdFormat(locale);
   const amount = (n: number) => (n > 0 && n < 0.005 ? `< ${usd(0.01)}` : usd(n));
-  const quantity = (item: BillItem, n: number) => n.toLocaleString(locale, { maximumFractionDigits: item === "storage" ? 3 : item === "run_seconds" ? 1 : 0 });
-  const monthName = new Date(`${bill.month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
+  const quantity = (item: BillItem, n: number) => {
+    const digits = item === "storage" ? 3 : item === "run_seconds" ? 1 : 0;
+    // Something, but less than the last digit shown: not "0" next to an amount.
+    if (n > 0 && n < 10 ** -digits / 2) return `< ${(10 ** -digits).toLocaleString(locale)}`;
+    return n.toLocaleString(locale, { maximumFractionDigits: digits });
+  };
+  const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
   return (
     <section class="card stack-sm" id="bill">
-      <h2>{m.billTitle(monthName)}</h2>
-      <p class="small muted" style="margin:0">{m.billIntro}</p>
+      <h2>{space ? m.billSpaceTitle(space.name, monthName) : m.billTitle(monthName)}</h2>
+      <p class="small muted" style="margin:0">{space ? m.billSpaceIntro : m.billIntro}</p>
       <table class="usage-table bill-table num">
         <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th class="bill-price">{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
         <tbody>
-          {bill.lines.map((line) => {
+          {lines.map((line) => {
             const price = PRICES[line.item];
             return (
               <tr data-item={line.item}>
@@ -582,22 +601,71 @@ const BillCard: FC<{ locale: Locale; bill: Bill }> = ({ locale, bill }) => {
             );
           })}
         </tbody>
-        <tfoot><tr><th>{m.billTotal}</th><th></th><th class="bill-price"></th><th>{amount(bill.totalUsd)}</th></tr></tfoot>
+        <tfoot><tr><th>{m.billTotal}</th><th></th><th class="bill-price"></th><th>{amount(totalUsd)}</th></tr></tfoot>
       </table>
-      <div class={bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
-        <div class="spread small">
-          <span>{m.billCredit(usd(bill.credit.grantedUsd))}</span>
-          <span class="num">{m.billCreditLeft(usd(bill.credit.leftUsd))}</span>
-        </div>
-        <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (bill.credit.usedUsd / bill.credit.grantedUsd) * 100)}%`}></i></span>
-        <span class={bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>{bill.owedUsd > 0 ? m.billOwed(amount(bill.owedUsd)) : m.billCreditNote}</span>
-      </div>
+      {account ? (
+        <>
+          {account.bySpace.length ? (
+            <div class="bill-spaces" id="bill-spaces">
+              <h3 class="small muted">{m.billBySpace}</h3>
+              {account.bySpace.map(({ space: s, totalUsd: spent }) => (
+                <a class="spread small" href={`/usage?space=${s.id}`}>
+                  <span class="bill-space-name"><SpaceBadge type={s.type} icon={s.icon} size={14} />{s.name}</span>
+                  <span class="num">{amount(spent)}</span>
+                </a>
+              ))}
+              {account.deletedUsd >= 0.005 ? (
+                <div class="spread small muted"><span>{m.billDeletedSpaces}</span><span class="num">{amount(account.deletedUsd)}</span></div>
+              ) : null}
+            </div>
+          ) : null}
+          <div class={account.bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
+            <div class="spread small">
+              <span>{m.billCredit(usd(account.bill.credit.grantedUsd))}</span>
+              <span class="num">{m.billCreditLeft(usd(account.bill.credit.leftUsd))}</span>
+            </div>
+            <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (account.bill.credit.usedUsd / account.bill.credit.grantedUsd) * 100)}%`}></i></span>
+            <span class={account.bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>
+              {account.bill.owedUsd > 0 ? m.billOwed(amount(account.bill.owedUsd)) : m.billCreditNote}
+            </span>
+          </div>
+        </>
+      ) : null}
     </section>
   );
 };
 
-export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; usage: Usage; bill: Bill }> = ({ locale, user, spaces, usage, bill }) => {
+/** Chips to look at all spaces or one. */
+const UsageFilter: FC<{ locale: Locale; spaces: SpaceSummary[]; selected: SpaceSummary | null }> = ({ locale, spaces, selected }) => {
   const m = messagesFor(locale).usage;
+  if (spaces.length < 2 && !selected) return null;
+  return (
+    <nav class="usage-filter" aria-label={m.filterLabel}>
+      <a class="chip" href="/usage" aria-current={selected ? undefined : "page"}>{m.allSpacesFilter}</a>
+      {spaces.map((s) => (
+        <a class="chip" href={`/usage?space=${s.id}`} aria-current={selected?.id === s.id ? "page" : undefined}>
+          {s.name}
+        </a>
+      ))}
+    </nav>
+  );
+};
+
+export const UsagePage: FC<{
+  locale: Locale;
+  user: SessionUser;
+  spaces: SpaceSummary[];
+  usage: Usage;
+  bill: Bill;
+  spaceBills: Map<string, SpaceBill>;
+  /** Only this space, from ?space=. */
+  selected: SpaceSummary | null;
+}> = ({ locale, user, spaces, usage, bill, spaceBills, selected }) => {
+  const m = messagesFor(locale).usage;
+  const selectedBill = selected ? spaceBills.get(selected.id) : undefined;
+  const owned = spaces.filter((s) => spaceBills.has(s.id));
+  const billBySpace = owned.map((s) => ({ space: s, totalUsd: spaceBills.get(s.id)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
+  const deletedUsd = Math.max(0, bill.totalUsd - billBySpace.reduce((sum, s) => sum + s.totalUsd, 0));
   const num = (n: number) => n.toLocaleString(locale);
   const runNotes = (scheduled: number, failures: number) => [scheduled ? m.scheduled(num(scheduled)) : "", failures ? m.failed(num(failures)) : ""].filter(Boolean).join(" · ");
   const total = (key: "runs" | "scheduledRuns" | "failures" | "fetches" | "records" | "storageBytes") => usage.spaces.reduce((sum, s) => sum + s[key], 0);
@@ -608,13 +676,20 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
     { label: m.runs, value: num(total("runs")), note: runNotes(total("scheduledRuns"), total("failures")) },
     { label: m.fetches, value: num(total("fetches")), note: "" },
     { label: m.records, value: num(total("records")), note: "" },
-    { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: m.allSpaces },
+    { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: selected ? m.now : m.allSpaces },
   ];
   return (
     <Layout locale={locale} title={m.title} user={user} page="usage" nav={{ spaces, current: "usage" }}>
       <div class="stack" style="max-width:860px">
-        <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{m.intro(USAGE_DAYS)}</p></div></div>
-        <BillCard locale={locale} bill={bill} />
+        <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{selected ? m.introSpace(selected.name, USAGE_DAYS) : m.intro(USAGE_DAYS)}</p></div></div>
+        <UsageFilter locale={locale} spaces={spaces} selected={selected} />
+        {!selected ? (
+          <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} account={{ bill, bySpace: billBySpace, deletedUsd }} />
+        ) : selectedBill ? (
+          <BillCard locale={locale} month={bill.month} lines={selectedBill.lines} totalUsd={selectedBill.totalUsd} space={selected} />
+        ) : (
+          <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billNotOwner}</p></section>
+        )}
         <div class="usage-tiles">
           {tiles.map((tile) => (
             <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
@@ -645,6 +720,8 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
             <p class="muted" style="margin:0">{m.noRuns}</p>
           )}
         </section>
+        {selected ? null : (
+          <>
         <h2 class="group-title">{m.bySpace}</h2>
         <section class="card flush">
           <div class="list">
@@ -675,6 +752,8 @@ export const UsagePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSum
             {spaces.length ? null : <div class="list-empty">{messagesFor(locale).spaces.empty}</div>}
           </div>
         </section>
+          </>
+        )}
       </div>
     </Layout>
   );
