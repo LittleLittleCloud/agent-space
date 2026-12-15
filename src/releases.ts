@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.19.1",
+    date: "2026-12-14",
+    notes: {
+      en: [
+        "Each app can now run 5000 times a day instead of 2000. Action calls and publishes both count; the count restarts at 00:00 UTC.",
+      ],
+      "zh-CN": [
+        "每个应用每天可运行的次数从 2000 次提高到 5000 次。调用操作和发布都计入次数，每天 00:00 UTC 重新计数。",
+      ],
+    },
+  },
+  {
     version: "v0.19.0",
     date: "2026-12-14",
     notes: {
