@@ -377,6 +377,28 @@ export const usageRollup = sqliteTable("usage_rollup", {
   rolledAt: integer("rolled_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/**
+ * Credit given to a user, spent on the usage of the spaces they own before anything is charged.
+ * Only ever added to: a correction is another row, negative. The starter credit is a row too
+ * (id `starter:<user id>`), written at sign-up.
+ */
+export const creditGrant = sqliteTable(
+  "credit_grant",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    amountCents: integer("amount_cents").notNull(),
+    /** Shown to the user next to the amount. "starter" for the sign-up credit. */
+    reason: text("reason").notNull(),
+    /** Who gave it: "system", or the operator who ran the grant script. */
+    grantedBy: text("granted_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("credit_grant_user_idx").on(t.userId)],
+);
+
 export * from "../spaces/app/schema";
 export * from "../spaces/feeding/schema";
 export * from "../spaces/ledger/schema";

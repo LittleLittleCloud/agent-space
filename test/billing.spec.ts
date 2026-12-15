@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { monthBill, PRICES, rollupUsage, spaceBills, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
+import { creditGrants, grantCredit, grantStarterCredit, monthBill, PRICES, rollupUsage, spaceBills, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
 import { utcDay } from "../src/platform/meter";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
 import { addMember, apiCall, appEnv, appWith, BASE, createFeedingSpace, request, runTool, signUp } from "./helpers";
@@ -105,7 +105,7 @@ describe("billing", () => {
     expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, amountUsd: 0 });
     expect(bill.totalUsd).toBeCloseTo(6.87);
     // November's 100,000 runs ($2) and December's $6.87, less the $2 credit.
-    expect(bill.credit).toEqual({ grantedUsd: STARTER_CREDIT_USD, usedUsd: STARTER_CREDIT_USD, leftUsd: 0 });
+    expect(bill.credit).toMatchObject({ grantedUsd: STARTER_CREDIT_USD, usedUsd: STARTER_CREDIT_USD, leftUsd: 0 });
     expect(bill.owedUsd).toBeCloseTo(6.87);
 
     const light = await signUp("Light");
@@ -221,5 +221,53 @@ describe("billing", () => {
 
     // Not one of the user's spaces: all of them.
     expect(await page(member, `?space=${a}`)).not.toContain("1,111");
+  });
+
+  it("gives every new account the starter credit once, as a grant row", async () => {
+    const user = await signUp("Newcomer");
+    const grants = await creditGrants(appEnv, user.id);
+    expect(grants).toMatchObject([{ id: `starter:${user.id}`, reason: "starter", amountUsd: STARTER_CREDIT_USD }]);
+    expect(await grantStarterCredit(appEnv, user.id)).toBe(false);
+    expect(await creditGrants(appEnv, user.id)).toHaveLength(1);
+  });
+
+  it("adds credit granted to a user, and takes it back with a negative grant", async () => {
+    const user = await signUp("Tester");
+    const spaceId = await createFeedingSpace(user, "Log");
+    // A month no other test has rolled up.
+    const now = Date.parse("2027-05-15T10:00:00Z");
+    await addRuns(spaceId, "2027-05-03", 250_000); // $5 and one app day
+    const before = await monthBill(appEnv, user.id, now);
+    expect(before.owedUsd).toBeCloseTo(3.005);
+
+    expect(await grantCredit(appEnv, { userId: user.id, amountCents: 1000, reason: "beta tester", grantedBy: "ops" }, now)).toBe(true);
+    const after = await monthBill(appEnv, user.id, now);
+    expect(after.credit.grantedUsd).toBeCloseTo(12);
+    expect(after.credit.usedUsd).toBeCloseTo(5.005);
+    expect(after.credit.leftUsd).toBeCloseTo(6.995);
+    expect(after.owedUsd).toBe(0);
+    expect(after.credit.grants.map((g) => [g.reason, g.amountUsd])).toEqual([
+      ["starter", 2],
+      ["beta tester", 10],
+    ]);
+
+    await grantCredit(appEnv, { userId: user.id, amountCents: -1000, reason: "granted twice by mistake", grantedBy: "ops" }, now + 1);
+    expect((await monthBill(appEnv, user.id, now)).credit.grantedUsd).toBeCloseTo(2);
+
+    await expect(grantCredit(appEnv, { userId: user.id, amountCents: 0, reason: "x", grantedBy: "ops" })).rejects.toThrow();
+    await expect(grantCredit(appEnv, { userId: user.id, amountCents: 100, reason: " ", grantedBy: "ops" })).rejects.toThrow();
+  });
+
+  it("lists the grants on the usage page when there is more than the starter credit", async () => {
+    const user = await signUp("Reader");
+    const page = async () => (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "en" } })).text();
+    expect(await page()).not.toContain('id="bill-grants"');
+    await grantCredit(appEnv, { userId: user.id, amountCents: 1000, reason: "beta tester", grantedBy: "ops" });
+    const html = await page();
+    expect(html).toContain('id="bill-grants"');
+    expect(html).toContain("Credit $12.00");
+    expect(html).toContain("Starter credit ·");
+    expect(html).toContain("beta tester ·");
+    expect(html).toContain("$12.00 left");
   });
 });

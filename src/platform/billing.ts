@@ -5,7 +5,8 @@ import { utcDay } from "./meter";
  * Usage billing, before payments: the ledger of what each owner's spaces used per UTC day
  * (owner_usage, written by the cron for closed days) and this month's bill from it.
  * Usage counts against the space's owner; members and their agents never pay. There is no free
- * allowance each month: each owner gets STARTER_CREDIT_USD once. Nothing is charged yet.
+ * allowance each month: each owner gets STARTER_CREDIT_USD once at sign-up,
+ * plus any credit_grant rows given to them. Nothing is charged yet.
  */
 
 /** What the ledger holds per owner and day. */
@@ -21,7 +22,7 @@ type Price = { usd: number; per: number } | null;
 
 /**
  * Draft prices in USD (issue #121: about 3–5× what each costs us). Every unit counts: there is no
- * monthly allowance, only the one-time STARTER_CREDIT_USD. null: recorded and shown, not charged.
+ * monthly allowance, only credit grants (the starter credit among them). null: recorded and shown, not charged.
  * Set the real ones from production data before charging.
  */
 export const PRICES: Record<BillItem, Price> = {
@@ -39,6 +40,40 @@ export const PRICES: Record<BillItem, Price> = {
 
 /** What every owner gets once, to try things; usage is paid from it until it is gone. */
 export const STARTER_CREDIT_USD = 2;
+
+export type CreditGrant = { id: string; reason: string; amountUsd: number; at: number };
+
+/** The credit a user was given, oldest first. */
+export async function creditGrants(env: Env, userId: string): Promise<CreditGrant[]> {
+  const { results } = await env.DB.prepare("SELECT id, reason, amount_cents, created_at FROM credit_grant WHERE user_id = ? ORDER BY created_at, id")
+    .bind(userId)
+    .all<{ id: string; reason: string; amount_cents: number; created_at: number }>();
+  return results.map((r) => ({ id: r.id, reason: r.reason, amountUsd: r.amount_cents / 100, at: r.created_at }));
+}
+
+/**
+ * Give a user credit. `id` makes it idempotent: the same id again is ignored (the starter credit
+ * uses `starter:<user id>`). A negative amount takes credit back; rows are never changed.
+ * Returns whether a row was written.
+ */
+export async function grantCredit(
+  env: Env,
+  grant: { userId: string; amountCents: number; reason: string; grantedBy: string; id?: string },
+  now = Date.now(),
+): Promise<boolean> {
+  if (!Number.isInteger(grant.amountCents) || grant.amountCents === 0) throw new Error("amountCents must be a whole, non-zero number of cents");
+  if (!grant.reason.trim()) throw new Error("reason is required");
+  const result = await env.DB.prepare(
+    "INSERT OR IGNORE INTO credit_grant (id, user_id, amount_cents, reason, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(grant.id ?? crypto.randomUUID(), grant.userId, grant.amountCents, grant.reason.trim(), grant.grantedBy, now)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** The sign-up credit; safe to call again. */
+export const grantStarterCredit = (env: Env, userId: string, now = Date.now()) =>
+  grantCredit(env, { id: `starter:${userId}`, userId, amountCents: Math.round(STARTER_CREDIT_USD * 100), reason: "starter", grantedBy: "system" }, now);
 
 export const PRICES_ARE_DRAFT = true;
 
@@ -127,8 +162,8 @@ export type Bill = {
   /** This month. */
   lines: BillLine[];
   totalUsd: number;
-  /** The one-time starter credit: everything the owner's spaces used so far, this month included, is paid from it first. */
-  credit: { grantedUsd: number; usedUsd: number; leftUsd: number };
+  /** All credit the owner was given (the starter credit and any other grants): everything their spaces used so far, this month included, is paid from it first. */
+  credit: { grantedUsd: number; usedUsd: number; leftUsd: number; grants: CreditGrant[] };
   /** Usage beyond the credit, all months together: what a payment would have to cover. */
   owedUsd: number;
   draft: boolean;
@@ -161,6 +196,7 @@ const sumUsd = (lines: BillLine[]) => lines.reduce((sum, l) => sum + l.amountUsd
 export async function monthBill(env: Env, ownerId: string, now = Date.now()): Promise<Bill> {
   const today = utcDay(now);
   const start = monthStart(today);
+  const grantsPromise = creditGrants(env, ownerId);
   const [ledger, rolled] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare("SELECT substr(day, 1, 7) AS month, meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day < ? GROUP BY month, meter").bind(ownerId, today),
     env.DB.prepare("SELECT day FROM usage_rollup WHERE day >= ? AND day < ?").bind(start, today),
@@ -182,14 +218,16 @@ export async function monthBill(env: Env, ownerId: string, now = Date.now()): Pr
 
   const lines = price(current, start);
   const allTimeUsd = [...months].reduce((sum, [month, total]) => sum + (month === today.slice(0, 7) ? sumUsd(lines) : sumUsd(price(total, `${month}-01`))), 0);
-  const usedUsd = Math.min(STARTER_CREDIT_USD, allTimeUsd);
+  const grants = await grantsPromise;
+  const grantedUsd = Math.max(0, grants.reduce((sum, g) => sum + g.amountUsd, 0));
+  const usedUsd = Math.min(grantedUsd, allTimeUsd);
   return {
     month: today.slice(0, 7),
     through: today,
     lines,
     totalUsd: sumUsd(lines),
-    credit: { grantedUsd: STARTER_CREDIT_USD, usedUsd, leftUsd: STARTER_CREDIT_USD - usedUsd },
-    owedUsd: Math.max(0, allTimeUsd - STARTER_CREDIT_USD),
+    credit: { grantedUsd, usedUsd, leftUsd: grantedUsd - usedUsd, grants },
+    owedUsd: Math.max(0, allTimeUsd - grantedUsd),
     draft: PRICES_ARE_DRAFT,
   };
 }

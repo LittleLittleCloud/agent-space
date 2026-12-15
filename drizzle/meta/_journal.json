@@ -127,6 +127,13 @@
       "when": 1797360558253,
       "tag": "0017_usage_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797362526642,
+      "tag": "0018_credit_grants",
+      "breakpoints": true
     }
   ]
 }
