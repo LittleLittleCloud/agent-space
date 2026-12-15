@@ -26,8 +26,8 @@ export type Usage = {
 
 const DAY_MS = 86_400_000;
 
-/** What the spaces a user belongs to have used of the platform. Deleted spaces drop out with their membership. */
-export async function usageForUser(env: Env, userId: string, now = Date.now()): Promise<Usage> {
+/** What the spaces a user belongs to have used of the platform, or only `onlySpace` of them. Deleted spaces drop out with their membership. */
+export async function usageForUser(env: Env, userId: string, now = Date.now(), onlySpace?: string): Promise<Usage> {
   const today = Math.floor(now / DAY_MS) * DAY_MS;
   const since = today - (USAGE_DAYS - 1) * DAY_MS;
   const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -40,7 +40,7 @@ export async function usageForUser(env: Env, userId: string, now = Date.now()): 
   ]);
 
   const spaces = new Map(
-    storage!.results.map((row) => [row.space_id as string, { spaceId: row.space_id as string, runs: 0, scheduledRuns: 0, failures: 0, fetches: 0, records: 0, storageBytes: Number(row.n) }]),
+    storage!.results.filter((row) => !onlySpace || row.space_id === onlySpace).map((row) => [row.space_id as string, { spaceId: row.space_id as string, runs: 0, scheduledRuns: 0, failures: 0, fetches: 0, records: 0, storageBytes: Number(row.n) }]),
   );
   for (const row of records!.results) {
     const space = spaces.get(row.space_id as string);

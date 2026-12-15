@@ -407,6 +407,16 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .bill-table tfoot th { border-bottom: none; padding-top: 8px; }
 .bill-table tfoot th:first-child { text-align: left; }
 .bill-credit { display: grid; gap: 6px; padding-top: 4px; }
+.bill-spaces { display: grid; gap: 2px; padding-top: 4px; }
+.bill-spaces h3 { margin: 0 0 4px; font-weight: 600; }
+.bill-spaces a { color: inherit; text-decoration: none; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.bill-spaces a:hover .bill-space-name { text-decoration: underline; }
+.bill-spaces > div { padding: 6px 0; }
+.bill-space-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.bill-space-name .dot { width: 22px; height: 22px; flex: none; }
+.usage-filter { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.usage-filter .chip { flex: none; text-decoration: none; }
+.usage-filter .chip[aria-current="page"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .bill-credit .usage-meter { width: 100%; }
 .bill-credit.over .usage-meter { background: var(--danger-soft); }
 .bill-credit.over .usage-meter i { background: var(--danger); }

@@ -193,3 +193,71 @@ export async function monthBill(env: Env, ownerId: string, now = Date.now()): Pr
     draft: PRICES_ARE_DRAFT,
   };
 }
+
+export type SpaceBill = { spaceId: string; lines: BillLine[]; totalUsd: number };
+
+/**
+ * This month's usage of each space the user owns now, priced like monthBill, from the raw
+ * per-space tables (the ledger is per owner). Storage counts each day of the month so far at
+ * the space's file size now plus its app state as of that day. Spaces deleted this month are
+ * not here: their usage stays in the owner's bill only.
+ */
+export async function spaceBills(env: Env, ownerId: string, now = Date.now()): Promise<Map<string, SpaceBill>> {
+  const today = utcDay(now);
+  const start = monthStart(today);
+  const owned = "JOIN membership m ON m.space_id = u.space_id AND m.role = 'owner' AND m.user_id = ?";
+  const [spaces, code, counts, blobs, state] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare("SELECT space_id FROM membership WHERE user_id = ? AND role = 'owner'").bind(ownerId),
+    env.DB.prepare(
+      `SELECT u.space_id, SUM(u.runs) AS runs, SUM(u.duration_ms) AS run_ms, SUM(u.fetches) AS fetches, SUM(u.runs > 0) AS app_days
+       FROM code_usage u ${owned} WHERE u.day >= ? AND u.day <= ? GROUP BY u.space_id`,
+    ).bind(ownerId, start, today),
+    env.DB.prepare(
+      `SELECT u.space_id, u.meter, SUM(u.quantity) AS n FROM usage_meter u ${owned}
+       WHERE u.day >= ? AND u.day <= ? AND u.meter IN ('state_writes', 'image_transforms', 'machine_calls') GROUP BY u.space_id, u.meter`,
+    ).bind(ownerId, start, today),
+    env.DB.prepare(`SELECT u.space_id, SUM(u.bytes) AS n FROM blob u ${owned} GROUP BY u.space_id`).bind(ownerId),
+    // Each change this month, and the last one before it.
+    env.DB.prepare(
+      `SELECT u.space_id, u.day, u.quantity AS n FROM usage_meter u ${owned}
+       WHERE u.meter = 'state_bytes' AND u.day <= ? AND u.day >= COALESCE((SELECT MAX(day) FROM usage_meter WHERE space_id = u.space_id AND meter = 'state_bytes' AND day < ?), ?)
+       ORDER BY u.space_id, u.day`,
+    ).bind(ownerId, today, start, start),
+  ]);
+  const totals = new Map(spaces!.results.map((r) => [r.space_id as string, empty()]));
+  for (const row of code!.results) {
+    const total = totals.get(row.space_id as string);
+    if (total) for (const meter of ["runs", "run_ms", "fetches", "app_days"] as const) total[meter] += Number(row[meter] ?? 0);
+  }
+  for (const row of counts!.results) {
+    const total = totals.get(row.space_id as string);
+    if (total) total[row.meter as LedgerMeter] += Number(row.n);
+  }
+  const days: string[] = [];
+  for (let day = start; day <= today; day = nextDay(day)) days.push(day);
+  for (const row of blobs!.results) {
+    const total = totals.get(row.space_id as string);
+    if (total) total.storage_byte_days += Number(row.n ?? 0) * days.length;
+  }
+  const changes = new Map<string, { day: string; bytes: number }[]>();
+  for (const row of state!.results) {
+    const id = row.space_id as string;
+    if (!changes.has(id)) changes.set(id, []);
+    changes.get(id)!.push({ day: row.day as string, bytes: Number(row.n) });
+  }
+  for (const [id, list] of changes) {
+    const total = totals.get(id);
+    if (!total) continue;
+    let i = -1;
+    for (const day of days) {
+      while (i + 1 < list.length && list[i + 1]!.day <= day) i++;
+      if (i >= 0) total.storage_byte_days += list[i]!.bytes;
+    }
+  }
+  return new Map(
+    [...totals].map(([spaceId, total]) => {
+      const lines = price(total, start);
+      return [spaceId, { spaceId, lines, totalUsd: sumUsd(lines) }];
+    }),
+  );
+}

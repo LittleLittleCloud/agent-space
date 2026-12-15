@@ -11,7 +11,7 @@ import { sweepBlobs } from "./platform/blobs";
 import { SpaceError } from "./platform/errors";
 import { purgeSpace, sweepPurges } from "./platform/purge";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
-import { monthBill, rollupUsage } from "./platform/billing";
+import { monthBill, rollupUsage, spaceBills } from "./platform/billing";
 import { usageForUser } from "./platform/usage";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
@@ -127,8 +127,11 @@ app.get("/invite/:token", async (c) => {
 app.get("/usage", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/usage");
-  const [spaces, usage, bill] = await Promise.all([listSpacesForUser(c.env, user.id), usageForUser(c.env, user.id), monthBill(c.env, user.id)]);
-  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bill={bill} />);
+  const spaces = await listSpacesForUser(c.env, user.id);
+  // ?space=<id>: one of the user's spaces; any other value shows them all.
+  const selected = spaces.find((s) => s.id === c.req.query("space")) ?? null;
+  const [usage, bill, bills] = await Promise.all([usageForUser(c.env, user.id, Date.now(), selected?.id), monthBill(c.env, user.id), spaceBills(c.env, user.id)]);
+  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bill={bill} spaceBills={bills} selected={selected} />);
 });
 
 app.get("/settings", async (c) => {

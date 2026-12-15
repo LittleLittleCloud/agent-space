@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { monthBill, PRICES, rollupUsage, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
+import { monthBill, PRICES, rollupUsage, spaceBills, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
 import { utcDay } from "../src/platform/meter";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
 import { addMember, apiCall, appEnv, appWith, BASE, createFeedingSpace, request, runTool, signUp } from "./helpers";
@@ -161,5 +161,65 @@ describe("billing", () => {
     expect(html).toMatch(/data-item="runs".*?\$0\.02/s);
     const zh = await (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "zh-CN" } })).text();
     expect(zh).toContain("本月账单");
+  });
+
+  it("prices each owned space on its own, adding up to the owner's bill", async () => {
+    const owner = await signUp("Owner");
+    const a = await createFeedingSpace(owner, "A");
+    const b = await createFeedingSpace(owner, "B");
+    const member = await addMember(owner, b, "member", "Member");
+    await addRuns(a, "2027-03-03", 30_000, 10_000);
+    await addRuns(b, "2027-03-14", 5_000);
+    await addRuns(a, "2027-02-28", 99_999); // last month
+    await addMeter(b, "2027-03-14", "image_transforms", 100);
+    await addMeter(a, "2027-02-20", "state_bytes", 1e9); // 1 GB all month long
+    await addBlob(b, owner.id, 5e8);
+
+    // A month no other test has rolled up.
+    const now = Date.parse("2027-03-15T10:00:00Z");
+    const bills = await spaceBills(appEnv, owner.id, now);
+    const bill = await monthBill(appEnv, owner.id, now);
+    const of = (id: string, item: string) => bills.get(id)!.lines.find((l) => l.item === item)!;
+    expect(of(a, "runs").used).toBe(30_000);
+    expect(of(a, "app_days").used).toBe(1);
+    expect(of(a, "storage").used).toBeCloseTo(1 * 15 / 31);
+    expect(of(b, "runs").used).toBe(5_000);
+    expect(of(b, "image_transforms").used).toBe(100);
+    expect(of(b, "storage").used).toBeCloseTo(0.5 * 15 / 31);
+    expect(bills.get(a)!.totalUsd + bills.get(b)!.totalUsd).toBeCloseTo(bill.totalUsd);
+    // A member owns nothing here.
+    expect((await spaceBills(appEnv, member.id, now)).size).toBe(0);
+  });
+
+  it("shows one space's usage, and its share of the bill, with ?space=", async () => {
+    const owner = await signUp("Owner");
+    const a = await createFeedingSpace(owner, "Alpha log");
+    const b = await createFeedingSpace(owner, "Beta log");
+    const member = await addMember(owner, b, "member", "Member");
+    await addRuns(a, utcDay(), 1_111);
+    await addRuns(b, utcDay(), 2_222);
+    const page = async (who: typeof owner, query = "") =>
+      (await request(`/usage${query}`, { headers: { cookie: who.cookie, "accept-language": "en" } })).text();
+
+    const all = await page(owner);
+    expect(all).toContain('class="usage-filter"');
+    expect(all).toContain(`href="/usage?space=${a}"`);
+    expect(all).toContain('id="bill-spaces"');
+    expect(all).toContain("3,333");
+
+    const one = await page(owner, `?space=${a}`);
+    expect(one).toContain("bill · Alpha log ·");
+    expect(one).toContain("1,111");
+    expect(one).not.toContain("2,222");
+    expect(one).not.toContain("3,333");
+    expect(one).not.toContain("Starter credit");
+
+    // A member sees the space's usage, but its bill is the owner's.
+    const asMember = await page(member, `?space=${b}`);
+    expect(asMember).toContain("2,222");
+    expect(asMember).toContain("billed to its owner");
+
+    // Not one of the user's spaces: all of them.
+    expect(await page(member, `?space=${a}`)).not.toContain("1,111");
   });
 });

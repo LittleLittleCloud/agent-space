@@ -56,7 +56,7 @@ Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step
 | Path | Rendered by |
 | --- | --- |
 | `/spaces`, `/spaces/new`, `/settings` | platform (`src/ui.tsx`, `public/app.js`) |
-| `/usage` | platform, server only (`src/platform/usage.ts`): code runs, outside requests, activity entries and file storage of the spaces the user belongs to; above them, this month's bill for the spaces the user owns (`src/platform/billing.ts`) |
+| `/usage` | platform, server only (`src/platform/usage.ts`): code runs, outside requests, activity entries and file storage of the spaces the user belongs to; above them, this month's bill for the spaces the user owns (`src/platform/billing.ts`); `?space=<id>` narrows it to one space |
 | `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
 | `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
 
