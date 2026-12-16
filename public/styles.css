@@ -1,6 +1,7 @@
 /* Agent Space design tokens and components. Mobile first; the sidebar layout starts at 960px.
    App spaces' pages use them too (src/spaces/app/page-style.ts): keep the classes and variables named there. */
 :root {
+  --gutter: clamp(16px, 4vw, 48px);
   --bg: #f6f4ef;
   --surface: #ffffff;
   --surface-2: #fbfaf7;
@@ -101,11 +102,11 @@ svg { flex-shrink: 0; }
 /* Shell ------------------------------------------------------------------- */
 .shell { display: flex; min-height: 100vh; }
 .main-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.content { width: 100%; max-width: 1120px; margin: 0 auto; padding: 8px 16px 32px; }
+.content { width: 100%; margin: 0 auto; padding: 8px var(--gutter) 32px; }
 .main-col > .content, body.plain > .content { flex: 1 0 auto; }
 body.plain { min-height: 100vh; display: flex; flex-direction: column; }
 .has-tabbar .main-col { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
-.content.narrow { max-width: 480px; padding-top: 32px; }
+.content.narrow { max-width: 480px; padding: 32px 16px; }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 8px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); text-decoration: none; }
@@ -126,7 +127,7 @@ body.plain { min-height: 100vh; display: flex; flex-direction: column; }
 @media (min-width: 960px) {
   .topbar, .tabbar { display: none; }
   .has-tabbar .main-col { padding-bottom: 0; }
-  .content { padding: 28px 36px 48px; }
+  .content { padding: 28px max(36px, var(--gutter)) 48px; }
   .sidebar {
     display: flex; flex-direction: column; gap: 18px;
     width: 248px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto;
@@ -141,7 +142,7 @@ body.plain { min-height: 100vh; display: flex; flex-direction: column; }
   .side-account { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
 }
 /* Pages for signed-out visitors: just a light top bar. */
-.plain-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 1120px; margin: 0 auto; padding: 14px 16px; }
+.plain-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin: 0 auto; padding: 14px var(--gutter); }
 
 /* Menus (details/summary popovers) ----------------------------------------- */
 .menu { position: relative; }
@@ -377,12 +378,14 @@ dialog.sheet::backdrop { background: var(--overlay); }
 .prompt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1.5px dashed var(--line); font-size: 14px; text-align: left; }
 
 /* Landing ------------------------------------------------------------------------- */
-.hero { padding: 48px 0 24px; display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
+.hero { padding: 48px 0 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.hero h1 { max-width: 24ch; }
 .hero h1 { font-size: 34px; }
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 640px; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .step { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); background: var(--surface); font-weight: 600; }
 .step small { font-weight: 400; font-size: 13px; text-align: center; margin-top: -4px; }
-.examples { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); margin-top: 16px; }
+.examples { display: grid; gap: 14px; grid-template-columns: repeat(3, 1fr); margin-top: 16px; }
+@media (max-width: 720px) { .examples { grid-template-columns: 1fr; } }
 .ex { padding: 16px; border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
 .ex .bar { height: 8px; border-radius: 4px; background: var(--accent-soft); }
 .ex .bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
