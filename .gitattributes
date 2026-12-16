@@ -1,5 +1,5 @@
 # Files that run inside the Linux work container keep LF endings on every checkout,
 # including Windows clones with core.autocrlf: the connector embeds them, and their hash is the image tag.
-connector/image/** text eol=lf
+msc/image/** text eol=lf
 *.sh text eol=lf
 *.py text eol=lf

@@ -1,0 +1,217 @@
+name: msc
+
+# msc, the machine connector (msc/), has its own version: msc/VERSION. Native AOT compiles per OS, so
+# each target builds on its own runner; Linux builds on 22.04 so the binaries run on glibc 2.35 and newer.
+#
+#   pull request (msc changes) → run the tests (Linux, plus the Windows-only ones) and build every target,
+#                                kept as workflow artifacts so they can be tried before they ship; a notice if
+#                                msc/ changed but msc/VERSION didn't
+#   push to main (msc changes) → the same; when msc/VERSION isn't published yet and the tests pass, upload them to
+#                                the R2 bucket agent-space-blobs as msc/<version>/msc-<target>, then point
+#                                msc/latest.json at it (the site's /connector/* links serve from there)
+#   manual run on main         → the same as a push to main; `force` re-uploads an already published version
+#                                (on any other branch it only builds)
+#
+# Publishing uses the `preview` environment's CLOUDFLARE_API_TOKEN (needs Workers R2 Storage: Edit) and is
+# skipped until the repository variable CLOUDFLARE_ACCOUNT_ID is set. The bucket is shared by every
+# environment, so a version goes live everywhere at once. See docs/development.md › One-time setup.
+
+on:
+  pull_request:
+    paths: ["msc/**", ".github/workflows/msc.yml"]
+  push:
+    branches: [main]
+    paths: ["msc/**", ".github/workflows/msc.yml"]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Re-upload even if this version is already published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msc-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUCKET: agent-space-blobs
+  PREFIX: msc
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name != 'pull_request' && 'preview' || '' }}
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      build: ${{ steps.decide.outputs.build }}
+      publish: ${{ steps.decide.outputs.publish }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read msc/VERSION
+        id: read
+        run: |
+          version=$(tr -d '[:space:]' < msc/VERSION)
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error file=msc/VERSION::Expected X.Y.Z, got '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Compare with the base branch
+        if: github.event_name == 'pull_request'
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          base=$(git show "$BASE:msc/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -z "$base" ]; then exit 0; fi
+          if [ "$base" = "$VERSION" ]; then
+            echo "::notice file=msc/VERSION::msc/ changed but msc/VERSION is still $VERSION: bump it if these changes should ship to computers."
+          elif [ "$(printf '%s\n%s\n' "$base" "$VERSION" | sort -V | head -1)" != "$base" ]; then
+            echo "::error file=msc/VERSION::msc/VERSION went down ($base → $VERSION)."; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        if: github.event_name != 'pull_request' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+      - name: Decide whether to publish
+        id: decide
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+          CAN_PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          publish=false
+          if [ "$CAN_PUBLISH" = true ]; then
+            # Missing latest.json (nothing published yet) reads as empty.
+            latest=$(npx wrangler r2 object get "$BUCKET/$PREFIX/latest.json" --remote --pipe 2>/dev/null | jq -r '.version // empty' || true)
+            echo "Published: ${latest:-nothing}; msc/VERSION: $VERSION"
+            if [ "$FORCE" = true ] || [ -z "$latest" ]; then
+              publish=true
+            elif [ "$latest" != "$VERSION" ]; then
+              if [ "$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+                echo "::error::msc/VERSION ($VERSION) is older than the published $latest."; exit 1
+              fi
+              publish=true
+            fi
+          fi
+          # Builds that won't be published get a pre-release version, older than the release it leads to.
+          if [ "$publish" = true ]; then build="$VERSION"; else build="$VERSION-ci.$GITHUB_RUN_NUMBER"; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Building $build, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: msc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test --solution AgentSpace.Msc.slnx
+
+  # The host backend runs commands with PowerShell 7 on Windows (preinstalled on GitHub's Windows runners).
+  test-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: msc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test --project test/AgentSpace.Msc.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --filter-class "*PathTests" --output detailed
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: osx-arm64, os: macos-latest }
+          - { target: osx-x64, os: macos-latest }
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - name: Publish
+        working-directory: msc
+        run: |
+          dotnet publish src/AgentSpace.Msc -c Release -r ${{ matrix.target }} -o out -p:Version="$VERSION" 2>&1 | tee publish.log
+          if grep -E "warning IL[0-9]+" publish.log; then echo "::error::Native AOT/trimming warnings"; exit 1; fi
+          ext=""; case "${{ matrix.target }}" in win-*) ext=".exe" ;; esac
+          mkdir -p ../dist
+          cp "out/msc$ext" "../dist/msc-${{ matrix.target }}$ext"
+      - name: Smoke test
+        # osx-x64 is cross-compiled on an Apple silicon runner.
+        if: matrix.target != 'osx-x64'
+        run: |
+          reported=$(./dist/msc-${{ matrix.target }}* version | tr -d '\r')
+          [ "$reported" = "$VERSION" ] || { echo "::error::msc version says '$reported', expected $VERSION"; exit 1; }
+          ./dist/msc-${{ matrix.target }}* --help | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msc-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [version, test, test-windows, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: preview
+    concurrency: { group: msc-publish, cancel-in-progress: false }
+    permissions:
+      contents: write
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: msc-*
+          merge-multiple: true
+      - name: Upload the binaries, then point latest.json at them
+        run: |
+          ls -la dist
+          [ "$(ls dist | wc -l)" = 6 ] || { echo "::error::Expected 6 binaries"; exit 1; }
+          for file in dist/*; do
+            npx wrangler r2 object put "$BUCKET/$PREFIX/$VERSION/$(basename "$file")" --remote --file "$file" --content-type application/octet-stream
+          done
+          # Last, so installs and `msc update` only see a version once all of its binaries are there.
+          printf '{"version":"%s","commit":"%s","publishedAt":"%s"}\n' "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > latest.json
+          npx wrangler r2 object put "$BUCKET/$PREFIX/latest.json" --remote --file latest.json --content-type application/json --cache-control no-cache
+          echo "Published msc $VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag the source (msc-v<version>)
+        run: |
+          git tag "msc-v$VERSION" "$GITHUB_SHA" 2>/dev/null && git push origin "msc-v$VERSION" || echo "msc-v$VERSION already exists"

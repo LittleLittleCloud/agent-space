@@ -1,6 +1,7 @@
 name: CI
 
-# Reusable: called by pr.yml (pull requests) and deploy.yml (main, tags).
+# Reusable: called by pr.yml (pull requests) and deploy.yml (main, tags). Linux only; msc's tests run in
+# msc.yml, only when msc/ changes.
 on:
   workflow_call:
 
@@ -19,34 +20,3 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-
-  connector:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: connector
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "11.0.x"
-      - run: dotnet test --solution AgentSpace.Connector.slnx
-      # Catches trimming/AOT problems before a release tag does.
-      - name: Native AOT publish (linux-x64)
-        run: |
-          dotnet publish src/AgentSpace.Connector -c Release -r linux-x64 -o out 2>&1 | tee publish.log
-          if grep -E "warning IL[0-9]+" publish.log; then echo "::error::Native AOT/trimming warnings"; exit 1; fi
-      - run: ./out/msc version
-
-  # The host backend runs commands with PowerShell 7 on Windows (preinstalled on GitHub's Windows runners).
-  connector-windows:
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: connector
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "11.0.x"
-      - run: dotnet test --project test/AgentSpace.Connector.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --filter-class "*PathTests" --output detailed

@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AgentSpace.Msc</RootNamespace>
+    <AssemblyName>msc</AssemblyName>
+    <!-- msc's own version, independent of the site's: msc/VERSION. Local builds are "<VERSION>-dev"; CI overrides Version. -->
+    <MscVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</MscVersion>
+    <Version>$(MscVersion)-dev</Version>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StripSymbols>true</StripSymbols>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Nightly: the WidgetLayout pipeline with mouse events. -->
+    <PackageReference Include="RazorConsole.Core" Version="1.0.0-alpha.20261210-000400" />
+    <!-- Pulled in by RazorConsole at 10.0.14, which has GHSA-rqwp-67g9-2w53. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="11.0.1" />
+  </ItemGroup>
+
+  <!-- The work container's build context ships inside the binary. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\image\Dockerfile" LogicalName="image/Dockerfile" />
+    <EmbeddedResource Include="..\..\image\setup.sh" LogicalName="image/setup.sh" />
+    <EmbeddedResource Include="..\..\image\jobrun.py" LogicalName="image/jobrun.py" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentSpace.Msc.Tests" />
+  </ItemGroup>
+
+</Project>
