@@ -50,6 +50,11 @@ const ICON_PATHS: Record<string, string> = {
   app: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agent: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M2 13v2M22 13v2"/>',
+  chat: '<path d="M4 5h16v11H8l-4 4z"/>',
+  rocket: '<path d="M5 15l4 4M14 4c3 0 6 3 6 6l-7 7-6-6z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
 /** Icon and colour class of each space type's badge. */
 const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
@@ -85,6 +90,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
   if (!nav.space) {
     return [
       { id: "spaces", href: "/spaces", label: m.mySpaces, icon: "spaces" },
+      { id: "agents", href: "/agents", label: m.agents, icon: "agent" },
       { id: "usage", href: "/usage", label: m.usage, icon: "usage" },
       { id: "account", href: "/settings", label: m.account, icon: "settings" },
     ];
@@ -101,7 +107,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
     { id: "home", href: base, label: m.home, icon: "home" },
     ...typeViews,
     { id: "activity", href: `${base}/activity`, label: m.activity, icon: "activity" },
-    { id: "settings", href: `${base}/settings`, label: m.family, icon: "family" },
+    { id: "settings", href: `${base}/settings`, label: m.members, icon: "family" },
   ];
 }
 
@@ -121,6 +127,7 @@ const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up
       <div class={`menu-pop ${align === "right" ? "right" : ""}`} style={align === "up" ? "top:auto;bottom:calc(100% + 6px)" : ""}>
         <div class="menu-label">{user.email}</div>
         <a href="/spaces"><Icon name="spaces" size={18} />{m.mySpaces}</a>
+        <a href="/agents"><Icon name="agent" size={18} />{m.agents}</a>
         <a href="/usage"><Icon name="usage" size={18} />{m.usage}</a>
         <a href="/settings"><Icon name="settings" size={18} />{m.account}</a>
         <hr />
@@ -277,13 +284,44 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
 
 export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
   const m = messagesFor(locale).home;
+  const stepIcons = [["chat", "k-sleep"], ["rocket", "k-feed"], ["share", "k-diaper"]] as const;
+  const totalVotes = m.vote.options.reduce((sum, [, n]) => sum + n, 0) || 1;
   return (
     <Layout locale={locale} title={m.title}>
       <section class="hero">
         <h1>{m.heading}</h1>
-        <p>{m.body}</p>
         <div><a class="btn lg" href="/login">{m.cta}</a></div>
       </section>
+      <div class="steps">
+        {m.steps.map((step, i) => (
+          <div class="step">
+            <span class={`dot ${stepIcons[i]![1]}`}><Icon name={stepIcons[i]![0]} /></span>
+            {step.title}
+            <small class="muted">{step.body}</small>
+          </div>
+        ))}
+      </div>
+      <div class="examples" aria-hidden="true">
+        <div class="ex">
+          <strong>{m.vote.title}</strong>
+          {m.vote.options.map(([label, n]) => (
+            <>
+              <div class="small">{label} <span class="muted">· {n}</span></div>
+              <div class="bar"><i style={`width:${Math.round((n / totalVotes) * 100)}%`}></i></div>
+            </>
+          ))}
+        </div>
+        <div class="ex">
+          <strong>{m.todo.title}</strong>
+          {m.todo.items.map(([label, done]) => <div class={`chk${done ? " done" : ""}`}><span></span>{label}</div>)}
+        </div>
+        <div class="ex">
+          <strong>{m.ledger.title}</strong>
+          {m.ledger.rows.map(([label, amount]) => <div class="spread small"><span>{label}</span><span class="num">{amount}</span></div>)}
+          <div class="spread small muted"><span>{m.ledger.total[0]}</span><span class="num">{m.ledger.total[1]}</span></div>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:24px"><a href="/agents">{m.connect}</a></p>
     </Layout>
   );
 };
@@ -358,7 +396,7 @@ export const LoginCodePage: FC<{ locale: Locale; email: string; code: string; ne
   );
 };
 
-export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[]; mcpUrl: string }> = ({ locale, user, spaces, mcpUrl }) => {
+export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[] }> = ({ locale, user, spaces }) => {
   const m = messagesFor(locale).spaces;
   const client = clientMessages[locale] as Record<string, string>;
   return (
@@ -366,36 +404,27 @@ export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSu
       <div class="stack">
         <div class="page-head">
           <h1>{m.heading}</h1>
-          <a class="btn sm" href="/spaces/new"><Icon name="plus" size={18} />{m.create}</a>
         </div>
-        {spaces.length ? (
-          <div class="space-cards">
-            {spaces.map((s) => (
-              <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
-                <div class="row" style="gap:12px;flex-wrap:nowrap">
-                  <SpaceBadge type={s.type} icon={s.icon} large size={22} />
-                  <span class="grow" style="display:flex;flex-direction:column">
-                    <span class="name">{s.name}</span>
-                    <span class="small muted">
-                      {spaceTypes.get(s.type)?.displayName[locale] ?? s.type} · {client[`role.${s.role}`]}
-                      {s.isDefault ? ` · ${m.isDefault}` : ""}
-                    </span>
+        {spaces.length ? null : <p class="card muted">{m.empty}</p>}
+        <div class="space-cards">
+          {spaces.map((s) => (
+            <a class="space-card" href={`/spaces/${s.id}`} data-space-card={s.id} data-type={s.type} data-timezone={s.timezone}>
+              <div class="row" style="gap:12px;flex-wrap:nowrap">
+                <SpaceBadge type={s.type} icon={s.icon} large size={22} />
+                <span class="grow" style="display:flex;flex-direction:column">
+                  <span class="name">{s.name}</span>
+                  <span class="small muted">
+                    {spaceTypes.get(s.type)?.displayName[locale] ?? s.type} · {client[`role.${s.role}`]}
+                    {s.isDefault ? ` · ${m.isDefault}` : ""}
                   </span>
-                  <span class="muted"><Icon name="chevronRight" /></span>
-                </div>
-                <div class="facts" data-facts></div>
-              </a>
-            ))}
-          </div>
-        ) : (
-          <p class="card muted">{m.empty}</p>
-        )}
-        {spaces.length ? <a class="new-space" href="/spaces/new"><Icon name="plus" />{m.create}</a> : null}
-        <section class="promo">
-          <strong>{m.agentTitle}</strong>
-          <p>{m.agentBody}</p>
-          <div class="copybox"><code>{mcpUrl}</code><button type="button" class="btn sm" data-copy={mcpUrl}>{m.copy}</button></div>
-        </section>
+                </span>
+                <span class="muted"><Icon name="chevronRight" /></span>
+              </div>
+              <div class="facts" data-facts></div>
+            </a>
+          ))}
+          <a class="new-space" href="/spaces/new" aria-label={m.create}><Icon name="plus" />{m.createTile}</a>
+        </div>
       </div>
     </Layout>
   );
@@ -403,22 +432,24 @@ export const SpacesPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSu
 
 export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[] }> = ({ locale, user, spaces }) => {
   const m = messagesFor(locale).spaces;
-  const types = [...spaceTypes.values()];
+  // App first: it is what most people come for. The registry order stays as it is for the API.
+  const types = [...spaceTypes.values()].sort((a, b) => Number(b.id === "app") - Number(a.id === "app"));
   return (
     <Layout locale={locale} title={m.newTitle} user={user} page="new-space" nav={{ spaces, current: "spaces" }}>
       <div class="stack" style="max-width:640px">
         <div class="page-head">
-          <div><h1>{m.newTitle}</h1><p class="sub">{m.newIntro}</p></div>
+          <h1>{m.newTitle}</h1>
         </div>
         <form data-form="create-space" class="card stack">
           <fieldset>
-            <legend>{m.type}</legend>
-            <div class="stack-sm">
+            <legend class="sr-only">{m.type}</legend>
+            <div class="type-grid">
               {types.map((t, i) => (
                 <label class="radio-card">
                   <input type="radio" name="type" value={t.id} checked={i === 0} />
                   <span class={`dot ${badge(t.id).cls}`}><Icon name={badge(t.id).icon} size={18} /></span>
-                  <span style="display:flex;flex-direction:column"><strong>{t.displayName[locale]}</strong><span class="small muted">{t.description[locale]}</span></span>
+                  <strong>{t.displayName[locale]}</strong>
+                  <span class="small muted">{m.typeBlurbs[t.id] ?? t.description[locale]}</span>
                 </label>
               ))}
             </div>
@@ -433,15 +464,20 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
             <label class="field" data-type-field="ledger">{m.baseCurrency}
               <select name="baseCurrency">{["CNY", "USD", "EUR", "GBP", "JPY", "HKD", "TWD", "SGD", "AUD", "CAD"].map((c) => <option value={c} selected={c === (locale === "zh-CN" ? "CNY" : "USD")}>{c}</option>)}</select>
             </label>
-            <label class="field">{m.timezone}
-              <select name="timezone" required data-default-timezone>
-                {TIME_ZONES.map((tz) => <option value={tz} selected={tz === "UTC"}>{tz.replaceAll("_", " ")}</option>)}
-              </select>
-            </label>
-            <label class="field">{m.language}
-              <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
-            </label>
           </div>
+          <details class="more-fields">
+            <summary class="small muted">{m.more} · <span data-summary="timezone">UTC</span> · <span data-summary="locale">{LANGUAGE_NAMES[locale]}</span></summary>
+            <div class="form-grid two" style="margin-top:12px">
+              <label class="field">{m.timezone}
+                <select name="timezone" required data-default-timezone>
+                  {TIME_ZONES.map((tz) => <option value={tz} selected={tz === "UTC"}>{tz.replaceAll("_", " ")}</option>)}
+                </select>
+              </label>
+              <label class="field">{m.language}
+                <select name="locale">{LOCALES.map((l) => <option value={l} selected={l === locale}>{LANGUAGE_NAMES[l]}</option>)}</select>
+              </label>
+            </div>
+          </details>
           <div class="form-actions">
             <button type="submit" class="btn">{m.submit}</button>
             <a class="btn ghost" href="/spaces">{m.cancel}</a>
@@ -514,22 +550,12 @@ export const InvitePage: FC<{ locale: Locale; user: SessionUser | null; token: s
   );
 };
 
-export const SettingsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string; spaces: SpaceSummary[] }> = ({ locale, user, mcpUrl, spaces }) => {
+export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: SpaceSummary[] }> = ({ locale, user, spaces }) => {
   const m = messagesFor(locale).settings;
-  const s = messagesFor(locale).spaces;
   return (
     <Layout locale={locale} title={m.title} user={user} page="settings" nav={{ spaces, current: "account" }}>
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{messagesFor(locale).nav.account}</h1><p class="sub">{user.email}</p></div></div>
-        <h2 class="group-title">{m.connect}</h2>
-        <section class="card stack-sm">
-          <p class="small" style="color:var(--ink-2)">{m.connectBody}</p>
-          <div class="copybox"><code>{mcpUrl}</code><button type="button" class="btn sm" data-copy={mcpUrl}>{s.copy}</button></div>
-        </section>
-        <h2 class="group-title">{m.connections}</h2>
-        <section class="card flush">
-          <div id="connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>
-        </section>
         <h2 class="group-title">{m.push}</h2>
         <section class="card stack-sm">
           <p class="small muted">{m.pushIphone}</p>
@@ -538,6 +564,42 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: strin
             <button type="button" class="btn secondary" data-action="disable-push">{m.disablePush}</button>
           </div>
           <p class="status" id="push-status" role="status"></p>
+        </section>
+        <p class="small"><a href="/agents">{m.agentsLink}</a></p>
+      </div>
+    </Layout>
+  );
+};
+
+/** How to connect an agent (all spaces or one) and the agents already connected. */
+export const AgentsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string; spaces: SpaceSummary[] }> = ({ locale, user, mcpUrl, spaces }) => {
+  const m = messagesFor(locale).agents;
+  const copy = messagesFor(locale).spaces.copy;
+  const first = spaces[0];
+  const spaceUrl = (id: string) => `${mcpUrl}/spaces/${id}`;
+  return (
+    <Layout locale={locale} title={m.title} user={user} page="agents" nav={{ spaces, current: "agents" }}>
+      <div class="stack" style="max-width:860px">
+        <div class="page-head"><h1>{m.title}</h1></div>
+        <div class="cols">
+          <section class="card stack-sm main" style="flex-basis:320px">
+            <strong>{m.allSpaces}</strong>
+            <div class="copybox"><code>{mcpUrl}</code><button type="button" class="btn sm" data-copy={mcpUrl}>{copy}</button></div>
+          </section>
+          {first ? (
+            <section class="card stack-sm side">
+              <strong>{m.oneSpace}</strong>
+              <select class="input sm" id="agent-space" aria-label={m.spaceLabel} data-mcp-base={`${mcpUrl}/spaces/`}>
+                {spaces.map((s) => <option value={s.id}>{s.name}</option>)}
+              </select>
+              <div class="copybox"><code id="agent-space-url">{spaceUrl(first.id)}</code><button type="button" class="btn sm" id="agent-space-copy" data-copy={spaceUrl(first.id)}>{copy}</button></div>
+            </section>
+          ) : null}
+        </div>
+        <div class="chips">{m.clients.map((c) => <span class="pill">{c}</span>)}</div>
+        <h2 class="group-title">{m.connected}</h2>
+        <section class="card flush">
+          <div id="connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>
         </section>
       </div>
     </Layout>

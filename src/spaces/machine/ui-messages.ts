@@ -55,7 +55,7 @@ const en = {
   unknown: "Unknown (update msc)",
   settingsAtComputer: "Settings are chosen at each computer: msc set network on|off, msc set gpu on|off, msc allow shell to run commands directly (for a VM or a dedicated computer), and msc allow computer / msc allow browser.",
   agentsTitle: "Using it from an agent",
-  agentsBody: "Connect your agent to this space's MCP URL (Family & settings). It gets exec, exec_output, exec_kill, status, diagnose and, for owners and admins, power.",
+  agentsBody: "Connect your agent to this space's MCP URL (Members & settings). It gets exec, exec_output, exec_kill, status, diagnose and, for owners and admins, power.",
   folder: "Shared folder on the computer: {path}",
   cardOnline: "Online",
   cardComputers: "Computers",

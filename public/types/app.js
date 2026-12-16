@@ -1,6 +1,6 @@
 // App space type: home is the owner's page in a sandboxed frame; the Actions tab lists what the app can do.
 // The frame's other end is the bridge in src/spaces/app/routes.ts; strings come from src/spaces/app/text.ts.
-import { $, api, esc, t, th, toast, toastError, tool } from "../lib.js";
+import { $, api, esc, icon, t, th, toast, toastError, tool } from "../lib.js";
 
 const m = (key, vars) => t(`types.app.${key}`, vars);
 const mh = (key, vars) => th(`types.app.${key}`, vars);
@@ -39,8 +39,18 @@ const uploadFile = async (spaceId, file) =>
 
 const load = (spaceId) => tool(spaceId, "list_actions");
 
-const emptyHtml = (ctx) =>
-  `<section class="card stack-sm"><h2 style="margin:0">${mh("emptyTitle")}</h2><p class="muted" style="margin:0">${mh(ctx.you.role === "owner" ? "emptyOwner" : "emptyMember")}</p></section>`;
+/** Nothing published: the owner gets the address to give their agent and an example of what to ask. */
+const emptyHtml = (ctx) => {
+  if (ctx.you.role !== "owner") return `<section class="card empty-app"><p class="muted" style="margin:0">${mh("emptyMember")}</p></section>`;
+  const url = ctx.detail?.mcp?.space ?? "";
+  const prompt = m("emptyPrompt").replace(/^[“"]|[”"]$/g, "");
+  return `<section class="card stack empty-app">
+    <span class="dot lg k-diaper">${icon("app", 22)}</span>
+    <h2 style="margin:0">${mh("emptyTitle")}</h2>
+    <button type="button" class="btn" data-copy="${esc(url)}">${icon("copy", 18)} ${mh("emptyCopyUrl")}</button>
+    <div class="prompt">${icon("chat", 18)}<span class="grow">${mh("emptyPrompt")}</span><button type="button" class="btn sm ghost" data-copy="${esc(prompt)}">${th("common.copy")}</button></div>
+  </section>`;
+};
 
 /** For the owner: the page has a draft to look at. */
 const draftHtml = (ctx) =>
