@@ -20,7 +20,7 @@ import { api } from "./routes/api";
 import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
-import { ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
+import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -79,7 +79,7 @@ const mcpUrlOf = (c: { env: Env }) => `${c.env.APP_URL.replace(/\/$/, "")}/mcp`;
 app.get("/spaces", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/spaces");
-  return c.html(<SpacesPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} mcpUrl={mcpUrlOf(c)} />);
+  return c.html(<SpacesPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
 });
 
 app.get("/spaces/new", async (c) => {
@@ -137,7 +137,13 @@ app.get("/usage", async (c) => {
 app.get("/settings", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/settings");
-  return c.html(<SettingsPage locale={localeOf(c)} user={user} mcpUrl={mcpUrlOf(c)} spaces={await listSpacesForUser(c.env, user.id)} />);
+  return c.html(<SettingsPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
+});
+
+app.get("/agents", async (c) => {
+  const user = await getSessionUser(c.env, c.req.raw.headers);
+  if (!user) return c.redirect("/login?next=/agents");
+  return c.html(<AgentsPage locale={localeOf(c)} user={user} mcpUrl={mcpUrlOf(c)} spaces={await listSpacesForUser(c.env, user.id)} />);
 });
 
 app.notFound(async (c) => {

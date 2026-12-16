@@ -57,7 +57,7 @@ export async function start() {
 
 function renderActivity(ctx) {
   ctx.root.innerHTML = `<div class="stack" style="max-width:760px">
-    <div class="page-head"><div><h1>${th("activity.title")}</h1><p class="sub">${th("activity.subtitle")}</p></div></div>
+    <div class="page-head"><h1>${th("activity.title")}</h1></div>
     <section class="card flush"><div class="list" id="activity"><div class="list-empty">${th("common.loading")}</div></div></section>
   </div>`;
   return {
@@ -93,7 +93,7 @@ function renderActivity(ctx) {
   };
 }
 
-// Family & settings -------------------------------------------------------------------
+// Members & settings ------------------------------------------------------------------
 
 function renderSettings(ctx) {
   const { space, you } = ctx;
@@ -129,8 +129,11 @@ function renderSettings(ctx) {
           <button type="button" class="btn sm ghost" data-revoke-invite>${th("family.revoke")}</button></div>`,
       )
       .join("");
+    const reminderKinds = detail.type.reminderKinds ?? [];
+    const scopeButton = (url, label, checked) =>
+      `<button type="button" role="radio" aria-checked="${checked}" data-mcp-url="${esc(url)}">${th(label)}</button>`;
     ctx.root.innerHTML = `<div class="stack">
-      <div class="page-head"><div><h1>${th("family.title")}</h1><p class="sub">${th("family.subtitle", { space: space.name, role: roleName(you.role) })}</p></div></div>
+      <div class="page-head"><div class="h1row"><h1>${th("family.title")}</h1><span class="pill">${th("family.youAre", { role: roleName(you.role) })}</span></div></div>
       <div class="cols">
         <div class="main stack">
           <h2 class="group-title">${th("family.members", { n: members.length })}</h2>
@@ -138,49 +141,56 @@ function renderSettings(ctx) {
             <div class="list">${memberRows}${inviteRows}</div>
             ${
               isAdmin
-                ? `<form id="invite" class="inline-form" style="margin:8px 18px 14px">
-                    <label class="field">${th("family.inviteName")}<input name="displayName" maxlength="40" placeholder="${th("family.inviteNamePlaceholder")}" /></label>
-                    <label class="field" style="flex-grow:2">${th("family.inviteEmail")}<input name="email" type="email" placeholder="name@example.com" /></label>
-                    <label class="field" style="flex:0 1 120px">${th("family.inviteRole")}
-                      <select name="role">${["member", "viewer", "admin"].map((r) => `<option value="${r}">${esc(roleName(r))}</option>`).join("")}</select></label>
-                    <button type="submit" class="btn">${th("family.inviteCreate")}</button>
-                  </form>`
+                ? `<details id="invite-panel"><summary class="add-row">${icon("plus", 18)}${th("family.invite")}</summary>
+                    <form id="invite" class="inline-form" style="margin:0 18px 14px">
+                      <label class="field">${th("family.inviteName")}<input name="displayName" maxlength="40" placeholder="${th("family.inviteNamePlaceholder")}" /></label>
+                      <label class="field" style="flex-grow:2">${th("family.inviteEmail")}<input name="email" type="email" placeholder="${th("family.inviteEmailPlaceholder")}" /></label>
+                      <label class="field" style="flex:0 1 120px">${th("family.inviteRole")}
+                        <select name="role">${["member", "viewer", "admin"].map((r) => `<option value="${r}">${esc(roleName(r))}</option>`).join("")}</select></label>
+                      <button type="submit" class="btn">${th("family.inviteCreate")}</button>
+                    </form></details>`
                 : ""
             }
           </section>
         </div>
         <div class="side stack">
-          <h2 class="group-title">${th("family.agents")}</h2>
+          <div class="spread"><h2 class="group-title">${th("family.agents")}</h2><a class="small" href="/agents" style="margin-top:14px">${th("family.manage")}</a></div>
           <section class="card stack-sm">
-            <p class="small" style="color:var(--ink-2)">${th("family.agentsBody")}</p>
-            <div class="copybox"><code>${esc(mcp.space)}</code><button type="button" class="btn sm" data-copy="${esc(mcp.space)}">${th("common.copy")}</button></div>
-            <p class="small muted">${t("family.agentsRoot", { url: `<code>${esc(mcp.root)}</code>` })}</p>
+            <div class="seg block" role="radiogroup" aria-label="${th("family.agents")}" id="mcp-scope">
+              ${scopeButton(mcp.space, "family.scopeSpace", true)}${scopeButton(mcp.root, "family.scopeAll", false)}
+            </div>
+            <div class="copybox"><code id="mcp-url">${esc(mcp.space)}</code><button type="button" class="btn sm" id="mcp-copy" data-copy="${esc(mcp.space)}">${th("common.copy")}</button></div>
             <div class="list" id="my-agents"></div>
           </section>
 
           <h2 class="group-title">${th("family.notifications")}</h2>
           <section class="card flush">
             <div class="setting-row">
-              <span class="text"><span class="title">${th("family.notifyWhen")}</span><span class="meta">${t("family.pushHint")}</span></span>
+              <span class="text"><span class="title">${th("family.notifyWhen")}</span><span class="meta" id="push-hint" hidden>${t("family.pushHint")}</span></span>
               <button type="button" class="switch" role="switch" id="notify-enabled" aria-checked="${notifications.enabled}" aria-label="${th("family.notifyWhen")}"></button>
             </div>
             <form class="setting-row" id="quiet">
-              <span class="text"><span class="title">${th("family.quiet")}</span><span class="meta">${th("family.quietHint")}</span></span>
+              <span class="text"><span class="title">${th("family.quiet")}</span></span>
               <span class="row" style="flex-wrap:nowrap">
                 <input class="input sm" type="time" name="quietStart" value="${hhmm(notifications.quietStart)}" aria-label="${th("family.quietFrom")}" />
                 –
                 <input class="input sm" type="time" name="quietEnd" value="${hhmm(notifications.quietEnd)}" aria-label="${th("family.quietTo")}" />
               </span>
             </form>
-            ${(detail.type.reminderKinds ?? [])
-              .map(
-                (k) => `<div class="setting-row">
-                  <span class="text"><span class="title">${esc(k.label)}</span><span class="meta">${th("family.reminderHint")}</span></span>
-                  <button type="button" class="switch" role="switch" data-reminder-kind="${esc(k.id)}" aria-checked="${notifications.reminderKinds?.[k.id] !== false}" aria-label="${esc(k.label)}"></button>
-                </div>`,
-              )
-              .join("")}
           </section>
+          ${
+            reminderKinds.length
+              ? `<h2 class="group-title">${th("family.reminders")}</h2>
+                <section class="card flush">${reminderKinds
+                  .map(
+                    (k) => `<div class="setting-row">
+                      <span class="text"><span class="title">${esc(k.label)}</span></span>
+                      <button type="button" class="switch" role="switch" data-reminder-kind="${esc(k.id)}" aria-checked="${notifications.reminderKinds?.[k.id] !== false}" aria-label="${esc(k.label)}"></button>
+                    </div>`,
+                  )
+                  .join("")}</section>`
+              : ""
+          }
 
           ${typeSection?.html ?? ""}
 
@@ -188,7 +198,7 @@ function renderSettings(ctx) {
           <section class="card flush">
             ${
               isAdmin
-                ? `<div class="setting-row"><span class="text"><span class="title">${th("family.language")}</span><span class="meta">${th("family.languageHint")}</span></span>
+                ? `<div class="setting-row"><span class="text"><span class="title">${th("family.language")}</span></span>
                     <select class="input sm" id="space-locale" aria-label="${th("family.language")}">${Object.entries(LANGUAGE_NAMES)
                       .map(([value, name]) => `<option value="${value}" ${value === space.locale ? "selected" : ""}>${name}</option>`)
                       .join("")}</select></div>`
@@ -196,13 +206,15 @@ function renderSettings(ctx) {
             }
             <div class="setting-row"><span class="text"><span class="title">${th("family.default")}</span><span class="meta">${th("family.defaultHint")}</span></span>
               <button type="button" class="btn sm secondary" id="make-default">${th("family.makeDefault")}</button></div>
-            <div class="setting-row">
-              ${
-                you.role === "owner"
-                  ? `<button type="button" class="btn sm danger" id="delete-space">${th("family.delete")}</button>`
-                  : `<button type="button" class="btn sm danger" id="leave">${th("family.leave")}</button>`
-              }
-            </div>
+          </section>
+          <section class="card flush danger-card">
+            ${
+              you.role === "owner"
+                ? `<div class="setting-row"><span class="text"><span class="title">${th("family.deleteTitle")}</span></span>
+                    <button type="button" class="btn sm danger" id="delete-space">${th("family.deleteAction")}</button></div>`
+                : `<div class="setting-row"><span class="text"><span class="title">${th("family.leave")}</span></span>
+                    <button type="button" class="btn sm danger" id="leave">${th("family.leaveAction")}</button></div>`
+            }
           </section>
         </div>
       </div>
@@ -306,6 +318,20 @@ function renderSettings(ctx) {
         toastError(error);
       }
     });
+    $$("#mcp-scope [data-mcp-url]", root).forEach((b) =>
+      b.addEventListener("click", () => {
+        $$("#mcp-scope [data-mcp-url]", root).forEach((other) => other.setAttribute("aria-checked", String(other === b)));
+        $("#mcp-url", root).textContent = b.dataset.mcpUrl;
+        $("#mcp-copy", root).dataset.copy = b.dataset.mcpUrl;
+      }),
+    );
+    // Only nag about push when this device is not subscribed.
+    (async () => {
+      const registration = await navigator.serviceWorker?.getRegistration("/sw.js").catch(() => null);
+      const subscription = await registration?.pushManager?.getSubscription().catch(() => null);
+      const hint = $("#push-hint", root);
+      if (hint) hint.hidden = Boolean(subscription);
+    })();
     typeSection?.wire?.(root);
     loadMyAgents();
   };
@@ -316,23 +342,13 @@ function renderSettings(ctx) {
     if (!list) return;
     const { connections } = await api("/api/connections").catch(() => ({ connections: [] }));
     const mine = connections.filter((c) => !c.spaceId || c.spaceId === ctx.spaceId);
-    list.innerHTML = mine.length
-      ? `<div class="small muted" style="padding-top:6px">${th("family.myAgents")}</div>` +
-        mine
-          .map(
-            (c) => `<div class="spread" style="padding:8px 0;border-top:1px solid var(--line-soft)">
-              <span class="text" style="display:flex;flex-direction:column"><strong style="font-size:14px">${esc(c.clientName)}</strong>
-              <span class="small muted">${c.spaceId ? th("family.agentSpace") : th("family.agentAll")}</span></span>
-              <button type="button" class="btn sm secondary" data-revoke-agent="${esc(c.id)}">${th("connections.revoke")}</button></div>`,
-          )
-          .join("")
-      : "";
-    $$("[data-revoke-agent]", list).forEach((b) =>
-      b.addEventListener("click", async () => {
-        await api(`/api/connections/${b.dataset.revokeAgent}`, { method: "DELETE", body: {} }).catch(toastError);
-        loadMyAgents();
-      }),
-    );
+    list.innerHTML = mine
+      .map(
+        (c) => `<div class="spread" style="padding:8px 0;border-top:1px solid var(--line-soft)">
+          <strong style="font-size:14px">${esc(c.clientName)}</strong>
+          <span class="pill">${c.spaceId ? th("family.agentSpace") : th("family.agentAll")}</span></div>`,
+      )
+      .join("");
   };
 
   render(ctx.detail);

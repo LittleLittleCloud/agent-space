@@ -167,8 +167,17 @@ if (createForm) {
     const type = new FormData(createForm).get("type");
     $$("[data-type-field]", createForm).forEach((el) => (el.hidden = el.dataset.typeField !== type));
   };
-  createForm.addEventListener("change", sync);
+  // The collapsed "More" row shows the current time zone and language.
+  const summarize = () => {
+    for (const name of ["timezone", "locale"]) {
+      const select = createForm.elements[name];
+      const out = $(`[data-summary="${name}"]`, createForm);
+      if (select && out) out.textContent = select.selectedOptions[0]?.textContent ?? "";
+    }
+  };
+  createForm.addEventListener("change", () => (sync(), summarize()));
   sync();
+  summarize();
 }
 
 onSubmit('[data-form="create-space"]', async (form, data) => {
@@ -217,7 +226,7 @@ async function loadSpaceCards() {
 }
 if (page === "spaces") loadSpaceCards();
 
-// Account settings ------------------------------------------------------------------
+// Agents and account settings --------------------------------------------------------
 
 async function loadConnections() {
   const list = $("#connections");
@@ -228,7 +237,8 @@ async function loadConnections() {
         .map((c) => {
           const scope = c.spaceName ? th("connections.onlySpace", { space: c.spaceName }) : th("connections.allSpaces");
           const used = th("connections.lastUsed", { when: c.lastUsedAt ? new Date(c.lastUsedAt).toLocaleString() : t("connections.never") });
-          return `<div class="list-row divided"><span class="text"><span class="title">${esc(c.clientName)}</span><span class="meta">${scope} · ${used}</span></span>
+          return `<div class="list-row divided"><span class="text"><span class="title">${esc(c.clientName)}</span><span class="meta">${used}</span></span>
+          <span class="pill">${scope}</span>
           <button type="button" class="btn sm secondary" data-revoke="${esc(c.id)}">${th("connections.revoke")}</button></div>`;
         })
         .join("")
@@ -276,8 +286,17 @@ async function disablePush() {
   out.textContent = t("push.off");
 }
 
-if (page === "settings") {
+if (page === "agents") {
   loadConnections();
+  const select = $("#agent-space");
+  select?.addEventListener("change", () => {
+    const url = select.dataset.mcpBase + select.value;
+    $("#agent-space-url").textContent = url;
+    $("#agent-space-copy").dataset.copy = url;
+  });
+}
+
+if (page === "settings") {
   $('[data-action="enable-push"]')?.addEventListener("click", enablePush);
   $('[data-action="disable-push"]')?.addEventListener("click", disablePush);
 }

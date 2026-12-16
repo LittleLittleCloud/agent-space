@@ -58,9 +58,9 @@ Server-rendered pages (`src/ui.tsx`) with plain ES modules on top, no build step
 | `/spaces`, `/spaces/new`, `/settings` | platform (`src/ui.tsx`, `public/app.js`) |
 | `/usage` | platform, server only (`src/platform/usage.ts`): code runs, outside requests, activity entries and file storage of the spaces the user belongs to; above them, this month's bill for the spaces the user owns (`src/platform/billing.ts`); `?space=<id>` narrows it to one space |
 | `/spaces/:id` (home), `/spaces/:id/<view>` for each of the type's `webViews` | the type's module, `public/types/<type>.js` (`views.home`, `views.<view>`) |
-| `/spaces/:id/activity`, `/spaces/:id/settings` (family & settings) | platform (`public/space.js`) |
+| `/spaces/:id/activity`, `/spaces/:id/settings` (members & settings) | platform (`public/space.js`) |
 
-A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list) and `settingsSection(ctx)` → `{ html, wire(root) }` (its own rows on the family & settings page). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
+A type module exports `setup(ctx)`, `views` and optionally `cardFacts(spaceId, timeZone)` (live facts on the spaces list) and `settingsSection(ctx)` → `{ html, wire(root) }` (its own rows on the members & settings page). It writes through the same tools agents use (`POST /api/spaces/:id/tools/:tool`).
 
 ## Languages (i18n)
 

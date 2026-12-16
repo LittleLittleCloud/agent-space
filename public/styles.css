@@ -355,16 +355,40 @@ dialog.sheet::backdrop { background: var(--overlay); }
 .fact.sleep { background: var(--sleep-soft); }
 .fact.sleep .label { color: var(--sleep); }
 .fact.sleep .value { color: var(--sleep-ink); }
-.new-space { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; border-radius: 16px; border: 1.5px dashed var(--line); color: var(--accent); font-weight: 600; text-decoration: none; }
+.new-space { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 96px; border-radius: 16px; border: 1.5px dashed var(--line); color: var(--accent); font-weight: 600; text-decoration: none; }
 .new-space:hover { background: var(--surface); }
-.promo { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-strong); }
-.promo p { color: var(--ink-2); font-size: 14px; }
-.promo .copybox { background: var(--surface); }
+
+/* New space: type tiles; time zone and language fold under "More". */
+.type-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.type-grid .radio-card { position: relative; flex-direction: column; align-items: flex-start; }
+.type-grid .radio-card input { position: absolute; opacity: 0; pointer-events: none; }
+.type-grid .radio-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.more-fields summary { cursor: pointer; }
+
+/* Members & settings */
+.h1row { display: flex; align-items: center; gap: 10px; }
+.add-row { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line-soft); color: var(--accent); font-weight: 600; cursor: pointer; list-style: none; }
+.add-row::-webkit-details-marker { display: none; }
+.danger-card { margin-top: 24px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* App space with nothing published */
+.empty-app { max-width: 520px; margin: 32px auto; text-align: center; align-items: center; }
+.prompt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1.5px dashed var(--line); font-size: 14px; text-align: left; }
 
 /* Landing ------------------------------------------------------------------------- */
 .hero { padding: 48px 0 24px; display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .hero h1 { font-size: 34px; }
-.hero p { font-size: 17px; color: var(--ink-2); }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 640px; }
+.step { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); background: var(--surface); font-weight: 600; }
+.step small { font-weight: 400; font-size: 13px; text-align: center; margin-top: -4px; }
+.examples { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); margin-top: 16px; }
+.ex { padding: 16px; border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.ex .bar { height: 8px; border-radius: 4px; background: var(--accent-soft); }
+.ex .bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.ex .chk { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.ex .chk span { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--line); }
+.ex .chk.done span { background: var(--accent); border-color: var(--accent); }
 
 /* Footer: version and release notes ---------------------------------------------- */
 .site-footer { display: flex; justify-content: center; gap: 16px; padding: 16px 16px 24px; color: var(--muted); font-size: 12px; }

@@ -21,9 +21,10 @@ export const appText = {
 /** Strings for the app space page (public/types/app.js reads them as `types.app.<key>`). */
 const en = {
   title: "App",
-  emptyTitle: "Nothing here yet",
-  emptyOwner: "Connect your agent to this space and tell it what the app should do. It writes the code and publishes it here.",
-  emptyMember: "The owner has not published this app yet.",
+  emptyTitle: "Not published yet",
+  emptyCopyUrl: "Copy connection address",
+  emptyPrompt: "“Make a team lunch vote, one vote per person per day”",
+  emptyMember: "Not published yet",
   "view.actions": "Actions",
   actionsHint: "What this app can do. Its page uses these, and your agent can run them too.",
   contacts: "Contacts: {hosts}",
@@ -58,9 +59,10 @@ const en = {
 
 const zh: typeof en = {
   title: "应用",
-  emptyTitle: "还没有内容",
-  emptyOwner: "把你的 agent 连接到这个空间，告诉它应用要做什么，它会写好代码并发布到这里。",
-  emptyMember: "所有者还没有发布这个应用。",
+  emptyTitle: "还没有发布",
+  emptyCopyUrl: "复制连接地址",
+  emptyPrompt: "“做一个团队午餐投票，每人每天一票”",
+  emptyMember: "尚未发布",
   "view.actions": "操作",
   actionsHint: "这个应用能做的事。应用页面会用到它们，你的 agent 也能执行。",
   contacts: "会访问：{hosts}",
