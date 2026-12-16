@@ -3,11 +3,9 @@ name: msc
 # msc, the machine connector (msc/), has its own version: msc/VERSION. Native AOT compiles per OS, so
 # each target builds on its own runner; Linux builds on 22.04 so the binaries run on glibc 2.35 and newer.
 #
-#   pull request (msc changes) → build the Linux and Windows targets and keep them as workflow artifacts, so
-#                                they can be tried before they ship; the macOS targets too only when the pull
-#                                request bumps msc/VERSION; a notice if msc/ changed but msc/VERSION didn't
-#   push to main (msc changes) → build Linux and Windows; when msc/VERSION isn't published yet, build every
-#                                target and upload them to
+#   pull request (msc changes) → build every target and keep them as workflow artifacts, so they can be
+#                                tried before they ship; a notice if msc/ changed but msc/VERSION didn't
+#   push to main (msc changes) → build every target; when msc/VERSION isn't published yet, upload them to
 #                                the R2 bucket agent-space-blobs as msc/<version>/msc-<target>, then point
 #                                msc/latest.json at it (the site's /connector/* links serve from there)
 #   manual run on main         → the same as a push to main; `force` re-uploads an already published version
@@ -49,7 +47,6 @@ jobs:
       version: ${{ steps.read.outputs.version }}
       build: ${{ steps.decide.outputs.build }}
       publish: ${{ steps.decide.outputs.publish }}
-      matrix: ${{ steps.decide.outputs.matrix }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -62,7 +59,6 @@ jobs:
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error file=msc/VERSION::Expected X.Y.Z, got '$version'"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Compare with the base branch
-        id: compare
         if: github.event_name == 'pull_request'
         env:
           VERSION: ${{ steps.read.outputs.version }}
@@ -70,8 +66,7 @@ jobs:
         run: |
           git fetch -q --depth=1 origin "$BASE"
           base=$(git show "$BASE:msc/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
-          if [ -z "$base" ]; then echo "bumped=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [ "$base" != "$VERSION" ]; then echo "bumped=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -z "$base" ]; then exit 0; fi
           if [ "$base" = "$VERSION" ]; then
             echo "::notice file=msc/VERSION::msc/ changed but msc/VERSION is still $VERSION: bump it if these changes should ship to computers."
           elif [ "$(printf '%s\n%s\n' "$base" "$VERSION" | sort -V | head -1)" != "$base" ]; then
@@ -90,7 +85,6 @@ jobs:
           VERSION: ${{ steps.read.outputs.version }}
           FORCE: ${{ inputs.force && 'true' || 'false' }}
           CAN_PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
-          BUMPED: ${{ steps.compare.outputs.bumped == 'true' }}
         run: |
           publish=false
           if [ "$CAN_PUBLISH" = true ]; then
@@ -108,22 +102,22 @@ jobs:
           fi
           # Builds that won't be published get a pre-release version, older than the release it leads to.
           if [ "$publish" = true ]; then build="$VERSION"; else build="$VERSION-ci.$GITHUB_RUN_NUMBER"; fi
-          # macOS runners are scarce: build the macOS targets only for a release, i.e. when publishing or
-          # when a pull request bumps msc/VERSION. Other msc changes build Linux and Windows only.
-          targets='[{"target":"linux-x64","os":"ubuntu-22.04"},{"target":"linux-arm64","os":"ubuntu-22.04-arm"},{"target":"win-x64","os":"windows-latest"},{"target":"win-arm64","os":"windows-11-arm"}]'
-          if [ "$publish" = true ] || [ "$BUMPED" = true ] || [ "$FORCE" = true ]; then
-            targets=$(echo "$targets" | jq -c '[{"target":"osx-arm64","os":"macos-latest"},{"target":"osx-x64","os":"macos-latest"}] + .')
-          fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "matrix={\"include\":$targets}" >> "$GITHUB_OUTPUT"
-          echo "Building $build for $(echo "$targets" | jq -r 'map(.target) | join(", ")'); publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+          echo "Building $build, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: version
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
+      matrix:
+        include:
+          - { target: osx-arm64, os: macos-latest }
+          - { target: osx-x64, os: macos-latest }
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
