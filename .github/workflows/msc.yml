@@ -3,9 +3,10 @@ name: msc
 # msc, the machine connector (msc/), has its own version: msc/VERSION. Native AOT compiles per OS, so
 # each target builds on its own runner; Linux builds on 22.04 so the binaries run on glibc 2.35 and newer.
 #
-#   pull request (msc changes) → build every target and keep them as workflow artifacts, so they can be
-#                                tried before they ship; a notice if msc/ changed but msc/VERSION didn't
-#   push to main (msc changes) → build every target; when msc/VERSION isn't published yet, upload them to
+#   pull request (msc changes) → run the tests (Linux, plus the Windows-only ones) and build every target,
+#                                kept as workflow artifacts so they can be tried before they ship; a notice if
+#                                msc/ changed but msc/VERSION didn't
+#   push to main (msc changes) → the same; when msc/VERSION isn't published yet and the tests pass, upload them to
 #                                the R2 bucket agent-space-blobs as msc/<version>/msc-<target>, then point
 #                                msc/latest.json at it (the site's /connector/* links serve from there)
 #   manual run on main         → the same as a push to main; `force` re-uploads an already published version
@@ -106,6 +107,31 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Building $build, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
 
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: msc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test --solution AgentSpace.Msc.slnx
+
+  # The host backend runs commands with PowerShell 7 on Windows (preinstalled on GitHub's Windows runners).
+  test-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: msc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test --project test/AgentSpace.Msc.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --filter-class "*PathTests" --output detailed
+
   build:
     needs: version
     strategy:
@@ -152,7 +178,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [version, build]
+    needs: [version, test, test-windows, build]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: preview

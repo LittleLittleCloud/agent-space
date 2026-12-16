@@ -46,7 +46,7 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### Releasing msc
 
-msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` builds all six binaries (`.github/workflows/msc.yml`); a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. Every environment serves it right away: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
+msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` runs msc's tests (on Linux, plus the Windows-only ones on Windows) and builds all six binaries (`.github/workflows/msc.yml`); site CI (`ci.yml`) runs on Linux only and leaves msc out; a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. Every environment serves it right away: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 

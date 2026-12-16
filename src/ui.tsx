@@ -50,6 +50,11 @@ const ICON_PATHS: Record<string, string> = {
   app: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
   signOut: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agent: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M2 13v2M22 13v2"/>',
+  chat: '<path d="M4 5h16v11H8l-4 4z"/>',
+  rocket: '<path d="M5 15l4 4M14 4c3 0 6 3 6 6l-7 7-6-6z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
 /** Icon and colour class of each space type's badge. */
 const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
@@ -85,6 +90,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
   if (!nav.space) {
     return [
       { id: "spaces", href: "/spaces", label: m.mySpaces, icon: "spaces" },
+      { id: "agents", href: "/agents", label: m.agents, icon: "agent" },
       { id: "usage", href: "/usage", label: m.usage, icon: "usage" },
       { id: "account", href: "/settings", label: m.account, icon: "settings" },
     ];
@@ -101,7 +107,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
     { id: "home", href: base, label: m.home, icon: "home" },
     ...typeViews,
     { id: "activity", href: `${base}/activity`, label: m.activity, icon: "activity" },
-    { id: "settings", href: `${base}/settings`, label: m.family, icon: "family" },
+    { id: "settings", href: `${base}/settings`, label: m.members, icon: "family" },
   ];
 }
 
@@ -121,6 +127,7 @@ const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up
       <div class={`menu-pop ${align === "right" ? "right" : ""}`} style={align === "up" ? "top:auto;bottom:calc(100% + 6px)" : ""}>
         <div class="menu-label">{user.email}</div>
         <a href="/spaces"><Icon name="spaces" size={18} />{m.mySpaces}</a>
+        <a href="/agents"><Icon name="agent" size={18} />{m.agents}</a>
         <a href="/usage"><Icon name="usage" size={18} />{m.usage}</a>
         <a href="/settings"><Icon name="settings" size={18} />{m.account}</a>
         <hr />
