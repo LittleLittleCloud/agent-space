@@ -4,7 +4,7 @@ How Agent Space is built: the platform layer every space type shares, the space 
 
 ## Architecture
 
-![Components: the platform and the space types](images/architecture.svg)
+![Shared platform, space types, and proposed external service connector flows](images/architecture.svg)
 
 - **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log, push notifications and the code runner.
 - **Space types** (`src/spaces/<type>`) declare a settings schema, their own tables, and a list of tools with a `minRole`. Write tools return a *plan* (statements + result + activity); the platform executes it atomically with the seq increment, activity row and idempotency record. Adding a type = a folder plus one line in `src/spaces/registry.ts`, and for the web app a module `public/types/<type>.js` (see below).
@@ -21,6 +21,37 @@ How Agent Space is built: the platform layer every space type shares, the space 
 | Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. An activity can carry a thumbnail and a page to open (`data.push`), e.g. new album photos. |
 | Writes | Idempotent via `clientRequestId`; correctable with `update_event`, `delete_event` (soft) and `undo_last`. |
 | Files | Platform blobs (`src/platform/blobs.ts`, design in [#38](https://github.com/LittleLittleCloud/agent-space/issues/38)). A type declares `blobs: { kinds }`; the web app uploads raw bytes to `POST /api/spaces/:id/blobs` (same-origin, type sniffed from the bytes) and gets a *staged* blob; a write tool's `plan()` calls `claimBlobs` + `attachBlobs` to use it, `releaseBlobs` / `restoreBlobs` on soft delete and undo. Images are re-encoded to WebP `thumb` (400px) and `display` (1600px) by the Images binding, with EXIF and GPS removed; originals are not kept. Audio and documents (PDF, ≤ 10 MB) are stored as uploaded (`orig`). Reads go through `GET /api/spaces/:id/blobs/:blobId/:variant`, which checks membership. The cron sweep deletes staged blobs after 24 h, released ones after 30 days, and a deleted space's files. 5 GB per space, 200 uploads per user per hour. Agents: a `blobInput({ kinds })` parameter takes a file inline as base64 (≤ 5 MB) and the executor stores it before `plan()`, which sees the blob id; a read tool returns `withImages(result, [{ blobId }])` to add up to 4 display-size image blocks to its MCP result. |
+
+### External service connectors (proposed)
+
+[#129](https://github.com/LittleLittleCloud/agent-space/issues/129) proposes connecting external services to a space. The platform only keeps credentials and adds them to requests; it defines no tools. An `app` space calls the service's API from its own actions with `ctx.fetch`.
+
+| Term | What it is |
+| --- | --- |
+| Connector | A kind of service in `src/connectors/index.ts`, e.g. Shopify: how to sign in and the default hosts. OAuth whenever the service offers it (authorize and token URLs and scopes, client credentials in Worker secrets); a pasted API key only when it does not. A custom API key needs no entry. |
+| Connection | One account a user adds under Settings → Connections (`user_connection` in D1): a `name` unique for that user (`shopify-main`, `shopify-eu`), the connector, `hosts`, `account` (a non-secret id such as the store domain) and the encrypted secret. A user can add several of one connector. The secret is never shown again. |
+| Allowed list | The owner's connections an app may use, picked in its settings (`space_connection` in D1). Only the owner writes the code, so the list is cleared when ownership changes. |
+
+- **Use:** `ctx.secret(name)` returns a placeholder, or an error naming the setting if the connection is not allowed. `Outbound` puts the real secret in place of the placeholder in a request header only when the request goes to that connection's hosts, and refuses the request otherwise. App code never sees a secret.
+- **Agent:** `get_space` lists each allowed connection's `name`, connector, `hosts`, `account` and, for OAuth, granted `scopes`. It never lists the secret.
+- **OAuth:** the placeholder stands for the connection, not a token. Before putting it in, `Outbound` refreshes a token that is about to expire, and saves the new tokens only if the stored refresh token is unchanged. If another run already refreshed, it uses that run's token. If the refresh fails, the connection is marked to reconnect and the request fails saying so.
+- **Limits:** what the code can do is bounded by the key's permissions or the granted scopes. Who may run an action is still its `minRole`. Connector requests count under the existing `fetches` and wall-time meters; a connection costs nothing by itself.
+
+```js
+// actions.js
+export const purge_cache = {
+  description: "Purge a zone's Cloudflare cache",
+  hosts: ["api.cloudflare.com"],
+  async run({ zone }, ctx) {
+    const res = await ctx.fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${ctx.secret("cloudflare-main")}`, "content-type": "application/json" },
+      body: JSON.stringify({ purge_everything: true }),
+    });
+    return (await res.json()).success;
+  },
+};
+```
 
 ### User code
 
