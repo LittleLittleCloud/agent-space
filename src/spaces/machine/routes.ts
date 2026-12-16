@@ -32,11 +32,11 @@ const normalizeCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g,
 const base = (env: Env) => env.APP_URL.replace(/\/$/, "");
 
 // ---------------------------------------------------------------------------
-// Connector distribution: native binaries attached to the GitHub release of each tag
-// (.github/workflows/connector.yml), served through this site's /connector/* links.
+// Connector distribution: msc has its own version (msc/VERSION). .github/workflows/msc.yml puts each
+// new version's native binaries in the MSC bucket (agent-space-blobs) under msc/ as msc/<version>/msc-<target>, then points msc/latest.json
+// at it; this site serves them through its /connector/* links.
 // ---------------------------------------------------------------------------
 
-const RELEASES_URL = "https://github.com/LittleLittleCloud/agent-space/releases";
 export const CONNECTOR_TARGETS = [
   { target: "osx-arm64", os: "macos", label: "macOS (Apple silicon)" },
   { target: "osx-x64", os: "macos", label: "macOS (Intel)" },
@@ -46,18 +46,18 @@ export const CONNECTOR_TARGETS = [
   { target: "linux-arm64", os: "linux", label: "Linux (ARM64)" },
 ] as const;
 
+/** msc keeps its files in their own folder of the shared bucket. */
+const MSC_PREFIX = "msc/";
+
 const assetName = (target: string) => `msc-${target}${target.startsWith("win") ? ".exe" : ""}`;
 
-/** The release that matches this deployment: its tag in production ("v0.9.0"), else the latest release. */
-const releaseTag = (env: Env) => {
-  const version = env.APP_VERSION ?? "";
-  return /^v[\w.-]+$/.test(version) ? version : null;
-};
-
-export const assetUrl = (env: Env, target: string) => {
-  const tag = releaseTag(env);
-  return tag ? `${RELEASES_URL}/download/${tag}/${assetName(target)}` : `${RELEASES_URL}/latest/download/${assetName(target)}`;
-};
+/** The newest published msc version ("0.20.1"), or null before the first one is published. */
+export async function latestConnectorVersion(env: Env): Promise<string | null> {
+  const latest = await env.MSC.get(`${MSC_PREFIX}latest.json`);
+  if (!latest) return null;
+  const { version } = await latest.json<{ version?: unknown }>();
+  return typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+}
 
 /** One-line installs: download the binary into ~/.agent-space/bin and run it with `args`. */
 const installCommands = (env: Env, args: string) => ({
@@ -68,16 +68,11 @@ const installCommands = (env: Env, args: string) => ({
 const pairCommands = (env: Env, code: string) => installCommands(env, `pair ${code} --server ${base(env)}`);
 
 /** What the space page shows to get the connector onto a computer. */
-/** "v0.9.0" → "0.9.0": the connector version that matches this deployment, or null (previews have no release). */
-export const latestConnectorVersion = (env: Env) => releaseTag(env)?.slice(1) ?? null;
-
-export const connectorInfo = (env: Env) => ({
-  version: releaseTag(env),
-  latestVersion: latestConnectorVersion(env),
+export const connectorInfo = async (env: Env) => ({
+  latestVersion: await latestConnectorVersion(env),
   /** Pairing from the computer: it shows a code that the owner enters on the space page. */
   install: installCommands(env, `pair --server ${base(env)}`),
   downloads: CONNECTOR_TARGETS.map((t) => ({ ...t, url: `${base(env)}/connector/download/${t.target}` })),
-  releasesUrl: RELEASES_URL,
   command: "msc",
 });
 
@@ -164,7 +159,7 @@ machineApi.get("/spaces/:spaceId/machines", async (c) => {
   const { space } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   const rows = await listActiveMachines(c.env, space.id);
   const machines = await Promise.all(rows.map(async (row) => publicMachine(row, row.pairedAt ? await machineStub(c.env, row.id).status() : { online: false })));
-  return c.json({ machines, connector: connectorInfo(c.env) });
+  return c.json({ machines, connector: await connectorInfo(c.env) });
 });
 
 const nameInput = z.string().trim().min(1).max(40);
@@ -193,7 +188,7 @@ machineApi.post("/spaces/:spaceId/machines", async (c) => {
     [insert],
   );
   const commands = pairCommands(c.env, code);
-  return c.json({ id, pairingCode: code, expiresAt: now.getTime() + PAIRING_TTL_MS, command: commands.unix, commands, connector: connectorInfo(c.env) }, 201);
+  return c.json({ id, pairingCode: code, expiresAt: now.getTime() + PAIRING_TTL_MS, command: commands.unix, commands, connector: await connectorInfo(c.env) }, 201);
 });
 
 /** A fresh one-time code, e.g. to move the machine to another computer or after losing its secret. */
@@ -205,7 +200,7 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/pairing", async (c) => {
   const expiresAt = Date.now() + PAIRING_TTL_MS;
   await createDb(c.env).update(machine).set({ pairingCodeHash: await sha256(normalizeCode(code)), pairingExpiresAt: new Date(expiresAt) }).where(eq(machine.id, row.id));
   const commands = pairCommands(c.env, code);
-  return c.json({ id: row.id, pairingCode: code, expiresAt, command: commands.unix, commands, connector: connectorInfo(c.env) });
+  return c.json({ id: row.id, pairingCode: code, expiresAt, command: commands.unix, commands, connector: await connectorInfo(c.env) });
 });
 
 /**
@@ -407,15 +402,26 @@ connectorRoutes.get("/machines/:machineId/check", async (c) => {
 });
 
 /** What `msc update` and the TUI compare their version with. */
-connectorRoutes.get("/connector/latest", (c) =>
-  c.json({ version: latestConnectorVersion(c.env), tag: releaseTag(c.env), releasesUrl: RELEASES_URL }, 200, { "cache-control": "no-cache" }),
+connectorRoutes.get("/connector/latest", async (c) =>
+  c.json({ version: await latestConnectorVersion(c.env) }, 200, { "cache-control": "no-cache" }),
 );
 
-/** Redirects to the connector binary for one platform, from the release that matches this deployment. */
-connectorRoutes.get("/connector/download/:target", (c) => {
+/** The newest msc binary for one platform, from the MSC bucket. */
+connectorRoutes.get("/connector/download/:target", async (c) => {
   const target = CONNECTOR_TARGETS.find((t) => t.target === c.req.param("target"));
   if (!target) return c.json({ error: { code: "not_found", message: `Unknown platform. Use one of: ${CONNECTOR_TARGETS.map((t) => t.target).join(", ")}.` } }, 404);
-  return c.redirect(assetUrl(c.env, target.target), 302);
+  const version = await latestConnectorVersion(c.env);
+  const file = version ? await c.env.MSC.get(`${MSC_PREFIX}${version}/${assetName(target.target)}`) : null;
+  if (!file) return c.json({ error: { code: "unavailable", message: "No msc release has been published yet. Try again later." } }, 503);
+  return new Response(file.body, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "content-length": String(file.size),
+      "content-disposition": `attachment; filename="${assetName(target.target)}"`,
+      "x-msc-version": version!,
+      "cache-control": "no-cache",
+    },
+  });
 });
 
 connectorRoutes.get("/connector/install.sh", (c) =>

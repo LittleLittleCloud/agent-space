@@ -15,6 +15,8 @@ export type Env = {
   NOTIFY_QUEUE: Queue<NotifyMessage>;
   /** Uploaded files, keyed spaces/<space_id>/<blob_id>/<variant>. */
   BLOBS: R2Bucket;
+  /** msc releases: latest.json ({ version }) and <version>/msc-<target> (.github/workflows/msc.yml). */
+  MSC: R2Bucket;
   /** Re-encodes uploaded images (resize, WebP, EXIF orientation). */
   IMAGES: ImagesBinding;
   /** One Durable Object per machine of a machine space (src/spaces/machine/do.ts). */

@@ -11,7 +11,7 @@
  *   { type: "hello", info }                       once after connecting: host and connector facts
  *   { type: "job_finished", job }                 a job that went to the background has ended
  *
- * The connector (connector/ in this repo, C#) mirrors these shapes. Methods an older connector doesn't
+ * The connector msc (msc/ in this repo, C#) mirrors these shapes. Methods an older connector doesn't
  * know come back as { code: "unsupported" }.
  */
 

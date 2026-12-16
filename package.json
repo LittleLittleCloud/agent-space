@@ -13,7 +13,7 @@
     "grant": "node scripts/grant-credit.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:connector": "dotnet test --solution connector/AgentSpace.Connector.slnx"
+    "test:msc": "dotnet test --solution msc/AgentSpace.Msc.slnx"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.0",

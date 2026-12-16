@@ -1,8 +1,9 @@
 name: Deploy
 
 # main      → CI, then the `preview` environment (agent-space-preview)
-# tag v*    → CI and the msc binaries for that release (connector.yml), then the `production`
-#             environment (agent-space): the site goes live only once its download links work
+# tag v*    → CI, then the `production` environment (agent-space)
+#
+# msc binaries ship separately, on their own version (msc.yml): the site serves whatever is in R2.
 #
 # Deploy jobs are skipped until the repository variable CLOUDFLARE_ACCOUNT_ID is set,
 # so main stays green before Cloudflare is configured. Each GitHub environment also
@@ -55,17 +56,8 @@ jobs:
             exit 1
           }
 
-  connector:
-    needs: [ci, release-notes]
-    if: startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/connector.yml
-    with:
-      tag: ${{ github.ref_name }}
-    permissions:
-      contents: write
-
   production:
-    needs: [ci, connector]
+    needs: [ci, release-notes]
     if: startsWith(github.ref, 'refs/tags/v') && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     environment: production

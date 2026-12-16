@@ -30,7 +30,12 @@
     "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
   },
   // Uploaded files (see src/platform/blobs.ts). Local dev and tests use a local bucket.
-  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-local" }],
+  "r2_buckets": [
+    { "binding": "BLOBS", "bucket_name": "agent-space-blobs-local" },
+    // msc releases (src/spaces/machine/routes.ts), under msc/ in the production blobs bucket, which every
+    // remote environment reads them from.
+    { "binding": "MSC", "bucket_name": "agent-space-blobs-local" }
+  ],
   "images": { "binding": "IMAGES" },
   // MACHINE: one Durable Object per shared computer; holds its connector's WebSocket (src/spaces/machine/do.ts).
   // APP_SPACE: one per app space; holds its code and state (src/spaces/app/do.ts).
@@ -95,7 +100,10 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }],
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
       },
-      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
+      "r2_buckets": [
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
+        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+      ],
       "images": { "binding": "IMAGES" },
       "durable_objects": {
         "bindings": [
@@ -133,7 +141,10 @@
         },
         "worker_loaders": [{ "binding": "CODE_LOADER" }],
         "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }],
-        "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
+        "r2_buckets": [
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
+        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+      ],
         "images": { "binding": "IMAGES" },
         "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
         "vars": {
@@ -165,7 +176,10 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify" }],
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
-      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs" }],
+      "r2_buckets": [
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs" },
+        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+      ],
       "images": { "binding": "IMAGES" },
       "durable_objects": {
         "bindings": [

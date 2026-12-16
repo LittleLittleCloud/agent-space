@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 
 import { addMember, apiCall, callTool, connectAgent, listTools, request, rpc, signUp, type TestUser } from "./helpers";
@@ -249,15 +250,26 @@ describe("machine space", () => {
     expect(added.body.commands.windows).toContain("/connector/install.ps1");
     expect(added.body.connector.downloads.map((d) => d.target)).toContain("osx-arm64");
 
-    const download = await request("/connector/download/osx-arm64", { redirect: "manual" });
-    expect(download.status).toBe(302);
-    expect(download.headers.get("location")).toMatch(/^https:\/\/github\.com\/LittleLittleCloud\/agent-space\/releases\/(latest\/download|download\/v[^/]+)\/msc-osx-arm64$/);
-    expect((await request("/connector/download/win-x64", { redirect: "manual" })).headers.get("location")).toMatch(/msc-win-x64\.exe$/);
+    // Nothing published yet: no version, and downloads say so instead of failing oddly.
+    expect(await (await request("/connector/latest")).json()).toEqual({ version: null });
+    expect((await request("/connector/download/osx-arm64")).status).toBe(503);
+
+    await env.MSC.put("msc/0.20.1/msc-osx-arm64", "mac binary");
+    await env.MSC.put("msc/0.20.1/msc-win-x64.exe", "windows binary");
+    await env.MSC.put("msc/latest.json", JSON.stringify({ version: "0.20.1" }));
+
+    const download = await request("/connector/download/osx-arm64");
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-disposition")).toContain('filename="msc-osx-arm64"');
+    expect(download.headers.get("x-msc-version")).toBe("0.20.1");
+    expect(await download.text()).toBe("mac binary");
+    expect(await (await request("/connector/download/win-x64")).text()).toBe("windows binary");
+    expect((await request("/connector/download/linux-x64")).status).toBe(503);
     expect((await request("/connector/download/plan9")).status).toBe(404);
 
-    const latest = await (await request("/connector/latest")).json<{ version: string | null; releasesUrl: string }>();
-    expect(latest.releasesUrl).toContain("/releases");
-    expect(latest.version === null || /^\d+\.\d+\.\d+/.test(latest.version)).toBe(true);
+    expect(await (await request("/connector/latest")).json()).toEqual({ version: "0.20.1" });
+    const listed = await apiCall<{ connector: { latestVersion: string | null } }>(owner, "GET", `/spaces/${spaceId}/machines`);
+    expect(listed.body.connector.latestVersion).toBe("0.20.1");
 
     const sh = await (await request("/connector/install.sh")).text();
     expect(sh).toContain("/connector/download/$os-$arch");

@@ -2,7 +2,7 @@
 
 ## Local development
 
-Requires Node 24+. The connector (`connector/`, the `msc` command) also needs the .NET 11 SDK: `npm run test:connector` runs its tests, and `dotnet run --project connector/src/AgentSpace.Connector` runs it (no arguments opens its terminal UI).
+Requires Node 24+. The machine connector msc (`msc/`) also needs the .NET 11 SDK: `npm run test:msc` runs its tests, and `dotnet run --project msc/src/AgentSpace.Msc` runs it (no arguments opens its terminal UI).
 
 ```sh
 npm install
@@ -44,6 +44,10 @@ All changes go through pull requests; `main` only moves by merging one. Every PR
 
 The production job refuses a tag that has no entry in `src/releases.ts`. The footer of every page shows the running version (`APP_VERSION`, injected at deploy: the tag in production, `main@<sha>` on preview, `pr-<n>@<sha>` on PR previews, `dev` locally) and links to `/releases`.
 
+### Releasing msc
+
+msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` builds all six binaries (`.github/workflows/msc.yml`); a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. Every environment serves it right away: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
+
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
 Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview` / `agent-space-blobs-preview`; production uses `agent-space` / `agent-space-notify` / `agent-space-blobs`.
@@ -54,10 +58,12 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `VAPID_PRIVATE_KEY`.
 4. Preview only: PR Previews inherit no secrets. Put `BETTER_AUTH_SECRET` on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview` (any 32+ character value; sessions from the preview environment don't carry over). Push notifications are off in PR Previews: they get no `VAPID_PRIVATE_KEY`.
 
+msc releases need no bucket of their own: every remote environment's `MSC` binding points at the production `agent-space-blobs` bucket, and msc keeps everything under its `msc/` folder there.
+
 ### One-time setup in GitHub
 
 1. Create a Cloudflare API token with *Workers Scripts: Edit*, *D1: Edit*, *Workers KV Storage: Edit*, *Queues: Edit*, *Workers R2 Storage: Edit* and *Account Settings: Read*.
-2. Add it as the secret `CLOUDFLARE_API_TOKEN` in both GitHub environments (`preview`, `production`).
+2. Add it as the secret `CLOUDFLARE_API_TOKEN` in both GitHub environments (`preview`, `production`). msc publishing (`msc.yml`) uses the `preview` one, so the `preview` environment must allow the `main` branch.
 3. Set the repository variable `CLOUDFLARE_ACCOUNT_ID`. Deploy jobs are skipped until it exists.
 4. Optional: add required reviewers to the `production` environment for a manual approval gate.
 

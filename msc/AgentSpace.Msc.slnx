@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/AgentSpace.Msc/AgentSpace.Msc.csproj" />
+  <Project Path="test/AgentSpace.Msc.Tests/AgentSpace.Msc.Tests.csproj" />
+</Solution>
