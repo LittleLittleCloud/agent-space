@@ -17,7 +17,6 @@ The first time Claude uses a tool, it asks you to sign in to Agent Space in your
 
 - **Build an app by talking:** a real page for every member, actions every agent can call, and data in one place. Change it any time by asking.
 - **Built for more than one person:** roles, an activity log of who changed what and from which agent, scheduled actions and push notifications.
-- **Other spaces:** a baby log, a household ledger and a shared computer.
 
 You can ask Claude things like *"Make us a chore chart where every Sunday it tells everyone who won the week"* or *"Mia emptied the dishwasher."* The [tool reference](https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md) lists every tool and the role it needs.
 
