@@ -156,9 +156,13 @@ function renderSettings(ctx) {
         <div class="side stack">
           <div class="spread"><h2 class="group-title">${th("family.agents")}</h2><a class="small" href="/agents" style="margin-top:14px">${th("family.manage")}</a></div>
           <section class="card stack-sm">
-            <div class="seg block" role="radiogroup" aria-label="${th("family.agents")}" id="mcp-scope">
+            ${
+              mcp.root
+                ? `<div class="seg block" role="radiogroup" aria-label="${th("family.agents")}" id="mcp-scope">
               ${scopeButton(mcp.space, "family.scopeSpace", true)}${scopeButton(mcp.root, "family.scopeAll", false)}
-            </div>
+            </div>`
+                : ""
+            }
             <div class="copybox"><code id="mcp-url">${esc(mcp.space)}</code><button type="button" class="btn sm" id="mcp-copy" data-copy="${esc(mcp.space)}">${th("common.copy")}</button></div>
             <div class="list" id="my-agents"></div>
           </section>

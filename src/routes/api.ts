@@ -37,7 +37,7 @@ import {
 } from "../platform/spaces";
 import { appApi } from "../spaces/app/routes";
 import { machineApi } from "../spaces/machine/routes";
-import { spaceTypes } from "../spaces/registry";
+import { spaceTypes, ROOT_SPACE_TYPES } from "../spaces/registry";
 
 type Vars = { user: SessionUser };
 type ApiContext = Context<{ Bindings: Env; Variables: Vars }>;
@@ -119,7 +119,8 @@ api.get("/spaces/:spaceId", async (c) => {
     members: await listMembers(c.env, space.id),
     invitations: isAdmin ? await listInvitations(c.env, space.id) : [],
     notifications: await getNotificationPref(c.env, actor.userId, space.id),
-    mcp: { space: `${base}/mcp/spaces/${space.id}`, root: `${base}/mcp` },
+    // The root endpoint serves only some types; for the others, a space's own URL is the one to connect.
+    mcp: { space: `${base}/mcp/spaces/${space.id}`, root: ROOT_SPACE_TYPES.has(space.type) ? `${base}/mcp` : null },
   });
 });
 
