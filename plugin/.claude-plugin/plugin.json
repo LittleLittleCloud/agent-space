@@ -1,0 +1,26 @@
+{
+  "name": "agent-space",
+  "displayName": "Agent Space",
+  "version": "1.0.0",
+  "description": "Shared spaces for families and teams — a baby log, a household ledger and a shared computer — that every member's agent reads and writes through one MCP server.",
+  "author": {
+    "name": "LittleLittleCloud",
+    "url": "https://github.com/LittleLittleCloud"
+  },
+  "homepage": "https://agentspace.littlelittlecloud.com",
+  "repository": "https://github.com/LittleLittleCloud/agent-space",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "family",
+    "baby-log",
+    "ledger",
+    "household",
+    "shared-workspace",
+    "remote-computer"
+  ],
+  "icon": "./icon.svg",
+  "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md",
+  "supportUrl": "https://github.com/LittleLittleCloud/agent-space/issues",
+  "privacyPolicyUrl": "https://agentspace.littlelittlecloud.com/privacy"
+}

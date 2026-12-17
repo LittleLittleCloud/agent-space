@@ -1,0 +1,17 @@
+{
+  "name": "agent-space",
+  "description": "The Agent Space plugin: shared spaces for families and teams, through the agent each member already uses.",
+  "owner": {
+    "name": "LittleLittleCloud",
+    "url": "https://github.com/LittleLittleCloud"
+  },
+  "plugins": [
+    {
+      "name": "agent-space",
+      "source": "./plugin",
+      "description": "Shared spaces for families and teams — a baby log, a household ledger and a shared computer — that every member's agent reads and writes.",
+      "category": "productivity",
+      "homepage": "https://agentspace.littlelittlecloud.com"
+    }
+  ]
+}

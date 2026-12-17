@@ -20,7 +20,7 @@ import { api } from "./routes/api";
 import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
-import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
+import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -62,6 +62,8 @@ app.get("/locale/:locale", (c) => {
 app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={localeOf(c)} />)));
 
 app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+
+app.get("/privacy", async (c) => c.html(<PrivacyPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),

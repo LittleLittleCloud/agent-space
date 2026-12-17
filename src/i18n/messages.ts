@@ -176,7 +176,7 @@ const en = {
       machine_calls: "Machine commands",
     },
   },
-  footer: { releaseNotes: "Release notes" },
+  footer: { releaseNotes: "Release notes", privacy: "Privacy" },
   releases: { title: "Release notes", current: "current", running: (v: string) => `Running ${v}` },
   email: {
     codeSubject: (code: string) => `${code} is your Agent Space sign-in code`,
@@ -373,7 +373,7 @@ const zh: AppMessages = {
       machine_calls: "机器命令",
     },
   },
-  footer: { releaseNotes: "更新说明" },
+  footer: { releaseNotes: "更新说明", privacy: "隐私政策" },
   releases: { title: "更新说明", current: "当前版本", running: (v) => `当前运行 ${v}` },
   email: {
     codeSubject: (code) => `Agent Space 登录验证码：${code}`,
