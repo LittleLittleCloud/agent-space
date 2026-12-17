@@ -180,6 +180,11 @@ describe("MCP endpoints", () => {
       expect(refused.isError, tool).toBe(true);
       expect(refused.value.error, tool).toMatchObject({ code: "forbidden", mcpUrl });
     }
+    // The web app offers the root address only where it serves the space.
+    const mcpOf = async (id: string) => (await apiCall<{ mcp: { space: string; root: string | null } }>(mom, "GET", `/spaces/${id}`)).body.mcp;
+    expect(await mcpOf(feeding)).toEqual({ space: mcpUrl, root: null });
+    expect(await mcpOf(app)).toEqual({ space: `http://localhost:8787/mcp/spaces/${app}`, root: "http://localhost:8787/mcp" });
+
     // The space's own URL serves it to the same connection.
     expect((await callTool(token, mcpUrl.replace("http://localhost:8787", ""), "summarize", {})).isError).toBe(false);
   });

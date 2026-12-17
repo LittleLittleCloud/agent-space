@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.22.0",
+    date: "2026-12-17",
+    notes: {
+      en: [
+        "The general Agent Space connection (the address ending in /mcp) now works with App spaces only. Baby logs, ledgers and shared computers are no longer reached through it.",
+        "If your agent uses a baby log, ledger or shared computer through that general connection, add the space's own address as a connector instead: it is on the Agents page and on the space's page, and ends in /mcp/spaces/ followed by the space's id. Nothing in the space changes, and connections that already use a space's own address keep working as before.",
+        "An agent on the general connection that asks for one of those spaces is now told its address, so it can tell you what to add.",
+      ],
+      "zh-CN": [
+        "Agent Space 的通用连接（以 /mcp 结尾的地址）现在只支持 App 空间，不再能通过它使用宝宝日志、账本和共享电脑。",
+        "如果你的 agent 是通过通用连接使用宝宝日志、账本或共享电脑的，请改为把该空间自己的地址添加为连接器：地址在「Agents」页和空间页面上，以 /mcp/spaces/ 加空间 id 结尾。空间里的数据不受影响，已经使用空间自己地址的连接也照常可用。",
+        "通用连接上的 agent 如果要用这些空间，现在会收到该空间的地址，可以告诉你该添加什么。",
+      ],
+    },
+  },
+  {
     version: "v0.21.0",
     date: "2026-12-17",
     notes: {
