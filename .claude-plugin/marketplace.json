@@ -1,6 +1,6 @@
 {
   "name": "agent-space",
-  "description": "The Agent Space plugin: shared spaces for families and teams, through the agent each member already uses.",
+  "description": "The Agent Space plugin: shared apps for families and teams, built and used through the agent each member already has.",
   "owner": {
     "name": "LittleLittleCloud",
     "url": "https://github.com/LittleLittleCloud"
@@ -9,7 +9,7 @@
     {
       "name": "agent-space",
       "source": "./plugin",
-      "description": "Shared spaces for families and teams — a baby log, a household ledger and a shared computer — that every member's agent reads and writes.",
+      "description": "Shared apps you build by talking. Describe an app (a chore chart, a grocery list, a booking sheet) and Claude builds it; everyone you invite uses the same page and data from the web or their own agent.",
       "category": "productivity",
       "homepage": "https://agentspace.littlelittlecloud.com"
     }

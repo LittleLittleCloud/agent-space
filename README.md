@@ -74,6 +74,7 @@ An app is code, and it runs where it can't hurt anyone:
 1. **Sign up** at [agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) with your email. No password needed.
 2. **Create an App space** and invite the people who will use it.
 3. **Connect your agent.** The space page shows its connection URL. Add it as a custom connector (MCP server) in Claude, ChatGPT or your MCP client, and approve access. Every member does this once for their own agent.
+   Using Claude Code? Install the plugin instead: `claude plugin marketplace add LittleLittleCloud/agent-space`, then `claude plugin install agent-space@agent-space`.
 4. **Describe your app.** *"Make us a chore chart where…"* Look at the preview, publish it, and everyone can start using it.
 
 ## Run it yourself

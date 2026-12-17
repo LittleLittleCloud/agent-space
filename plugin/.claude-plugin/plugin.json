@@ -2,7 +2,7 @@
   "name": "agent-space",
   "displayName": "Agent Space",
   "version": "1.0.0",
-  "description": "Shared spaces for families and teams — a baby log, a household ledger and a shared computer — that every member's agent reads and writes through one MCP server.",
+  "description": "Shared apps you build by talking. Describe an app (a chore chart, a grocery list, a booking sheet) and Claude builds it; everyone you invite uses the same page and data from the web or their own agent.",
   "author": {
     "name": "LittleLittleCloud",
     "url": "https://github.com/LittleLittleCloud"
@@ -12,12 +12,12 @@
   "license": "MIT",
   "keywords": [
     "mcp",
+    "app-builder",
+    "shared-apps",
     "family",
-    "baby-log",
-    "ledger",
-    "household",
-    "shared-workspace",
-    "remote-computer"
+    "team",
+    "collaboration",
+    "household"
   ],
   "icon": "./icon.svg",
   "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md",

@@ -14,18 +14,18 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
     title: "Privacy policy",
     updated: `Last updated ${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space is an open-source service that lets a family or a team share spaces (a baby log, a household ledger, a shared computer and others) through the web app and through the AI agents its members connect. This policy covers agentspace.littlelittlecloud.com, its MCP server and the Claude plugin that connects to it. The service's code is public at github.com/LittleLittleCloud/agent-space, so you can check what it does.",
+      "Agent Space is an open-source service that lets a family or a team share spaces (shared apps built by talking, and others such as a baby log or a household ledger) through the web app and through the AI agents its members connect. This policy covers agentspace.littlelittlecloud.com, its MCP server and the Claude plugin that connects to it. The service's code is public at github.com/LittleLittleCloud/agent-space, so you can check what it does.",
     sections: [
       {
         heading: "What we store",
         paragraphs: [
           "Your account: your email address and name. You sign in with a one-time code sent to your email; there is no password.",
           "Sign-in sessions: the IP address and browser user agent of each signed-in session, to keep it secure.",
-          "What you and your space's members put in a space: its records (for example feeds, expenses, accounts, to-dos), the photos, receipts and other files you upload, and for a shared computer the commands run and their output.",
+          "What you and your space's members put in a space: an app's code, page and data, its records (for example chores, votes, expenses, feeds), the photos, voice notes, PDFs and other files you upload, and for a shared computer the commands run and their output.",
           "An activity log of every change: who made it, when, and from which connection (the web app or a named agent such as Claude).",
           "Agent connections: which agent client you authorized, the space it may use, and the access tokens it was issued.",
           "Notifications: the push subscription of each device you turn notifications on for, and your notification and quiet-hours settings.",
-          "Usage: counts of tool calls and resources each space uses, for limits and billing.",
+          "Usage: the tool calls, app runs and resources each space uses, and the owner's credit, for limits and billing.",
         ],
       },
       {
@@ -40,6 +40,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
           "A space's data is visible only to its members, within their roles (owner, admin, member, viewer), and to the agents they connect. Files are served only to members.",
           "When you connect an agent such as Claude or ChatGPT, that agent receives the results of the tools it calls, and its provider handles them under its own privacy policy.",
           "The service runs on Cloudflare (Workers, D1, R2, KV, Queues, Images, Email), which processes data on our behalf. Push notifications pass through your browser's push service (for example Apple, Google or Mozilla).",
+          "An app's actions can send data to the web hosts the app lists, and only to those; members can see which hosts an app uses.",
           "We disclose data only if the law requires it.",
         ],
       },
@@ -76,18 +77,18 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
     title: "隐私政策",
     updated: `最后更新：${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space 是一个开源服务，让家庭或团队通过网页和各自连接的 AI agent 共享空间（宝宝日志、家庭账本、共享电脑等）。本政策适用于 agentspace.littlelittlecloud.com、它的 MCP 服务器，以及连接它的 Claude 插件。服务的代码公开在 github.com/LittleLittleCloud/agent-space，你可以自行查看它做了什么。",
+      "Agent Space 是一个开源服务，让家庭或团队通过网页和各自连接的 AI agent 共享空间（用对话搭建的共享应用，以及宝宝日志、家庭账本等）。本政策适用于 agentspace.littlelittlecloud.com、它的 MCP 服务器，以及连接它的 Claude 插件。服务的代码公开在 github.com/LittleLittleCloud/agent-space，你可以自行查看它做了什么。",
     sections: [
       {
         heading: "我们存储什么",
         paragraphs: [
           "你的账号：邮箱地址和名字。登录使用发到邮箱的一次性验证码，没有密码。",
           "登录会话：每个已登录会话的 IP 地址和浏览器 user agent，用于保障安全。",
-          "你和空间成员放进空间的内容：记录（如喂奶、支出、账户、待办）、上传的照片、小票等文件；共享电脑则包括运行的命令及其输出。",
+          "你和空间成员放进空间的内容：应用的代码、页面和数据，各类记录（如家务、投票、支出、喂奶），上传的照片、语音、PDF 等文件；共享电脑则包括运行的命令及其输出。",
           "每次修改的活动记录：谁改的、什么时候、通过哪个连接（网页或某个 agent，如 Claude）。",
           "Agent 连接：你授权了哪个 agent 客户端、它能使用哪个空间，以及发给它的访问令牌。",
           "通知：你开启通知的每台设备的推送订阅，以及你的通知和免打扰设置。",
-          "用量：每个空间的工具调用次数和资源用量，用于限额和计费。",
+          "用量：每个空间的工具调用、应用运行和资源用量，以及所有者的额度，用于限额和计费。",
         ],
       },
       {
@@ -102,6 +103,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
           "空间的数据只有它的成员能按各自角色（所有者、管理员、成员、查看者）看到，以及他们连接的 agent。文件只提供给成员。",
           "当你连接 Claude、ChatGPT 等 agent 时，该 agent 会收到它调用的工具的结果，并由其提供方按自己的隐私政策处理。",
           "服务运行在 Cloudflare（Workers、D1、R2、KV、Queues、Images、Email）上，由其代我们处理数据。推送通知经由你浏览器的推送服务（如 Apple、Google 或 Mozilla）。",
+          "应用的操作可以把数据发送到该应用列出的网站，且只能发送到这些网站；成员可以看到应用使用了哪些网站。",
           "只有在法律要求时我们才会披露数据。",
         ],
       },

@@ -1,6 +1,6 @@
 # Agent Space plugin for Claude
 
-Connects Claude to [Agent Space](https://agentspace.littlelittlecloud.com): shared spaces for families and teams that every member's agent reads and writes. A space can be a baby log, a household ledger or a shared computer.
+Connects Claude to [Agent Space](https://agentspace.littlelittlecloud.com): shared apps you build by talking. Describe what you need, such as a chore chart, a grocery list or a booking sheet, and Claude writes the app. Everyone you invite uses the same page and the same data, from the web or through their own agent.
 
 ## Install
 
@@ -15,11 +15,11 @@ The first time Claude uses a tool, it asks you to sign in to Agent Space in your
 
 ## What it does
 
-- **Baby log:** feeds, diapers, sleep, growth, a growth guide, to-dos and a family album
-- **Household ledger:** expenses from receipt photos, accounts, budgets, reports, statement import, CSV and Beancount export
-- **Shared computer:** run commands on a paired machine inside a locked-down container
+- **Build an app by talking:** a real page for every member, actions every agent can call, and data in one place. Change it any time by asking.
+- **Built for more than one person:** roles, an activity log of who changed what and from which agent, scheduled actions and push notifications.
+- **Other spaces:** a baby log, a household ledger and a shared computer.
 
-You can ask Claude things like *"Log 120 ml of formula"*, *"How much did we spend on groceries this month?"* or *"Run the tests on the shared machine."* The [tool reference](https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md) lists every tool and the role it needs.
+You can ask Claude things like *"Make us a chore chart where every Sunday it tells everyone who won the week"* or *"Mia emptied the dishwasher."* The [tool reference](https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md) lists every tool and the role it needs.
 
 ## Privacy and support
 
