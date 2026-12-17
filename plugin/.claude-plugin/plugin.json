@@ -20,7 +20,7 @@
     "household"
   ],
   "icon": "./icon.svg",
-  "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/docs/tools.md",
+  "documentationUrl": "https://github.com/LittleLittleCloud/agent-space#readme",
   "supportUrl": "https://github.com/LittleLittleCloud/agent-space/issues",
   "privacyPolicyUrl": "https://agentspace.littlelittlecloud.com/privacy"
 }
