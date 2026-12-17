@@ -30,6 +30,10 @@ export type Env = {
   EMAIL: SendEmail;
   APP_URL: string;
   APP_ENVIRONMENT: string;
+  /** Comma-separated space type ids this deployment serves (src/spaces/registry.ts); unset → every type. */
+  SPACE_TYPES?: string;
+  /** Comma-separated space type ids the root /mcp serves; unset → app. */
+  ROOT_SPACE_TYPES?: string;
   /** Comma-separated old hostnames that permanently redirect to APP_URL (same path and query). */
   LEGACY_HOSTS?: string;
   /** Set at deploy: the tag in production ("v0.2.0"), "main@<sha>" on preview, "pr-<n>@<sha>" on PR previews. */

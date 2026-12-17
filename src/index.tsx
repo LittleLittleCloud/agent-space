@@ -36,7 +36,7 @@ app.get("/health", (c) => c.json({ status: "ok", service: "agent-space" }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
 app.route("/api", api);
 // The connector on a shared computer: pairing and its WebSocket (machine secret, no session).
-app.route("/", connectorRoutes);
+if (spaceTypes.has("machine")) app.route("/", connectorRoutes);
 app.route("/", authorize);
 
 const localeOf = (c: { req: { raw: Request } }) => localeFromHeaders(c.req.raw.headers);
@@ -186,9 +186,25 @@ export function legacyRedirect(request: Request, env: Env): Response | null {
   return new Response(null, { status: 308, headers: { location: target.toString(), "cache-control": "public, max-age=86400" } });
 }
 
+const MOVED_PATH = /^\/(?:mcp\/|api\/)?spaces\/([A-Za-z0-9_-]+)(?:\/|$)/;
+
+/**
+ * A space that moved to another deployment (`space_moved`): its pages, API and MCP address here
+ * redirect to the same path there. 308 keeps the method, so agents follow it too.
+ */
+export async function movedSpaceRedirect(request: Request, env: Env): Promise<Response | null> {
+  const url = new URL(request.url);
+  const spaceId = MOVED_PATH.exec(url.pathname)?.[1];
+  if (!spaceId) return null;
+  const moved = await env.DB.prepare("SELECT host FROM space_moved WHERE space_id = ?").bind(spaceId).first<{ host: string }>();
+  if (!moved || moved.host.toLowerCase() === url.hostname.toLowerCase()) return null;
+  const target = new URL(url.pathname + url.search, `https://${moved.host}`);
+  return new Response(null, { status: 308, headers: { location: target.toString() } });
+}
+
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    return legacyRedirect(request, env) ?? createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    return legacyRedirect(request, env) ?? (await movedSpaceRedirect(request, env)) ?? createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
   },
   async queue(batch: MessageBatch<NotifyMessage>, env: Env) {
     const handle = async (message: Message<NotifyMessage>) => {

@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
-import worker, { legacyRedirect } from "../src/index";
+import worker, { legacyRedirect, movedSpaceRedirect } from "../src/index";
 import { appEnv } from "./helpers";
 
 const prodLike = { ...appEnv, APP_URL: "https://agentspace.littlelittlecloud.com", LEGACY_HOSTS: "feed.littlelittlecloud.com, old.example" };
@@ -31,5 +31,27 @@ describe("legacy hostnames", () => {
     const res = await worker.fetch(new Request("http://localhost:8787/health"), prodLike, ctx);
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("moved spaces", () => {
+  it("redirects a moved space's page, API and MCP address to its new host, keeping the method", async () => {
+    await appEnv.DB.prepare("INSERT INTO space_moved (space_id, host) VALUES ('moved1', 'feed.littlelittlecloud.com')").run();
+    for (const path of ["/spaces/moved1", "/spaces/moved1/trends?x=1", "/api/spaces/moved1/tools/feeding_log", "/mcp/spaces/moved1"]) {
+      const res = await movedSpaceRedirect(new Request(`https://agentspace.littlelittlecloud.com${path}`, { method: "POST", body: "{}" }), appEnv);
+      expect(res?.status).toBe(308);
+      expect(res?.headers.get("location")).toBe(`https://feed.littlelittlecloud.com${path}`);
+    }
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request("https://agentspace.littlelittlecloud.com/spaces/moved1"), appEnv, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(308);
+  });
+
+  it("leaves other spaces, other paths and the new host itself alone", async () => {
+    await appEnv.DB.prepare("INSERT INTO space_moved (space_id, host) VALUES ('moved2', 'machine.littlelittlecloud.com')").run();
+    expect(await movedSpaceRedirect(new Request("https://agentspace.littlelittlecloud.com/spaces/other"), appEnv)).toBeNull();
+    expect(await movedSpaceRedirect(new Request("https://agentspace.littlelittlecloud.com/spacesmoved2"), appEnv)).toBeNull();
+    expect(await movedSpaceRedirect(new Request("https://machine.littlelittlecloud.com/spaces/moved2"), appEnv)).toBeNull();
   });
 });

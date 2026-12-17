@@ -25,17 +25,27 @@ npm test
 
 ## Deploying
 
-There are two remote environments, defined under `env` in `wrangler.jsonc`:
+The same code runs as three sites, each a Worker with its own config, database, OAuth store, queue and accounts. `SPACE_TYPES` in each config picks the space types it serves:
+
+| Site | Config | Serves | Production address |
+| --- | --- | --- | --- |
+| Agent Space | `wrangler.jsonc` | App spaces | `https://agentspace.littlelittlecloud.com` |
+| Baby log | `wrangler.feed.jsonc` | feeding | `https://feed.littlelittlecloud.com` |
+| Shared computers | `wrangler.machine.jsonc` | machine (MachineDO, pairing, msc downloads) | `https://machine.littlelittlecloud.com` |
+
+Each config has two remote environments under `env`:
 
 | Environment | Worker | Deployed by CI when |
 | --- | --- | --- |
-| PR preview | Workers Preview `pr-<n>` of `agent-space-preview` | a pull request is opened or updated (deleted when it closes) |
-| `preview` | `agent-space-preview` | a PR is merged into `main` |
-| `production` | `agent-space` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
+| PR preview (Agent Space only) | Workers Preview `pr-<n>` of `agent-space-preview` | a pull request is opened or updated (deleted when it closes) |
+| `preview` | `agent-space-preview`, `agent-space-feed-preview`, `agent-space-machine-preview` | a PR is merged into `main` |
+| `production` | `agent-space`, `agent-space-feed`, `agent-space-machine` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
-URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, preview at `https://agent-space-preview.g2260578356.workers.dev`, production at `https://agentspace.littlelittlecloud.com` (the old `feed.littlelittlecloud.com` redirects there with 308, path and method preserved).
+The feed and machine sites deploy after Agent Space, and CI skips them while their config still has placeholder IDs (all zeros). Local dev and tests use `wrangler.jsonc`'s top level, which serves every type. To run one site locally as it is deployed, set `SPACE_TYPES` (and `ROOT_SPACE_TYPES`) in `.dev.vars`, e.g. `SPACE_TYPES=feeding`.
 
-All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then creates a [Workers Preview](https://developers.cloudflare.com/workers/previews/) with `wrangler preview --env preview --name pr-<n>` and comments its URL on the PR. It runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue (settings in `env.preview.previews`); it gets its own Durable Object namespace. A PR's pending migrations are applied to the preview database. Version URLs (`versions upload --preview-alias`) can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects. Previews don't consume queues or run crons; the deployed preview Worker does both for messages they send. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`.
+URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, previews at `https://agent-space[-feed|-machine]-preview.g2260578356.workers.dev`.
+
+All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then creates a [Workers Preview](https://developers.cloudflare.com/workers/previews/) with `wrangler preview --env preview --name pr-<n>` and comments its URL on the PR. It runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue (settings in `env.preview.previews`); it gets its own Durable Object namespace. A PR's pending migrations are applied to the preview database. Version URLs (`versions upload --preview-alias`) can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects. Previews don't consume queues or run crons; the deployed preview Worker does both for messages they send. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`, for each site.
 
 ### Releasing to production
 
@@ -46,7 +56,7 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### Releasing msc
 
-msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` runs msc's tests (on Linux, plus the Windows-only ones on Windows) and builds all six binaries (`.github/workflows/msc.yml`); site CI (`ci.yml`) runs on Linux only and leaves msc out; a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. Every environment serves it right away: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
+msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` runs msc's tests (on Linux, plus the Windows-only ones on Windows) and builds all six binaries (`.github/workflows/msc.yml`); site CI (`ci.yml`) runs on Linux only and leaves msc out; a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. The machine site serves it right away in every environment: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)
 
@@ -58,7 +68,19 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `VAPID_PRIVATE_KEY`.
 4. Preview only: PR Previews inherit no secrets. Put `BETTER_AUTH_SECRET` on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview` (any 32+ character value; sessions from the preview environment don't carry over). Push notifications are off in PR Previews: they get no `VAPID_PRIVATE_KEY`.
 
-msc releases need no bucket of their own: every remote environment's `MSC` binding points at the production `agent-space-blobs` bucket, and msc keeps everything under its `msc/` folder there.
+The feed and machine sites need their own D1, KV and queue per environment, the same way (`-c wrangler.feed.jsonc` / `-c wrangler.machine.jsonc` on every command): databases `agent-space-feed[-preview]` and `agent-space-machine[-preview]`, queues `agent-space-feed-notify[-preview]` and `agent-space-machine-notify[-preview]`. They use the existing R2 buckets, the same VAPID keys as Agent Space in that environment (so copied push subscriptions keep working), and need their own `BETTER_AUTH_SECRET` and the `VAPID_PRIVATE_KEY`. Production also needs the custom domains, which `wrangler deploy` attaches; `feed.littlelittlecloud.com` must first be detached from `agent-space` (the release that removes it from `wrangler.jsonc` does that).
+
+### The 2026-12 split (one time)
+
+Baby logs and shared computers used to live in Agent Space's database. To move them, after the release that stops serving them on agentspace.* has deployed (with the feed and machine sites deployed too, so their migrations are in place):
+
+```bash
+node scripts/split-sites.mjs --env production
+```
+
+It copies the data to the feed and machine databases, trims each copy to its type, records `space_moved` rows on agentspace.* (old links redirect) and deletes the moved spaces there. It refuses to run twice, and `--env local` tries it on local databases. People sign in again on the new sites and reconnect their agents; computers pair again.
+
+msc releases need no bucket of their own: the machine site's `MSC` binding, in every environment, points at the production `agent-space-blobs` bucket, and msc keeps everything under its `msc/` folder there.
 
 ### One-time setup in GitHub
 

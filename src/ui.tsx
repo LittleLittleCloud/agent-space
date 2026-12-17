@@ -45,7 +45,6 @@ const ICON_PATHS: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   feeding: '<path d="M9 3h6M10 3v3L8 9v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V3M8 13h8"/>',
-  ledger: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   machine: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   actions: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   app: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
@@ -58,7 +57,7 @@ const ICON_PATHS: Record<string, string> = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
 /** Icon and colour class of each space type's badge. */
-const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, ledger: { icon: "ledger", cls: "k-weight" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
+const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
 const badge = (type: string) => TYPE_BADGE[type] ?? { icon: "spaces", cls: "" };
 
 const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
@@ -462,9 +461,6 @@ export const NewSpacePage: FC<{ locale: Locale; user: SessionUser; spaces: Space
             <label class="field" data-type-field="feeding">{m.babyName}<input name="babyName" maxlength={40} /></label>
             <label class="field" data-type-field="feeding">{m.volumeUnit}
               <select name="volumeUnit"><option value="ml">ml</option><option value="oz">oz</option></select>
-            </label>
-            <label class="field" data-type-field="ledger">{m.baseCurrency}
-              <select name="baseCurrency">{["CNY", "USD", "EUR", "GBP", "JPY", "HKD", "TWD", "SGD", "AUD", "CAD"].map((c) => <option value={c} selected={c === (locale === "zh-CN" ? "CNY" : "USD")}>{c}</option>)}</select>
             </label>
           </div>
           <details class="more-fields">

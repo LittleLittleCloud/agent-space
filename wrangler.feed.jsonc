@@ -1,0 +1,78 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The baby log site, feed.littlelittlecloud.com: the same code as wrangler.jsonc, serving only
+  // feeding spaces (SPACE_TYPES), with its own database and accounts.
+  // Deploy: `wrangler deploy -c wrangler.feed.jsonc --env <preview|production>` (CI does it, see deploy.yml).
+  // Local dev and tests use wrangler.jsonc, which serves every type.
+  "name": "agent-space-feed",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/health"]
+  },
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  // Bindings and vars are not inherited by environments, so each one lists them all.
+  // IDs of 0s are placeholders: create the resources (README › Deploying › Baby log and computer sites)
+  // and put their IDs here. CI skips this Worker while any placeholder is left.
+  "env": {
+    "preview": {
+      "name": "agent-space-feed-preview",
+      "d1_databases": [
+        { "binding": "DB", "database_name": "agent-space-feed-preview", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify-preview" }],
+        "consumers": [{ "queue": "agent-space-feed-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
+      "images": { "binding": "IMAGES" },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+      "vars": {
+        "APP_URL": "https://agent-space-feed-preview.g2260578356.workers.dev",
+        "APP_ENVIRONMENT": "preview",
+        "SPACE_TYPES": "feeding",
+        "ROOT_SPACE_TYPES": "feeding",
+        "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+        "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
+      }
+    },
+    "production": {
+      "name": "agent-space-feed",
+      "routes": [{ "pattern": "feed.littlelittlecloud.com", "custom_domain": true }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "agent-space-feed", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify" }],
+        "consumers": [{ "queue": "agent-space-feed-notify", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      // The same bucket as agentspace.*: objects are keyed by space id, so the sites never touch each
+      // other's files, and the baby logs' photos did not have to be copied.
+      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs" }],
+      "images": { "binding": "IMAGES" },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+      "vars": {
+        "APP_URL": "https://feed.littlelittlecloud.com",
+        "APP_ENVIRONMENT": "production",
+        "SPACE_TYPES": "feeding",
+        "ROOT_SPACE_TYPES": "feeding",
+        "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+        // The same key pair as agentspace.*, so push subscriptions copied with the data keep working.
+        "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
+      }
+    }
+  }
+}
