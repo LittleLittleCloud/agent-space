@@ -51,6 +51,12 @@ export async function createFeedingSpace(owner: TestUser, name = "小满的喂�
   return created.body.id;
 }
 
+export async function createAppSpace(owner: TestUser, name = "Lunch", displayName = "Owner") {
+  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "app", name, displayName, timezone: "Asia/Shanghai", locale: "en" });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.id;
+}
+
 export async function createLedgerSpace(owner: TestUser, options: { locale?: "zh-CN" | "en"; displayName?: string; settings?: Record<string, unknown> } = {}) {
   const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", {
     type: "ledger",

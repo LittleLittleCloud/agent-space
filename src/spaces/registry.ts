@@ -11,3 +11,10 @@ export const spaceTypes: ReadonlyMap<string, SpaceType> = new Map([
   [machineSpace.id, machineSpace],
   [appSpace.id, appSpace],
 ]);
+
+/**
+ * The types the root MCP endpoint (/mcp) serves: what it lists, creates and runs.
+ * Spaces of the other types are reached only through their own URL (/mcp/spaces/<id>),
+ * which serves every type.
+ */
+export const ROOT_SPACE_TYPES: ReadonlySet<string> = new Set([appSpace.id]);

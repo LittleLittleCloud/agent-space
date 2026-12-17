@@ -24,7 +24,7 @@ import {
   resolveSpaceId,
   setDefaultSpace,
 } from "../platform/spaces";
-import { spaceTypes } from "../spaces/registry";
+import { ROOT_SPACE_TYPES, spaceTypes } from "../spaces/registry";
 
 type Target = { space: SpaceRecord; actor: Actor };
 
@@ -53,7 +53,7 @@ function instructions(mode: "root" | "space", spaceName?: string) {
   const common =
     "Agent Space: shared spaces that several people use through their own agents. Everyone reads and writes the same data, so always read before answering questions about the current state, and repeat every write back to the user. Call get_space first to learn who the user is in the space, the local time and how to use the space's tools. get_activity(sinceSeq) shows what changed since you last looked.";
   return mode === "root"
-    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (feeding_log_feed). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space of any type when the user asks for one.`
+    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (app_call_action). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space when the user asks for one. Spaces of some types are not served here: list_spaces gives their own MCP URL, which the user adds as a separate connector to use them.`
     : `${common} This connection is limited to the space "${spaceName}".`;
 }
 
@@ -121,10 +121,25 @@ export async function handleMcpRequest(
   );
   const toolName = (type: SpaceType, tool: SpaceTool) => (fixed ? tool.name : `${type.id}_${tool.name}`);
   const optionalSpaceId = z.string().optional().describe("Target space. Omit to use your default space for this type.");
+  const base = env.APP_URL.replace(/\/$/, "");
+  const spaceMcpUrl = (spaceId: string) => `${base}/mcp/spaces/${spaceId}`;
+  /** On the root endpoint, a space of a type it doesn't serve is refused with the URL that does serve it. */
+  const requireRootType = (space: SpaceRecord) => {
+    if (fixed || ROOT_SPACE_TYPES.has(space.type)) return;
+    throw new SpaceError(
+      "forbidden",
+      `"${space.name}" is a ${space.type} space, which this connection does not serve. Ask the user to add its own MCP URL as a connector: ${spaceMcpUrl(space.id)}`,
+      { spaceId: space.id, mcpUrl: spaceMcpUrl(space.id) },
+    );
+  };
 
   /** Resolve the target space: fixed on a space endpoint, else explicit id → default → only match. */
-  const target = async (typeId: string | null, spaceId: string | undefined): Promise<Target> =>
-    fixed ?? load(await resolveSpaceId(env, auth.userId, typeId, spaceId));
+  const target = async (typeId: string | null, spaceId: string | undefined): Promise<Target> => {
+    if (fixed) return fixed;
+    const found = await load(await resolveSpaceId(env, auth.userId, typeId, spaceId, ROOT_SPACE_TYPES));
+    requireRootType(found.space);
+    return found;
+  };
 
   // -------------------------------------------------------------------------
   // Platform tools (every space type)
@@ -135,7 +150,7 @@ export async function handleMcpRequest(
       "list_spaces",
       {
         title: "List my spaces",
-        description: "Spaces the user belongs to, with their type, the user's role and which one is the default for its type.",
+        description: "Spaces the user belongs to, with their type, the user's role and which one is the default for its type. A space this connection does not serve has its own mcpUrl: the user adds it as a separate connector to use that space.",
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -144,6 +159,7 @@ export async function handleMcpRequest(
           spaces: (await listSpacesForUser(env, auth.userId)).map(({ icon: _icon, ...s }) => ({
             ...s,
             typeName: spaceTypes.get(s.type)?.displayName ?? s.type,
+            ...(ROOT_SPACE_TYPES.has(s.type) ? {} : { servedHere: false, mcpUrl: spaceMcpUrl(s.id) }),
           })),
         })),
     );
@@ -178,14 +194,16 @@ export async function handleMcpRequest(
     };
   };
 
+  const rootTypes = [...spaceTypes.values()].filter((t) => ROOT_SPACE_TYPES.has(t.id));
+
   if (!fixed) {
     server.registerTool(
       "create_space",
       {
         title: "Create a space",
-        description: `Creates a new space owned by the user and returns its id, web address, guide and tools. Only when the user asks for a new space: check list_spaces for one that already fits first. Types: ${[...spaceTypes.values()].map((t) => `${t.id} (${t.description.en})`).join(" ")}`,
+        description: `Creates a new space owned by the user and returns its id, web address, guide and tools. Only when the user asks for a new space: check list_spaces for one that already fits first. Types: ${rootTypes.map((t) => `${t.id} (${t.description.en})`).join(" ")}`,
         inputSchema: {
-          type: z.enum([...spaceTypes.keys()]),
+          type: z.enum(rootTypes.map((t) => t.id) as [string, ...string[]]),
           name: z.string().trim().min(1).max(80).describe("What members see, in the user's language."),
           locale: z.enum(LOCALES).describe("Language of the space's activity lines and notifications: the user's language."),
           timezone: z.string().optional().describe('IANA name, e.g. "Asia/Shanghai". Omit to use the one of the user\'s first space.'),
@@ -202,7 +220,7 @@ export async function handleMcpRequest(
       "call_space_tool",
       {
         title: "Call a space's tool by name",
-        description: "Runs any tool of a space, for a space whose own tools you cannot see yet, such as one create_space just made. Prefer the typed tools when you have them.",
+        description: "Runs one of the App space tools listed here (list_actions, call_action, write_app_file and the rest) by name, for a space whose tools you cannot see yet, such as one create_space just made. It reaches only the user's App spaces, with the same role checks; it runs nothing else. Prefer the typed tools when you have them.",
         inputSchema: {
           spaceId: z.string(),
           tool: z.string().describe("Name without the type prefix, as create_space lists it, e.g. write_app_file."),
@@ -214,6 +232,7 @@ export async function handleMcpRequest(
       async ({ spaceId, tool: name, args, clientRequestId }) =>
         respondWithImages(async () => {
           const found = await load(spaceId);
+          requireRootType(found.space);
           const type = requireSpaceType(found.space.type);
           const tool = type.tools.find((t) => t.name === name || toolName(type, t) === name);
           if (!tool) throw new SpaceError("invalid_input", `${type.id} spaces have no tool "${name}". They have: ${type.tools.map((t) => t.name).join(", ")}.`);
@@ -279,7 +298,9 @@ export async function handleMcpRequest(
 
   const types = fixed
     ? [requireSpaceType(fixed.space.type)]
-    : [...new Set((await listSpacesForUser(env, auth.userId)).map((s) => s.type))].flatMap((id) => spaceTypes.get(id) ?? []);
+    : [...new Set((await listSpacesForUser(env, auth.userId)).map((s) => s.type))]
+        .filter((id) => ROOT_SPACE_TYPES.has(id))
+        .flatMap((id) => spaceTypes.get(id) ?? []);
 
   for (const type of types) {
     for (const tool of type.tools) {
