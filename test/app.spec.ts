@@ -249,7 +249,12 @@ describe("app space", () => {
       const one = 'return (await ctx.fetch("https://api.quotes.com/a")).text();';
       expect((await attempt(go(one))).error.message).toMatch(/not in this action's hosts/);
       expect((await attempt(net('return (await ctx.fetch("https://api.quotes.com/big")).text();'))).error.message).toMatch(/larger than 2 MB/);
-      expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "DELETE" });'))).error.message).toMatch(/only GET and POST/);
+      expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "TRACE" });'))).error.message).toMatch(/only GET, HEAD, POST, PUT, PATCH, DELETE/);
+      expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "GET", body: "hi" });'))).error.message).toMatch(/GET request has no body/);
+      for (const method of ["PUT", "PATCH", "DELETE"]) {
+        expect((await attempt(net(`await ctx.fetch("https://api.quotes.com/a", { method: "${method.toLowerCase()}", body: "hi" });`))).result).toBeDefined();
+        expect(asked.at(-1)).toMatchObject({ method, body: "hi" });
+      }
       expect((await attempt(net('await ctx.fetch("https://api.quotes.com/a", { method: "POST", body: "hi" });'))).result).toBeDefined();
       expect(asked.at(-1)).toMatchObject({ method: "POST", body: "hi" });
       const before = asked.length;
