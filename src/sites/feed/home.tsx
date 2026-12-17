@@ -2,6 +2,7 @@ import type { FC } from "hono/jsx";
 
 import type { Locale } from "../../i18n";
 import { Layout } from "../../ui";
+import { PoweredBy } from "../powered-by";
 
 const TEXT: Record<Locale, { title: string; heading: string; lead: string; cta: string; points: [string, string][] }> = {
   en: {
@@ -46,6 +47,7 @@ export const FeedHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </div>
+      <PoweredBy />
     </Layout>
   );
 };

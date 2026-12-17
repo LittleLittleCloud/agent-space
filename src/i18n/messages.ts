@@ -35,6 +35,8 @@ const en = {
     todo: { title: "To-do list", items: [["Book a meeting room", true], ["Send the weekly report", false], ["Buy coffee beans", false]] as [string, boolean][] },
     ledger: { title: "Shared ledger", rows: [["Team dinner", "$68"], ["Taxi", "$9"]] as [string, string][], total: ["This month", "$172"] as [string, string] },
     connect: "Connect an agent →",
+    sitesTitle: "Also built on Agent Space",
+    sites: { feed: ["Baby Log", "One baby log for the whole family"], machine: ["machine", "Lend your computers to your agents"] } as Record<"feed" | "machine", [string, string]>,
   },
   login: {
     title: "Sign in",
@@ -231,6 +233,8 @@ const zh: AppMessages = {
     todo: { title: "任务清单", items: [["订会议室", true], ["发周报", false], ["买咖啡豆", false]] },
     ledger: { title: "共享账本", rows: [["聚餐", "¥ 486"], ["打车", "¥ 62"]], total: ["本月", "¥ 1,204"] },
     connect: "连接 Agent →",
+    sitesTitle: "同样基于 Agent Space",
+    sites: { feed: ["宝宝日志", "全家共用一本宝宝日志"], machine: ["machine", "把你的电脑借给 agent 用"] },
   },
   login: {
     title: "登录",

@@ -5,6 +5,7 @@ import type { Env } from "../../env";
 import type { Locale } from "../../i18n";
 import { installCommands } from "../../spaces/machine/routes";
 import { Layout } from "../../ui";
+import { PoweredBy } from "../powered-by";
 import { machineSiteMessages } from "./messages";
 
 const env = workerEnv as unknown as Env;
@@ -64,6 +65,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
+      <PoweredBy />
     </Layout>
   );
 };

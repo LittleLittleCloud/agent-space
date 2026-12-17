@@ -342,6 +342,17 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
         </div>
       </div>
       <p class="small muted" style="margin-top:24px"><a href="/agents">{m.connect}</a></p>
+      <section class="other-sites">
+        <p class="small muted">{m.sitesTitle}</p>
+        <div class="other-sites-list">
+          {(["feed", "machine"] as const).map((key) => (
+            <a class="other-site" href={`https://${key}.littlelittlecloud.com`}>
+              <img src={`/${key}/icon.svg`} alt="" width={28} height={28} />
+              <span><strong>{m.sites[key][0]}</strong><small class="muted">{m.sites[key][1]}</small></span>
+            </a>
+          ))}
+        </div>
+      </section>
     </Layout>
   );
 };
