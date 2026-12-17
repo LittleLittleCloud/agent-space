@@ -52,8 +52,10 @@ export const CONNECTORS: Connector[] = [
     name: "Cloudflare",
     authorizeUrl: "https://dash.cloudflare.com/oauth2/auth",
     tokenUrl: "https://dash.cloudflare.com/oauth2/token",
-    // TODO(#129): confirm the scope that grants GraphQL Analytics read with the list-scopes endpoint.
-    scopes: ["account:read", "zone:read", "analytics:read"],
+    // Endpoints from https://dash.cloudflare.com/.well-known/openid-configuration. Scope ids follow the
+    // API token permission names ("account.read"); the client registered in the dashboard must allow them.
+    // TODO(#129): check zone.read and analytics.read against GET /client/v4/oauth/scopes.
+    scopes: ["account.read", "zone.read", "analytics.read"],
     requiredScopes: ["offline_access"],
     hosts: ["api.cloudflare.com"],
     clientId: (env) => env.CLOUDFLARE_OAUTH_CLIENT_ID,
