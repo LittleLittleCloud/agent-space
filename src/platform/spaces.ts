@@ -18,6 +18,7 @@ import { randomToken, sha256 } from "../lib/crypto";
 import { deleteSpaceBlobStatements } from "./blobs";
 import { spaceTypes } from "../spaces/registry";
 import { SpaceError } from "./errors";
+import { clearSpaceConnectionsStatement } from "./service-connections";
 import { ICON_REF_TYPE, iconUrl } from "./icon";
 import { canGrantRole, canManageMember, hasRole, type Role } from "./roles";
 import type { Actor, SpaceRecord, SpaceType } from "./space-type";
@@ -278,6 +279,8 @@ export async function transferOwnership(env: Env, actor: Actor, spaceId: string,
   await env.DB.batch([
     env.DB.prepare("UPDATE membership SET role = 'admin' WHERE space_id = ? AND user_id = ?").bind(spaceId, actor.userId),
     env.DB.prepare("UPDATE membership SET role = 'owner' WHERE space_id = ? AND user_id = ?").bind(spaceId, targetUserId),
+    // The allowed connections were the old owner's, for code they wrote.
+    clearSpaceConnectionsStatement(env, spaceId),
   ]);
 }
 

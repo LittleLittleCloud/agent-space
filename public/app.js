@@ -295,9 +295,54 @@ if (page === "agents") {
   });
 }
 
+// Outside services: the user's own accounts. Keys go in and never come back.
+async function loadServices() {
+  const list = $("#service-connections");
+  if (!list) return;
+  const { connections } = await api("/api/service-connections");
+  list.innerHTML = connections.length
+    ? connections
+        .map((c) => {
+          const meta = [c.hosts.join(", "), c.account].filter(Boolean).map(esc).join(" · ");
+          return `<div class="list-row divided"><span class="text"><span class="title"><code>${esc(c.name)}</code></span><span class="meta">${meta}</span></span>
+          ${c.status === "ok" ? "" : `<span class="pill">${th("services.reconnect")}</span>`}
+          ${c.auth === "api_key" ? `<button type="button" class="btn sm secondary" data-replace="${esc(c.id)}" data-name="${esc(c.name)}">${th("services.replace")}</button>` : ""}
+          <button type="button" class="btn sm ghost" data-drop="${esc(c.id)}" data-name="${esc(c.name)}">${th("services.remove")}</button></div>`;
+        })
+        .join("")
+    : `<div class="list-empty">${th("services.empty")}</div>`;
+  $$("[data-drop]", list).forEach((button) =>
+    button.addEventListener("click", async () => {
+      if (!confirm(t("services.removeConfirm", { name: button.dataset.name }))) return;
+      await api(`/api/service-connections/${button.dataset.drop}`, { method: "DELETE", body: {} }).catch(toastError);
+      loadServices();
+    }),
+  );
+  $$("[data-replace]", list).forEach((button) =>
+    button.addEventListener("click", async () => {
+      const secret = prompt(t("services.replacePrompt", { name: button.dataset.name }));
+      if (!secret) return;
+      await api(`/api/service-connections/${button.dataset.replace}/secret`, { method: "PUT", body: { secret } }).catch(toastError);
+      loadServices();
+    }),
+  );
+}
+
 if (page === "settings") {
   $('[data-action="enable-push"]')?.addEventListener("click", enablePush);
   $('[data-action="disable-push"]')?.addEventListener("click", disablePush);
+  loadServices().catch(toastError);
+  onSubmit('[data-form="add-service"]', async (form, data) => {
+    const hosts = String(data.get("hosts")).split(",").map((h) => h.trim()).filter(Boolean);
+    const account = String(data.get("account") ?? "").trim();
+    await api("/api/service-connections", {
+      method: "POST",
+      body: { name: String(data.get("name")).trim(), hosts, secret: String(data.get("secret")), ...(account ? { account } : {}) },
+    });
+    form.reset();
+    status(form, t("services.added"));
+    loadServices();
+  });
 }
 
 if (page === "space") import("./space.js").then((m) => m.start());

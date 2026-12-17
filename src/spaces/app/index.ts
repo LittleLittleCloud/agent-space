@@ -9,6 +9,7 @@ import { SpaceError } from "../../platform/errors";
 import { iconRef, spaceIcon } from "../../platform/icon";
 import { hasRole } from "../../platform/roles";
 import { SCHEDULE_LIMITS } from "../../platform/schedule";
+import { connectionsForCode } from "../../platform/service-connections";
 import { type ActionTool, blobInput, defineSpaceType, type ReadTool, type ToolContext, withImages, type WriteTool } from "../../platform/space-type";
 import { APP_FILES, type AppReply } from "./do";
 import { STYLE_GUIDE } from "./page-style";
@@ -114,12 +115,14 @@ const readFile: ReadTool<typeof readInput> = {
   kind: "read",
   name: "read_app_file",
   title: "Read the app's files",
-  description: "The live source of one of the app's files (null if it has none), with the app's version.",
+  description: "The live source of one of the app's files (null if it has none), with the app's version. For actions.js also the connections the app may use with ctx.secret (name, hosts, account, scopes; never the secret).",
   input: readInput,
   minRole: "owner",
   async run(ctx, input) {
     const stub = appStub(ctx.env, ctx.space.id);
     const file = await stub.readFile(input.path);
+    // What code may pass to ctx.secret. Only the owner reads it: nobody else writes code.
+    if (input.path === "actions.js") return { path: input.path, ...file, connections: await connectionsForCode(ctx.env, ctx.space.id) };
     if (!input.draft) return { path: input.path, ...file };
     onlyPage(input.path);
     return { path: input.path, version: file.version, ...(await stub.readDraft()) };
@@ -285,6 +288,7 @@ export const appSpace = defineSpaceType({
     `run(args, ctx) gets ctx.viewer ({ userId, name, role }), ctx.timezone (the space's, e.g. "Asia/Shanghai"; new Date() alone is UTC) and ctx.state: await get(key), set(key, value), delete(key), list(prefix, { limit }) → [{ key, value }]. Values are JSON, up to ${APP_LIMITS.valueBytes / 1024} KB each and ${APP_LIMITS.stateBytes / 1024 / 1024} MB in all. Keep lists as one key per item ("todo:<id>"), not one big array. An app may change ${APP_LIMITS.writesPerDay} values a day.`,
     "Actions run one at a time. If run throws, nothing it wrote is saved, and the message of the error is what the caller sees. Keep data only in ctx.state: variables outside run may vanish or survive between calls.",
     `An action that needs outside data lists the hosts: hosts: ["api.example.com"] next to description, then const res = await ctx.fetch("https://api.example.com/...", { method, headers, body }) inside run; res is a normal Response. Only https and the methods GET, HEAD, POST, PUT, PATCH and DELETE, exact host names (redirects must stay on listed hosts), text bodies. Up to ${FETCH_LIMITS.perCall} requests and ${CODE_LIMITS.networkWallMs / 1000} s per call, ${FETCH_LIMITS.responseBytes / 1024 / 1024} MB per response, ${APP_LIMITS.fetchesPerDay} requests a day. Other calls wait while one runs, so split long work over several calls and cache results in ctx.state. Members see which hosts an action contacts. A request that was sent is not undone when run throws.`,
+    `An action can use an outside account the owner connected (Settings → Connections) and allowed for this app (the space's settings): headers: { authorization: \`Bearer \${ctx.secret("cloudflare-main")}\` }. ctx.secret returns a placeholder, never the secret; the platform puts the secret in a request header, only for that connection's hosts, which the action must also list in hosts. It works only in headers, not in the URL or body. read_app_file of actions.js lists the connections the app may use.`,
     `Actions have no other network access, no npm packages and ${CODE_LIMITS.cpuMs} ms of CPU (waiting for the network does not count). There is no language model: you run an action on the user's behalf, and you do the thinking and pass the result to an action.`,
     `An action can run by itself: schedule: { daily: "21:00" } (the space's time zone) or { everyMinutes: 60 } (a multiple of 5, ${SCHEDULE_LIMITS.minMinutes}–${SCHEDULE_LIMITS.maxMinutes}) next to description, on at most ${SCHEDULE_LIMITS.perApp} actions. It must work without arguments. Then ctx.viewer is null and ctx.scheduledFor is the planned time (a Date; null when someone calls the action). Runs start up to 5 minutes late; of several missed ones only the latest happens. Work out "today" from ctx.scheduledFor ?? new Date() with ctx.timezone. Members can also call it by hand, which is how to test it.`,
     `ctx.notify({ title, body }) in a scheduled run sends every member a push notification (title up to 80 characters, body up to 300) once the run succeeded; at most one per run, and nothing is sent when a person runs the action. After ${MAX_FAILURES} failures in a row a schedule pauses; list_actions shows the error, and publishing actions.js starts it again.`,

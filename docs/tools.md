@@ -112,7 +112,7 @@ export const vote = {
 };
 ```
 
-`ctx` has `viewer` (`{ userId, name, role }`), `timezone` (the space's), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`), `files`, `fetch`, and for scheduled runs `scheduledFor` and `notify`.
+`ctx` has `viewer` (`{ userId, name, role }`), `timezone` (the space's), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`), `files`, `fetch`, `secret`, and for scheduled runs `scheduledFor` and `notify`.
 
 **Files.** Images and videos (≤ 20 MB from the page), audio and PDF (≤ 10 MB). The page or `upload_file` stores the file and gets an id; an action decides what happens to it and never sees its content:
 
@@ -147,6 +147,8 @@ export const summary = {
 - After 5 failures in a row the schedule pauses and members are told once; publishing `actions.js` starts it again. The Actions tab shows the schedule, the next and last run and the error.
 
 `ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET, HEAD, POST, PUT, PATCH or DELETE, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
+
+`ctx.secret(name)` uses an outside account ([#129](https://github.com/LittleLittleCloud/agent-space/issues/129)). The owner adds it under Settings → Connections (a name such as `cloudflare-main`, its hosts and the key) and allows it in the app space's settings. It returns a placeholder, never the secret: `headers: { authorization: `Bearer ${ctx.secret("cloudflare-main")}` }`. The platform puts the secret in a request header only when the request goes to one of that connection's hosts (which the action must also list in `hosts`); in the URL or body, for another host, or from an earlier run the request is refused. Responses come back with the secret replaced by the placeholder, and a redirect to another host drops it. Anyone who may run the action uses the owner's account through it. `read_app_file` of `actions.js` lists the connections the app may use (never the secret); transferring the space clears the list.
 
 Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day. Runs (action calls and publishes) have no daily limit: they are paid from the space owner's credit, and the app pauses while that is used up. Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
 

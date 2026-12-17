@@ -5,6 +5,9 @@ import { type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, descr
 import { type ErrorCode, SpaceError } from "../../platform/errors";
 import { ownerHasCredit } from "../../platform/billing";
 import { recordMeters } from "../../platform/meter";
+import type { OutboundSecrets } from "../../platform/outbound";
+import { randomToken } from "../../lib/crypto";
+import { secretsForRun } from "../../platform/service-connections";
 import { hasRole } from "../../platform/roles";
 import type { Schedule } from "../../platform/schedule";
 import { FilesBuffer } from "./files";
@@ -280,7 +283,9 @@ export class AppSpaceDO extends DurableObject<Env> {
     const files = new FilesBuffer(this.env, spaceId, run.viewer?.userId ?? null);
     let outcome: Awaited<ReturnType<typeof runCode>>;
     try {
-      outcome = await runCode(this.env, { spaceId, code, handler }, input, run, buffer, files, () => this.countFetch());
+      // Only code that mentions secrets pays for the lookup.
+      const secrets: OutboundSecrets | null = code.includes("secret") ? await secretsForRun(this.env, spaceId, randomToken(12)) : null;
+      outcome = await runCode(this.env, { spaceId, code, handler }, input, run, buffer, files, () => this.countFetch(), secrets);
     } finally {
       // Code that is still running after a timeout can no longer read or write.
       buffer.close();

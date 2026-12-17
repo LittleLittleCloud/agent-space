@@ -151,6 +151,52 @@ export const agentConnection = sqliteTable(
   (t) => [index("agent_connection_user_idx").on(t.userId)],
 );
 
+/**
+ * One account of an outside service a user added under Settings → Connections (#129). Apps send
+ * its secret in request headers through ctx.secret; the secret itself never leaves the platform.
+ */
+export const userConnection = sqliteTable(
+  "user_connection",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    /** What app code passes to ctx.secret, e.g. "cloudflare-main". Unique per user. */
+    name: text("name").notNull(),
+    /** A connector id from src/connectors, or "custom" for a pasted API key. */
+    connector: text("connector").notNull(),
+    /** "api_key" or "oauth". */
+    auth: text("auth").notNull(),
+    /** JSON array: the only hosts the secret is sent to. */
+    hosts: text("hosts").notNull(),
+    /** A non-secret label of the account, such as a store domain. Shown to the user only. */
+    account: text("account"),
+    /** OAuth: the scopes granted, space-separated. */
+    scopes: text("scopes"),
+    /** Encrypted (src/platform/service-connections.ts): the key, or the OAuth tokens as JSON. */
+    secret: text("secret").notNull(),
+    /** Raised on every change of the secret; a token refresh saves only if it is unchanged. */
+    secretVersion: integer("secret_version").notNull().default(1),
+    /** OAuth: when the access token expires. */
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    /** "ok", or "reconnect" once a refresh failed: requests fail until the user connects again. */
+    status: text("status").notNull().default("ok"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [uniqueIndex("user_connection_name_idx").on(t.userId, t.name)],
+);
+
+/** The owner's connections an app space may use. Cleared when ownership changes: only the owner writes the code. */
+export const spaceConnection = sqliteTable(
+  "space_connection",
+  {
+    spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id").notNull().references(() => userConnection.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.connectionId] }), index("space_connection_connection_idx").on(t.connectionId)],
+);
+
 /** Every write in a space. Doubles as the sync cursor (seq) and the notification outbox (notified_at). */
 export const activity = sqliteTable(
   "activity",

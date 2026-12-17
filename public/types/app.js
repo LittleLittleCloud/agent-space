@@ -297,12 +297,43 @@ function renderActions(ctx) {
 
 export const views = { home: renderHome, actions: renderActions };
 
-/** Admins can change the icon next to the app's name (the same as the set_icon tool). */
+/** The owner picks which of their connections the code may use (#129). */
+const servicesHtml = `<h2 class="group-title">${mh("servicesTitle")}</h2>
+  <p class="small muted" style="margin:0">${mh("servicesHint")}</p>
+  <section class="card flush"><div id="app-services" class="list"><div class="list-empty">…</div></div></section>`;
+
+async function wireServices(ctx, root) {
+  const list = $("#app-services", root);
+  const path = `/api/spaces/${ctx.spaceId}/service-connections`;
+  const { connections, allowed } = await api(path);
+  if (!connections.length) {
+    list.innerHTML = `<div class="list-empty">${mh("servicesNone")} <a href="/settings">${mh("servicesManage")}</a></div>`;
+    return;
+  }
+  list.innerHTML = connections
+    .map(
+      (c) => `<label class="setting-row"><input type="checkbox" value="${esc(c.id)}" ${allowed.includes(c.id) ? "checked" : ""} />
+        <span class="text grow"><span class="title"><code>${esc(c.name)}</code></span><span class="meta">${esc([c.hosts.join(", "), c.account].filter(Boolean).join(" · "))}</span></span></label>`,
+    )
+    .join("");
+  list.addEventListener("change", async () => {
+    const ids = [...list.querySelectorAll("input:checked")].map((box) => box.value);
+    try {
+      await api(path, { method: "PUT", body: { ids } });
+      toast(m("servicesSaved"));
+    } catch (error) {
+      toastError(error);
+    }
+  });
+}
+
+/** Admins can change the icon next to the app's name (the same as the set_icon tool); the owner also picks connections. */
 export function settingsSection(ctx) {
   if (!["owner", "admin"].includes(ctx.you.role)) return null;
   const { icon } = ctx.detail;
+  const owner = ctx.you.role === "owner";
   return {
-    html: `<h2 class="group-title">${mh("title")}</h2>
+    html: `${owner ? servicesHtml : ""}<h2 class="group-title">${mh("title")}</h2>
       <section class="card flush">
         <div class="setting-row">
           ${icon ? `<span class="dot lg own"><img src="${esc(icon)}" alt="" /></span>` : ""}
@@ -315,6 +346,7 @@ export function settingsSection(ctx) {
         </div>
       </section>`,
     wire(root) {
+      if (owner) wireServices(ctx, root).catch(toastError);
       const choose = $("#app-icon-choose", root);
       const remove = $("#app-icon-remove", root);
       const input = $("#app-icon-file", root);
