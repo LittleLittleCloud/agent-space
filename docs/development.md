@@ -37,13 +37,13 @@ Each config has two remote environments under `env`:
 
 | Environment | Worker | Deployed by CI when |
 | --- | --- | --- |
-| PR preview (Agent Space only) | Workers Preview `pr-<n>` of `agent-space-preview` | a pull request is opened or updated (deleted when it closes) |
+| PR preview | Workers Preview `pr-<n>` of each site's preview Worker | a pull request is opened or updated (deleted when it closes) |
 | `preview` | `agent-space-preview`, `agent-space-feed-preview`, `agent-space-machine-preview` | a PR is merged into `main` |
 | `production` | `agent-space`, `agent-space-feed`, `agent-space-machine` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
 The feed and machine sites deploy after Agent Space, and CI skips them while their config still has placeholder IDs (all zeros). Local dev and tests use `wrangler.jsonc`'s top level, which serves every type. To run one site locally as it is deployed, set `SPACE_TYPES` (and `ROOT_SPACE_TYPES`) in `.dev.vars`, e.g. `SPACE_TYPES=feeding`.
 
-URLs: PR previews at `https://pr-<n>-agent-space-preview.g2260578356.workers.dev`, previews at `https://agent-space[-feed|-machine]-preview.g2260578356.workers.dev`.
+URLs: PR previews at `https://pr-<n>-agent-space[-feed|-machine]-preview.g2260578356.workers.dev` (one comment on the PR lists all three), previews at `https://agent-space[-feed|-machine]-preview.g2260578356.workers.dev`.
 
 All changes go through pull requests; `main` only moves by merging one. Every PR runs CI (typecheck + tests), then creates a [Workers Preview](https://developers.cloudflare.com/workers/previews/) with `wrangler preview --env preview --name pr-<n>` and comments its URL on the PR. It runs alongside the deployed preview, never replacing it, and shares preview's D1, KV and queue (settings in `env.preview.previews`); it gets its own Durable Object namespace. A PR's pending migrations are applied to the preview database. Version URLs (`versions upload --preview-alias`) can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects. Previews don't consume queues or run crons; the deployed preview Worker does both for messages they send. The `main` and tag jobs apply pending migrations, then run `wrangler deploy`, for each site.
 

@@ -22,6 +22,7 @@
   "env": {
     "preview": {
       "name": "agent-space-feed-preview",
+      "preview_urls": true,
       "d1_databases": [
         { "binding": "DB", "database_name": "agent-space-feed-preview", "database_id": "a4e67eb5-2728-4269-b180-438b5a6772fc", "migrations_dir": "drizzle" }
       ],
@@ -42,6 +43,25 @@
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BIPFIVqpwxAW43ByIH3Ezeu6qvPyWXr4RSobZVsVagua7VJvreoexx36SYlyH_AyaMsk9fa5ooTvYJWs-zjXYNs"
+      },
+      // Workers Previews, one per pull request (pr.yml): like wrangler.jsonc's, they share this
+      // environment's D1, KV and queue. Secrets come from the Preview base config.
+      "previews": {
+        "d1_databases": [{ "binding": "DB", "database_name": "agent-space-feed-preview", "database_id": "a4e67eb5-2728-4269-b180-438b5a6772fc" }],
+        "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "253894efe6a24446a3d2d6a588e57a0c" }],
+        "queues": { "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify-preview" }] },
+        "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }],
+        "images": { "binding": "IMAGES" },
+        "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+        "vars": {
+          "APP_ENVIRONMENT": "preview",
+          "SPACE_TYPES": "feeding",
+          "ROOT_SPACE_TYPES": "feeding",
+          "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+          "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+          "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+          "VAPID_PUBLIC_KEY": "BIPFIVqpwxAW43ByIH3Ezeu6qvPyWXr4RSobZVsVagua7VJvreoexx36SYlyH_AyaMsk9fa5ooTvYJWs-zjXYNs"
+        }
       }
     },
     "production": {

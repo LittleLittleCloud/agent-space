@@ -1,9 +1,11 @@
 name: PR
 
-# Every pull request: CI, then a Workers Preview of the Worker at
-#   https://pr-<number>-agent-space-preview.g2260578356.workers.dev
-# Created with `wrangler preview --env preview --name pr-<number>` (settings in
-# wrangler.jsonc › env.preview.previews): it never replaces what main deployed, shares
+# Every pull request: CI, then a Workers Preview of each site's Worker at
+#   https://pr-<number>-agent-space-preview.g2260578356.workers.dev          (Agent Space)
+#   https://pr-<number>-agent-space-feed-preview.g2260578356.workers.dev     (baby log)
+#   https://pr-<number>-agent-space-machine-preview.g2260578356.workers.dev  (computers)
+# Created with `wrangler preview -c <config> --env preview --name pr-<number>` (settings in
+# each config's env.preview.previews): it never replaces what main deployed, shares
 # preview's D1, KV and queue, and has its own Durable Object namespace. Version URLs
 # can't be used: Cloudflare doesn't generate them for Workers that define Durable Objects.
 # Pending D1 migrations are applied to the preview database first. Closing the PR deletes
@@ -36,7 +38,6 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       ALIAS: pr-${{ github.event.pull_request.number }}
-      PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}-agent-space-preview.g2260578356.workers.dev
       # The PR's own head commit (GITHUB_SHA is GitHub's temporary merge commit).
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -46,34 +47,49 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Apply D1 migrations to the preview database
-        run: npx wrangler d1 migrations apply DB --remote --env preview
-      - name: Deploy the Preview
-        run: >
-          npx wrangler preview --env preview
-          --name "$ALIAS"
-          --var "APP_URL:$PREVIEW_URL"
-          --var "APP_VERSION:$ALIAS@${HEAD_SHA::7}"
-          --tag "$ALIAS"
-          --message "PR #${{ github.event.pull_request.number }} @ ${HEAD_SHA::7}"
+      # One Preview per site: <config> <Worker> <what it serves>.
+      - name: Deploy the Previews
+        run: |
+          : > urls.txt
+          while read -r config worker label; do
+            url="https://$ALIAS-$worker.g2260578356.workers.dev"
+            # < /dev/null: wrangler must not read the site list.
+            npx wrangler d1 migrations apply DB --remote -c "$config" --env preview < /dev/null
+            npx wrangler preview -c "$config" --env preview \
+              --name "$ALIAS" \
+              --var "APP_URL:$url" \
+              --var "APP_VERSION:$ALIAS@${HEAD_SHA::7}" \
+              --tag "$ALIAS" \
+              --message "PR #${{ github.event.pull_request.number }} @ ${HEAD_SHA::7}" < /dev/null
+            echo "$label $url" >> urls.txt
+          done <<'SITES'
+          wrangler.jsonc agent-space-preview Agent·Space
+          wrangler.feed.jsonc agent-space-feed-preview Baby·log
+          wrangler.machine.jsonc agent-space-machine-preview Computers
+          SITES
       - name: Smoke test
         run: |
-          for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$PREVIEW_URL/health") && [ "$code" = 200 ] && exit 0
-            sleep 5
-          done
-          echo "health check returned $code" && exit 1
-      - name: Comment the preview URL on the PR
+          while read -r label url; do
+            ok=
+            for i in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$url/health") && [ "$code" = 200 ] && ok=1 && break
+              sleep 5
+            done
+            [ -n "$ok" ] || { echo "$url/health returned $code"; exit 1; }
+          done < urls.txt
+      - name: Comment the preview URLs on the PR
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           marker='<!-- pr-preview -->'
+          links=$(while read -r label url; do echo "- ${label//·/ }: $url"; done < urls.txt)
           body="$marker
-          **Preview deployed** for \`${SHA::7}\`: $PREVIEW_URL
+          **Previews deployed** for \`${SHA::7}\`:
+          $links
 
-          Shares the preview environment's database (its own Durable Objects). Password sign-in is available here; sign-in codes are sent from noreply@agentspace.littlelittlecloud.com."
+          Each shares its site's preview database (with its own Durable Objects). Password sign-in is available here; sign-in codes are sent from noreply@agentspace.littlelittlecloud.com. Accounts are per site."
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
@@ -95,5 +111,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Delete the Preview
-        run: npx wrangler preview delete --env preview --name "pr-${{ github.event.pull_request.number }}" --skip-confirmation || true
+      - name: Delete the Previews
+        run: |
+          for config in wrangler.jsonc wrangler.feed.jsonc wrangler.machine.jsonc; do
+            npx wrangler preview delete -c "$config" --env preview --name "pr-${{ github.event.pull_request.number }}" --skip-confirmation || true
+          done

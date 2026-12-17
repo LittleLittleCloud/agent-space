@@ -25,6 +25,7 @@
   "env": {
     "preview": {
       "name": "agent-space-machine-preview",
+      "preview_urls": true,
       "d1_databases": [
         { "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "05df1fe6-f390-461b-af9c-c8566b16fc55", "migrations_dir": "drizzle" }
       ],
@@ -50,6 +51,31 @@
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
+      },
+      // Workers Previews, one per pull request (pr.yml): they share this environment's D1, KV and
+      // queue and get their own Durable Object namespace, so computers never leak between them.
+      // Secrets come from the Preview base config.
+      "previews": {
+        "d1_databases": [{ "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "05df1fe6-f390-461b-af9c-c8566b16fc55" }],
+        "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "725743e5903c4bf9ab21198e79ac4e80" }],
+        "queues": { "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify-preview" }] },
+        "r2_buckets": [
+          { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
+          { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+        ],
+        "images": { "binding": "IMAGES" },
+        "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+        "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }],
+        "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+        "vars": {
+          "APP_ENVIRONMENT": "preview",
+          "SPACE_TYPES": "machine",
+          "ROOT_SPACE_TYPES": "machine",
+          "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+          "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+          "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+          "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
+        }
       }
     },
     "production": {
