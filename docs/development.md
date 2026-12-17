@@ -68,7 +68,7 @@ Resource names: preview uses `agent-space-preview` / `agent-space-notify-preview
 3. Set the Worker secrets: `wrangler secret put BETTER_AUTH_SECRET --env <env>`, likewise `VAPID_PRIVATE_KEY`.
 4. Preview only: PR Previews inherit no secrets. Put `BETTER_AUTH_SECRET` on the Preview base config, which every Preview shares: `wrangler preview base-config secret put BETTER_AUTH_SECRET --env preview` (any 32+ character value; sessions from the preview environment don't carry over). Push notifications are off in PR Previews: they get no `VAPID_PRIVATE_KEY`.
 
-The feed and machine sites need their own D1, KV and queue per environment, the same way (`-c wrangler.feed.jsonc` / `-c wrangler.machine.jsonc` on every command): databases `agent-space-feed[-preview]` and `agent-space-machine[-preview]`, queues `agent-space-feed-notify[-preview]` and `agent-space-machine-notify[-preview]`. They use the existing R2 buckets, the same VAPID keys as Agent Space in that environment (so copied push subscriptions keep working), and need their own `BETTER_AUTH_SECRET` and the `VAPID_PRIVATE_KEY`. Production also needs the custom domains, which `wrangler deploy` attaches; `feed.littlelittlecloud.com` must first be detached from `agent-space` (the release that removes it from `wrangler.jsonc` does that).
+The feed and machine sites need their own D1, KV and queue per environment, the same way (`-c wrangler.feed.jsonc` / `-c wrangler.machine.jsonc` on every command): databases `agent-space-feed[-preview]` and `agent-space-machine[-preview]`, queues `agent-space-feed-notify[-preview]` and `agent-space-machine-notify[-preview]`. They use the existing R2 buckets, and each has its own VAPID key pair (public key in its config, `VAPID_PRIVATE_KEY` as a secret) and its own `BETTER_AUTH_SECRET`. Production also needs the custom domains, which `wrangler deploy` attaches; `feed.littlelittlecloud.com` must first be detached from `agent-space` (the release that removes it from `wrangler.jsonc` does that).
 
 ### The 2026-12 split (one time)
 
@@ -78,7 +78,7 @@ Baby logs and shared computers used to live in Agent Space's database. To move t
 node scripts/split-sites.mjs --env production
 ```
 
-It copies the data to the feed and machine databases, trims each copy to its type, records `space_moved` rows on agentspace.* (old links redirect) and deletes the moved spaces there. It refuses to run twice, and `--env local` tries it on local databases. People sign in again on the new sites and reconnect their agents; computers pair again.
+It copies the data to the feed and machine databases, trims each copy to its type, records `space_moved` rows on agentspace.* (old links redirect) and deletes the moved spaces there. It refuses to run twice, and `--env local` tries it on local databases. People sign in again on the new sites, reconnect their agents and turn notifications on again (push subscriptions are not copied: each site has its own push key); computers pair again.
 
 msc releases need no bucket of their own: the machine site's `MSC` binding, in every environment, points at the production `agent-space-blobs` bucket, and msc keeps everything under its `msc/` folder there.
 

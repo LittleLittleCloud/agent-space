@@ -19,13 +19,13 @@ export const RELEASES: Release[] = [
     notes: {
       en: [
         "Baby logs move to their own site, feed.littlelittlecloud.com, and shared computers to machine.littlelittlecloud.com. Your spaces, records, photos and members come along; old links to them redirect to the new address.",
-        "Sign in again on the new site, and reconnect your agent there: its address is the new site's /mcp. Shared computers need to be paired again from machine.littlelittlecloud.com.",
+        "Sign in again on the new site, turn notifications on again there, and reconnect your agent: its address is the new site's /mcp. Shared computers need to be paired again from machine.littlelittlecloud.com.",
         "Ledgers are no longer offered. Existing ledgers and their entries have been deleted.",
         "agentspace.littlelittlecloud.com is now for App spaces only.",
       ],
       "zh-CN": [
         "宝宝日志搬到了独立站点 feed.littlelittlecloud.com，共享电脑搬到了 machine.littlelittlecloud.com。你的空间、记录、照片和成员都一起迁过去了，旧链接会自动跳转到新地址。",
-        "请在新站点重新登录，并在那里重新连接你的 agent：地址是新站点的 /mcp。共享电脑需要在 machine.littlelittlecloud.com 重新配对。",
+        "请在新站点重新登录、重新开启通知，并在那里重新连接你的 agent：地址是新站点的 /mcp。共享电脑需要在 machine.littlelittlecloud.com 重新配对。",
         "不再提供账本。已有的账本及其记录已被删除。",
         "agentspace.littlelittlecloud.com 现在只用于 App 空间。",
       ],

@@ -9,7 +9,8 @@
 //    the migrations, so all three must be on the same migration; deploy first).
 // 3. Trims each copy to its own type: other spaces and everything under them, accounts nobody
 //    there refers to, and sign-in sessions and agent connections (the new site has its own
-//    cookies and OAuth store, so people sign in and connect their agents again).
+//    cookies, OAuth store and push key, so people sign in, connect their agents and turn on
+//    notifications again).
 // 4. On the main database: records where each moved space went (space_moved, so old links
 //    redirect) and deletes those spaces there. Accounts stay. Files stay in R2: the sites share
 //    the bucket, and nothing here deletes an object.
@@ -99,6 +100,8 @@ function trim(type) {
     // Tables keyed by space without a foreign key (usage counts, type tables, tombstones).
     ...withSpaceId.map((t) => `DELETE FROM ${t} WHERE space_id IS NOT NULL AND space_id NOT IN (SELECT id FROM space);`),
     "DELETE FROM session;",
+    // Registered with agentspace's VAPID key; each site has its own, so people turn notifications on again there.
+    "DELETE FROM push_subscription;",
     "DELETE FROM agent_connection;",
     `DELETE FROM user WHERE id NOT IN (SELECT user_id FROM membership)
        AND id NOT IN (SELECT created_by FROM space)

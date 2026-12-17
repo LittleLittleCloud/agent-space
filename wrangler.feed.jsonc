@@ -41,7 +41,7 @@
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
-        "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
+        "VAPID_PUBLIC_KEY": "BIPFIVqpwxAW43ByIH3Ezeu6qvPyWXr4RSobZVsVagua7VJvreoexx36SYlyH_AyaMsk9fa5ooTvYJWs-zjXYNs"
       }
     },
     "production": {
@@ -68,8 +68,7 @@
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
-        // The same key pair as agentspace.*, so push subscriptions copied with the data keep working.
-        "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
+        "VAPID_PUBLIC_KEY": "BH6iuReZG1Gob1hatm96M8hE5rWVzBRf0QkB1Fi_pU0mPY0pj4jbEWo-gdGqQhYHx1dNc4ToXtIjMty9BJAFfFw"
       }
     }
   }

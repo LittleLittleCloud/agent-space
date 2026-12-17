@@ -49,7 +49,7 @@
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
-        "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
+        "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
       }
     },
     "production": {
@@ -80,7 +80,7 @@
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
-        "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
+        "VAPID_PUBLIC_KEY": "BBWSyPpCKytOYEYENEan-J82DZisqlWzCVCuuqShbYem5YMC5Wi4pjTHK-yZCTfJFnFvQUKewagKoXSB_ZdWTCo"
       }
     }
   }
