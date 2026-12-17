@@ -401,5 +401,13 @@ export const creditGrant = sqliteTable(
 
 export * from "../spaces/app/schema";
 export * from "../spaces/feeding/schema";
-export * from "../spaces/ledger/schema";
 export * from "../spaces/machine/schema";
+
+/**
+ * A space that now lives on another deployment (the 2026-12 split: baby logs to feed.*, shared
+ * computers to machine.*). Its old addresses here redirect to the same path on `host`.
+ */
+export const spaceMoved = sqliteTable("space_moved", {
+  spaceId: text("space_id").primaryKey(),
+  host: text("host").notNull(),
+});

@@ -204,7 +204,7 @@ api.get("/spaces/:spaceId/blobs/:blobId/:variant", async (c) => {
 
 // Machine spaces: adding, pairing and removing computers (owner, web only) ------
 
-api.route("/", machineApi);
+if (spaceTypes.has("machine")) api.route("/", machineApi);
 
 // App spaces: the owner's page, for the sandboxed frame ------------------------------------------
 

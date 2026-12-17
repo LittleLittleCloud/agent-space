@@ -7,13 +7,14 @@ How Agent Space is built: the platform layer every space type shares, the space 
 ![Components: the platform and the space types](images/architecture.svg)
 
 - **Platform layer** (`src/platform`, `src/mcp`, `src/oauth.ts`, `src/push`) is shared by every space type: spaces, members, invitations, roles, agent connections, the MCP endpoints, the write executor, the activity log, push notifications and the code runner.
+- **Sites:** the same code is deployed three times, each with its own D1, OAuth store, queue and accounts, and a `SPACE_TYPES` var that says which types it serves (`src/spaces/registry.ts`): `wrangler.jsonc` → agentspace.littlelittlecloud.com (app), `wrangler.feed.jsonc` → feed.littlelittlecloud.com (feeding), `wrangler.machine.jsonc` → machine.littlelittlecloud.com (machine). `ROOT_SPACE_TYPES` says what each root `/mcp` serves. They share the R2 bucket (objects are keyed by space id). Each site's look follows from its types (`src/sites/index.ts`): feed.* keeps Agent Space's shell under its own name and front page (`src/sites/feed`); machine.* has its own terminal-style shell, front page and stylesheet (`src/sites/machine`, `public/machine/machine.css`), around the same pages. Local dev and tests serve every type; `npm run dev -- --var SPACE_TYPES:machine` (or the `machine-site` entry in `.claude/launch.json`) runs one site locally. Spaces moved off agentspace.* in the split are listed in `space_moved`, and their old pages, API and MCP addresses there redirect with 308 (`movedSpaceRedirect` in `src/index.tsx`).
 - **Space types** (`src/spaces/<type>`) declare a settings schema, their own tables, and a list of tools with a `minRole`. Write tools return a *plan* (statements + result + activity); the platform executes it atomically with the seq increment, activity row and idempotency record. Adding a type = a folder plus one line in `src/spaces/registry.ts`, and for the web app a module `public/types/<type>.js` (see below).
 
 ### Key decisions
 
 | Topic | Decision |
 | --- | --- |
-| Endpoints | Root `/mcp` covers every space the user belongs to (tools are prefixed `feeding_…`, `spaceId` optional). `/mcp/spaces/:id` is limited to one space (unprefixed tools). |
+| Endpoints | Root `/mcp` covers every space of the site's root types the user belongs to (tools are prefixed `app_…`, `spaceId` optional). `/mcp/spaces/:id` is limited to one space (unprefixed tools). |
 | Picking a space on root | explicit `spaceId` → the user's default for that type → the only space of that type → error `space_required` with candidates. |
 | Identity | Agents act **as the user**: every connection is an OAuth grant bound to a user; all of a user's agents share that user's role. |
 | Roles | `owner` > `admin` > `member` > `viewer`, re-checked on every call. Governance (invite, remove, roles, delete) is web-only, never an MCP tool. |

@@ -1,0 +1,113 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The shared computer site, machine.littlelittlecloud.com: the same code as wrangler.jsonc, serving
+  // only machine spaces (SPACE_TYPES), with its own database and accounts. Computers pair with it
+  // directly (msc's server is this address).
+  // Deploy: `wrangler deploy -c wrangler.machine.jsonc --env <preview|production>` (CI does it, see deploy.yml).
+  // Local dev and tests use wrangler.jsonc, which serves every type.
+  "name": "agent-space-machine",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/health"]
+  },
+  // MACHINE: one Durable Object per shared computer; holds its connector's WebSocket (src/spaces/machine/do.ts).
+  "migrations": [{ "tag": "v1-machine", "new_sqlite_classes": ["MachineDO"] }],
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  // Bindings and vars are not inherited by environments, so each one lists them all.
+  "env": {
+    "preview": {
+      "name": "agent-space-machine-preview",
+      "preview_urls": true,
+      "d1_databases": [
+        { "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "05df1fe6-f390-461b-af9c-c8566b16fc55", "migrations_dir": "drizzle" }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "725743e5903c4bf9ab21198e79ac4e80" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify-preview" }],
+        "consumers": [{ "queue": "agent-space-machine-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      "r2_buckets": [
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
+        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+      ],
+      "images": { "binding": "IMAGES" },
+      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+      "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }],
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+      "vars": {
+        "APP_URL": "https://agent-space-machine-preview.g2260578356.workers.dev",
+        "APP_ENVIRONMENT": "preview",
+        "SPACE_TYPES": "machine",
+        "ROOT_SPACE_TYPES": "machine",
+        "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+        "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
+      },
+      // Workers Previews, one per pull request (pr.yml): they share this environment's D1, KV and
+      // queue and get their own Durable Object namespace, so computers never leak between them.
+      // Secrets come from the Preview base config.
+      "previews": {
+        "d1_databases": [{ "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "05df1fe6-f390-461b-af9c-c8566b16fc55" }],
+        "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "725743e5903c4bf9ab21198e79ac4e80" }],
+        "queues": { "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify-preview" }] },
+        "r2_buckets": [
+          { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
+          { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+        ],
+        "images": { "binding": "IMAGES" },
+        "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+        "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }],
+        "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+        "vars": {
+          "APP_ENVIRONMENT": "preview",
+          "SPACE_TYPES": "machine",
+          "ROOT_SPACE_TYPES": "machine",
+          "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+          "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+          "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+          "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
+        }
+      }
+    },
+    "production": {
+      "name": "agent-space-machine",
+      "routes": [{ "pattern": "machine.littlelittlecloud.com", "custom_domain": true }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "agent-space-machine", "database_id": "e4c98903-a0ec-4c4d-9db7-ccfe191a29c0", "migrations_dir": "drizzle" }
+      ],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "5fcda71728544faa9510c7f9b92a3276" }],
+      "queues": {
+        "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify" }],
+        "consumers": [{ "queue": "agent-space-machine-notify", "max_batch_size": 25, "max_retries": 5 }]
+      },
+      // Same bucket as agentspace.* (objects are keyed by space id); msc releases live under msc/ in it.
+      "r2_buckets": [
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs" },
+        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+      ],
+      "images": { "binding": "IMAGES" },
+      "durable_objects": { "bindings": [{ "name": "MACHINE", "class_name": "MachineDO" }] },
+      "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4203", "simple": { "limit": 10, "period": 60 } }],
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
+      "vars": {
+        "APP_URL": "https://machine.littlelittlecloud.com",
+        "APP_ENVIRONMENT": "production",
+        "SPACE_TYPES": "machine",
+        "ROOT_SPACE_TYPES": "machine",
+        "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
+        "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
+        "VAPID_PUBLIC_KEY": "BBWSyPpCKytOYEYENEan-J82DZisqlWzCVCuuqShbYem5YMC5Wi4pjTHK-yZCTfJFnFvQUKewagKoXSB_ZdWTCo"
+      }
+    }
+  }
+}

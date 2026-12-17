@@ -1,6 +1,6 @@
 # Agent tools
 
-Every tool an agent can call, by space type, with the minimum role it needs. Roles are `owner` > `admin` > `member` > `viewer`.
+Every tool an agent can call, by space type, with the minimum role it needs. Each type is served by its own site: App spaces by agentspace.littlelittlecloud.com, baby logs (feeding) by feed.littlelittlecloud.com, shared computers (machine) by machine.littlelittlecloud.com. A site's root `/mcp` serves its own type. Roles are `owner` > `admin` > `member` > `viewer`.
 
 Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_tool` (root only), `get_space`, `get_activity`.
 
@@ -44,33 +44,6 @@ Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_
 The guide's content (`src/spaces/feeding/guide/`) has been professionally reviewed. Every item names its sources; an item shows when at least one of its sources is enabled for the space. Babies born 3+ weeks before `dueDate` use corrected age.
 
 Reminders are a platform capability: a type implements the optional `SpaceType.reminders(ctx, window)` and lists its `reminderKinds`. The 5-minute cron (`sweepReminders`) asks each space for reminders due since its last sweep and stores them in `reminder`, whose `(space_id, key)` primary key deduplicates; the queue delivers them to every member, skipping muted spaces, kinds a member turned off and quiet hours. Reminders write no activity. Feeding sends: `month` and `daily` (09:00), `nudge` (16:00), `checkup` (7 days ahead), `selfcheck`, `warning` (NHC warning signs), `weight`, `solids` and `safety` (12:00), each line tagged with its sources, and `custom` for family to-dos (20:00 the day before, and an hour before their time or 09:00 on the day).
-
-## Ledger tools
-
-Double-entry underneath (`src/spaces/ledger`, design in [#57](https://github.com/LittleLittleCloud/agent-space/issues/57)): `ledger_account` (a tree per type: asset, liability, income, expense, equity), `ledger_txn` and `ledger_line` (signed integer minor units, debit positive, plus the amount in the base currency; every transaction's base amounts sum to zero). Amounts in tool inputs are decimal strings. Errors carry `details.reason` (`unbalanced`, `items_mismatch`, `ambiguous_account`, `rate_required`, `duplicate_receipt`, …) so agents can fix the call. New spaces get a starter chart of accounts through `SpaceType.initSpaceData`.
-
-| Tool | Role | Purpose |
-| --- | --- | --- |
-| `add_transaction` | member | expense / income / transfer shortcut (`amount`, `account`, `fundingAccount`), `items` for a receipt over several categories, or explicit `lines`; `receipt` attaches the photo inline; the member's default account when none is given |
-| `update_transaction` / `delete_transaction` | member (own) / admin | correct any field (amount or account alone for a simple one, `items` to re-split); soft delete releases receipts |
-| `undo_last` | member | revert the caller's latest change (transactions, accounts, attachments) |
-| `list_transactions` / `get_transaction` | viewer | by day range, account subtree, kind, tag, words, total, recorder; paged |
-| `list_accounts` / `get_balances` | viewer | chart with balances; net worth and period income / spending |
-| `create_account` | member | account or category, optional opening balance |
-| `update_account` | admin | rename, move, archive |
-| `add_attachment` / `remove_attachment` | member (own) / admin | receipt photos or invoice PDFs on an existing transaction |
-| `get_attachment` / `get_upload_page` | viewer / member | up to 4 receipt images; a link to upload large ones |
-| `set_ledger_settings` | member (own default account) / admin | base currency (before the first transaction), daily summary, push threshold |
-| `report` | viewer | spending and income by category with shares, 12-month trend, month-end net worth (the web charts' data) |
-| `import_transactions` | member | up to 1000 rows (e.g. a WeChat Pay / Alipay / bank export); skips rows whose `importKey` was imported, or that match a hand-entered transaction (day, total, payee); `dryRun`; one undo reverts it. The web app imports WeChat Pay and Alipay CSV statements through it |
-| `set_budget` / `get_budgets` | admin / viewer | monthly budget per expense category (sub-categories included); spent, left and % used |
-| `add_recurring` / `update_recurring` / `list_recurring` / `record_recurring` | member (own) / admin; viewer | bills that come back (rent, subscriptions): a transaction template plus weekly / monthly / yearly due day; recording one moves it to the next due day; undoable |
-| `assert_balance` / `list_assertions` | member / viewer | reconcile: record what an account really held at the end of a day and compare with the books; re-checked on every read |
-| `export_ledger` | viewer | the books as CSV (one row per line) or a Beancount file, up to 5000 transactions |
-| `merge_accounts` | admin | move every line, sub-account and default from one account into another of the same type, archive the first; undoable |
-
-Reminders: `daily` at `dailySummaryTime` (21:00) with the day's spending, on days with entries; `bill` at 09:00 `remindDaysBefore` days before a recurring bill is due; `budget` when a category passes 80% and 100% of its monthly budget.
-
 
 ## Machine tools
 

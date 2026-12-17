@@ -186,7 +186,6 @@ onSubmit('[data-form="create-space"]', async (form, data) => {
     settings.volumeUnit = data.get("volumeUnit");
     if (data.get("babyName")) settings.babyName = data.get("babyName");
   }
-  if (data.get("type") === "ledger") settings.baseCurrency = data.get("baseCurrency");
   const { id } = await api("/api/spaces", {
     method: "POST",
     body: {

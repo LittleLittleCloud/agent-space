@@ -101,24 +101,22 @@
         "consumers": [{ "queue": "agent-space-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
       },
       "r2_buckets": [
-        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
-        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }
       ],
       "images": { "binding": "IMAGES" },
       "durable_objects": {
         "bindings": [
-          { "name": "MACHINE", "class_name": "MachineDO" },
           { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
         ]
       },
       "worker_loaders": [{ "binding": "CODE_LOADER" }],
-      "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }],
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
       "vars": {
         "APP_URL": "https://agent-space-preview.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "preview",
+        "SPACE_TYPES": "app",
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
@@ -135,20 +133,18 @@
         "queues": { "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-notify-preview" }] },
         "durable_objects": {
           "bindings": [
-            { "name": "MACHINE", "class_name": "MachineDO" },
             { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
           ]
         },
         "worker_loaders": [{ "binding": "CODE_LOADER" }],
-        "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }],
         "r2_buckets": [
-        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" },
-        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs-preview" }
       ],
         "images": { "binding": "IMAGES" },
         "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
         "vars": {
           "APP_ENVIRONMENT": "preview",
+          "SPACE_TYPES": "app",
           "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
           "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
           "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
@@ -158,11 +154,9 @@
     },
     "production": {
       "name": "agent-space",
-      // agentspace.* is the address; feed.* is the old one, kept attached so the Worker can redirect it (see LEGACY_HOSTS).
-      "routes": [
-        { "pattern": "agentspace.littlelittlecloud.com", "custom_domain": true },
-        { "pattern": "feed.littlelittlecloud.com", "custom_domain": true }
-      ],
+      // Baby logs and shared computers moved to their own sites (wrangler.feed.jsonc, wrangler.machine.jsonc);
+      // their old addresses here redirect there (space_moved).
+      "routes": [{ "pattern": "agentspace.littlelittlecloud.com", "custom_domain": true }],
       "d1_databases": [
         {
           "binding": "DB",
@@ -177,24 +171,21 @@
         "consumers": [{ "queue": "agent-space-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
       "r2_buckets": [
-        { "binding": "BLOBS", "bucket_name": "agent-space-blobs" },
-        { "binding": "MSC", "bucket_name": "agent-space-blobs" }
+        { "binding": "BLOBS", "bucket_name": "agent-space-blobs" }
       ],
       "images": { "binding": "IMAGES" },
       "durable_objects": {
         "bindings": [
-          { "name": "MACHINE", "class_name": "MachineDO" },
           { "name": "APP_SPACE", "class_name": "AppSpaceDO" }
         ]
       },
       "worker_loaders": [{ "binding": "CODE_LOADER" }],
-      "ratelimits": [{ "name": "PAIRING_LIMIT", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }],
       "send_email": [
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
       "vars": {
         "APP_URL": "https://agentspace.littlelittlecloud.com",
-        "LEGACY_HOSTS": "feed.littlelittlecloud.com",
+        "SPACE_TYPES": "app",
         "APP_ENVIRONMENT": "production",
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",

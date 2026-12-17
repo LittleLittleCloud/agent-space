@@ -14,7 +14,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
     title: "Privacy policy",
     updated: `Last updated ${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space is an open-source service that lets a family or a team share spaces (shared apps built by talking, and others such as a baby log or a household ledger) through the web app and through the AI agents its members connect. This policy covers agentspace.littlelittlecloud.com, its MCP server and the Claude plugin that connects to it. The service's code is public at github.com/LittleLittleCloud/agent-space, so you can check what it does.",
+      "Agent Space is an open-source service that lets a family or a team share spaces (shared apps built by talking, and others such as a baby log or a shared computer) through the web app and through the AI agents its members connect. This policy covers agentspace.littlelittlecloud.com, feed.littlelittlecloud.com (baby logs) and machine.littlelittlecloud.com (shared computers), their MCP servers and the Claude plugin that connects to agentspace.littlelittlecloud.com. The service's code is public at github.com/LittleLittleCloud/agent-space, so you can check what it does.",
     sections: [
       {
         heading: "What we store",
@@ -57,7 +57,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
       {
         heading: "Your choices",
         paragraphs: [
-          "You can export a ledger to CSV or Beancount, delete entries and spaces you own, leave a space, revoke an agent's connection, and turn notifications off at any time.",
+          "You can delete entries and spaces you own, leave a space, revoke an agent's connection, and turn notifications off at any time.",
           "To get a copy of your data, correct it, or delete your account and everything it owns, open an issue at github.com/LittleLittleCloud/agent-space/issues (leave out personal details; we will follow up privately).",
         ],
       },
@@ -77,7 +77,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
     title: "隐私政策",
     updated: `最后更新：${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space 是一个开源服务，让家庭或团队通过网页和各自连接的 AI agent 共享空间（用对话搭建的共享应用，以及宝宝日志、家庭账本等）。本政策适用于 agentspace.littlelittlecloud.com、它的 MCP 服务器，以及连接它的 Claude 插件。服务的代码公开在 github.com/LittleLittleCloud/agent-space，你可以自行查看它做了什么。",
+      "Agent Space 是一个开源服务，让家庭或团队通过网页和各自连接的 AI agent 共享空间（用对话搭建的共享应用，以及宝宝日志、共享电脑等）。本政策适用于 agentspace.littlelittlecloud.com、feed.littlelittlecloud.com（宝宝日志）和 machine.littlelittlecloud.com（共享电脑），它们的 MCP 服务器，以及连接 agentspace.littlelittlecloud.com 的 Claude 插件。服务的代码公开在 github.com/LittleLittleCloud/agent-space，你可以自行查看它做了什么。",
     sections: [
       {
         heading: "我们存储什么",
@@ -120,7 +120,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
       {
         heading: "你的选择",
         paragraphs: [
-          "你可以随时把账本导出为 CSV 或 Beancount、删除条目和你拥有的空间、退出空间、撤销 agent 的连接、关闭通知。",
+          "你可以随时删除条目和你拥有的空间、退出空间、撤销 agent 的连接、关闭通知。",
           "如需获取你的数据副本、更正数据，或删除账号及其拥有的一切，请在 github.com/LittleLittleCloud/agent-space/issues 提交 issue（不要写个人信息，我们会私下跟进）。",
         ],
       },

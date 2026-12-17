@@ -57,19 +57,6 @@ export async function createAppSpace(owner: TestUser, name = "Lunch", displayNam
   return created.body.id;
 }
 
-export async function createLedgerSpace(owner: TestUser, options: { locale?: "zh-CN" | "en"; displayName?: string; settings?: Record<string, unknown> } = {}) {
-  const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", {
-    type: "ledger",
-    name: "家庭账本",
-    displayName: options.displayName ?? "妈妈",
-    timezone: "Asia/Shanghai",
-    locale: options.locale ?? "zh-CN",
-    settings: options.settings ?? {},
-  });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  return created.body.id;
-}
-
 /** Invite + accept; returns the new member. */
 export async function addMember(owner: TestUser, spaceId: string, role: "viewer" | "member" | "admin", displayName: string) {
   const invited = await apiCall<{ token: string }>(owner, "POST", `/spaces/${spaceId}/invitations`, { role, displayName });

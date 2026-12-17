@@ -1,0 +1,69 @@
+import { env as workerEnv } from "cloudflare:workers";
+import type { FC } from "hono/jsx";
+
+import type { Env } from "../../env";
+import type { Locale } from "../../i18n";
+import { installCommands } from "../../spaces/machine/routes";
+import { Layout } from "../../ui";
+import { machineSiteMessages } from "./messages";
+
+const env = workerEnv as unknown as Env;
+
+/** machine.*'s front page for signed-out visitors: what it does, as a terminal session, and the install line. */
+export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
+  const m = machineSiteMessages[locale];
+  const host = new URL(env.APP_URL).host;
+  const install = installCommands(env, `pair --server ${env.APP_URL}`);
+  const boxes = [
+    { label: m.unix, command: install.unix },
+    { label: m.windows, command: install.windows },
+  ];
+  return (
+    <Layout locale={locale} title={m.title}>
+      <section class="m-hero">
+        <div>
+          <h1>{m.heading}</h1>
+          <p class="m-lead">{m.lead}</p>
+          <div class="row" style="gap:12px;margin-top:20px">
+            <a class="btn lg" href="/login">{m.cta}</a>
+          </div>
+        </div>
+        <div class="m-window" aria-hidden="true">
+          <div class="m-window-bar"><i></i><i></i><i></i><span>studio-mac — zsh</span></div>
+          <pre class="m-session">
+            <span class="c-dim">$</span> msc pair{"\n"}
+            {"  "}<span class="c-dim">{m.demo.pair}:</span> <span class="c-hi">K7QD-29XM</span>{"\n"}
+            {"  "}<span class="c-dim">{m.demo.enter}</span> {host}{"\n"}
+            <span class="c-ok">✓</span> {m.demo.paired} <span class="c-hi">studio-mac</span> <span class="c-dim">· container · network off</span>{"\n"}
+            {"\n"}
+            <span class="c-agent">{m.demo.agent} ›</span> {m.demo.ask}{"\n"}
+            <span class="c-dim">$</span> npm test{"\n"}
+            {"  "}<span class="c-ok">✓</span> 243 passed <span class="c-dim">(37 files, 41s)</span>{"\n"}
+            <span class="c-dim">$</span> <span class="p-cursor"></span>
+          </pre>
+        </div>
+      </section>
+      <section class="m-install">
+        <p class="m-label">{m.install}</p>
+        <div class="m-commands">
+          {boxes.map((b) => (
+            <div>
+              <p class="m-os">{b.label}</p>
+              <div class="copybox wrap"><code>{b.command}</code><button type="button" class="btn sm" data-copy={b.command}>{m.copy}</button></div>
+            </div>
+          ))}
+        </div>
+        <p class="small muted" style="margin:8px 0 0">{m.installHint}</p>
+      </section>
+      <section class="m-features">
+        {m.features.map((f) => (
+          <div class="m-feature">
+            <code>$ {f.cmd}</code>
+            <strong>{f.title}</strong>
+            <p>{f.body}</p>
+          </div>
+        ))}
+      </section>
+    </Layout>
+  );
+};

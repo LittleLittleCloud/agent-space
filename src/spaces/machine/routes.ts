@@ -60,7 +60,7 @@ export async function latestConnectorVersion(env: Env): Promise<string | null> {
 }
 
 /** One-line installs: download the binary into ~/.agent-space/bin and run it with `args`. */
-const installCommands = (env: Env, args: string) => ({
+export const installCommands = (env: Env, args: string) => ({
   unix: `curl -fsSL ${base(env)}/connector/install.sh | sh -s -- ${args}`.trim(),
   windows: `& ([scriptblock]::Create((irm ${base(env)}/connector/install.ps1))) ${args}`.trim(),
 });
