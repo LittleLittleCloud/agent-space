@@ -31,7 +31,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { env: { type: "string" }, yes: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { env: { type: "string" }, yes: { type: "boolean", default: false }, resume: { type: "boolean", default: false } } });
 const fail = (message) => {
   console.error(message);
   process.exit(1);
@@ -68,8 +68,17 @@ console.log(`Main database (${env}): ${tables.length} tables; spaces by type: ${
 
 for (const site of sites) {
   wrangler(["d1", "migrations", "apply", ...site.args]);
-  const [{ n }] = query(site, "SELECT COUNT(*) AS n FROM space");
+  const [{ n, u }] = query(site, "SELECT (SELECT COUNT(*) FROM space) AS n, (SELECT COUNT(*) FROM user) AS u");
+  // --resume: a site whose copy already went through (an earlier run stopped at a later site) is
+  // not copied again; the check below still compares it row by row.
+  if (n && values.resume) {
+    site.copied = true;
+    console.log(`The ${site.type} database already has ${n} spaces: not copied again (--resume).`);
+    continue;
+  }
   if (n) fail(`The ${site.type} database already has ${n} spaces: this was run before. Stopping.`);
+  // Accounts made on the new site before the copy would clash with the copied ones (same email).
+  if (u) fail(`The ${site.type} database already has ${u} accounts (someone signed up there). Remove them first. Stopping.`);
 }
 
 if (env === "production" && !values.yes) {
@@ -88,9 +97,18 @@ const backup = join(dir, "backup-main.sql");
 wrangler(["d1", "export", ...main.args, "--output", backup]);
 console.log(`Backup of the main database: ${backup}`);
 const dump = join(dir, "data.sql");
-wrangler(["d1", "export", ...main.args, "--no-schema", "--output", dump, ...tables.flatMap((t) => ["--table", t])]);
-// Rows arrive table by table, children possibly before parents.
-writeFileSync(dump, `PRAGMA defer_foreign_keys = on;\n${readFileSync(dump, "utf8")}`);
+// Parents before children: a remote import checks foreign keys row by row (PRAGMA defer_foreign_keys
+// does not reach it), and every foreign key points at user, space or blob.
+const PARENTS = ["user", "space", "blob"];
+const batches = [...PARENTS.map((t) => [t]), tables.filter((t) => !PARENTS.includes(t))];
+let sql = "";
+batches.forEach((batch, i) => {
+  const part = join(dir, `data-${i}.sql`);
+  wrangler(["d1", "export", ...main.args, "--no-schema", "--output", part, ...batch.flatMap((t) => ["--table", t])]);
+  sql += readFileSync(part, "utf8").replace(/^PRAGMA defer_foreign_keys=TRUE;\n/, "") + "\n";
+});
+// The new site's own cron may already have written its usage bookkeeping for the same days.
+writeFileSync(dump, sql.replace(/^INSERT INTO "(usage_rollup|owner_usage)"/gm, 'INSERT OR REPLACE INTO "$1"'));
 
 /** Statements that remove everything a site does not serve from its copy. */
 function trim(type) {
@@ -112,7 +130,7 @@ function trim(type) {
   ].join("\n");
 }
 
-for (const site of sites) {
+for (const site of sites.filter((s) => !s.copied)) {
   console.log(`Copying to the ${site.type} database…`);
   runFile(site, dump);
   const file = join(dir, `trim-${site.type}.sql`);
@@ -128,7 +146,8 @@ for (const site of sites) {
 /** Rows per space and table, for the spaces of `type`. */
 function rowCounts(db, type) {
   const counts = new Map();
-  for (const t of withSpaceId.filter((t) => t !== "blob_purge")) {
+  // agent_connection is emptied on purpose (see trim), blob_purge is not copied over.
+  for (const t of withSpaceId.filter((t) => t !== "blob_purge" && t !== "agent_connection")) {
     const rows = query(db, `SELECT space_id AS id, COUNT(*) AS n FROM ${t} WHERE space_id IN (SELECT id FROM space WHERE type = ${q(type)}) GROUP BY space_id`);
     for (const r of rows) counts.set(`${r.id}\t${t}`, r.n);
   }
