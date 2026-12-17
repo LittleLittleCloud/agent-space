@@ -22,15 +22,13 @@
   "triggers": { "crons": ["*/5 * * * *"] },
 
   // Bindings and vars are not inherited by environments, so each one lists them all.
-  // IDs of 0s are placeholders: create the resources (README › Deploying › Baby log and computer sites)
-  // and put their IDs here. CI skips this Worker while any placeholder is left.
   "env": {
     "preview": {
       "name": "agent-space-machine-preview",
       "d1_databases": [
-        { "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+        { "binding": "DB", "database_name": "agent-space-machine-preview", "database_id": "05df1fe6-f390-461b-af9c-c8566b16fc55", "migrations_dir": "drizzle" }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "725743e5903c4bf9ab21198e79ac4e80" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify-preview" }],
         "consumers": [{ "queue": "agent-space-machine-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
@@ -58,9 +56,9 @@
       "name": "agent-space-machine",
       "routes": [{ "pattern": "machine.littlelittlecloud.com", "custom_domain": true }],
       "d1_databases": [
-        { "binding": "DB", "database_name": "agent-space-machine", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+        { "binding": "DB", "database_name": "agent-space-machine", "database_id": "e4c98903-a0ec-4c4d-9db7-ccfe191a29c0", "migrations_dir": "drizzle" }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "5fcda71728544faa9510c7f9b92a3276" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify" }],
         "consumers": [{ "queue": "agent-space-machine-notify", "max_batch_size": 25, "max_retries": 5 }]

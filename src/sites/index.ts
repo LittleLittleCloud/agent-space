@@ -1,0 +1,40 @@
+import type { Locale } from "../i18n";
+import { spaceTypes } from "../spaces/registry";
+
+/**
+ * Which site this deployment is, from the types it serves (SPACE_TYPES): feed.* serves only baby logs,
+ * machine.* only shared computers, anything else is Agent Space (also local dev and tests, which serve
+ * every type). The feed site keeps Agent Space's shell under its own name; the machine site has its own
+ * shell and look (src/sites/machine, public/machine).
+ */
+export type SiteId = "agentspace" | "feed" | "machine";
+
+const only = (id: string) => spaceTypes.size === 1 && spaceTypes.has(id);
+export const SITE: SiteId = only("machine") ? "machine" : only("feeding") ? "feed" : "agentspace";
+
+export type SiteInfo = {
+  brand: Record<Locale, string>;
+  /** Letter or glyph in the brand mark. */
+  mark: string;
+  manifest: string;
+  icon: string;
+  /** Loaded after /styles.css. */
+  stylesheet?: string;
+  themeColor?: string;
+};
+
+const SITES: Record<SiteId, SiteInfo> = {
+  agentspace: { brand: { en: "Agent Space", "zh-CN": "Agent Space" }, mark: "A", manifest: "/manifest.webmanifest", icon: "/icon.svg" },
+  feed: { brand: { en: "Baby Log", "zh-CN": "宝宝日志" }, mark: "B", manifest: "/feed/manifest.webmanifest", icon: "/feed/icon.svg" },
+  machine: {
+    brand: { en: "machine", "zh-CN": "machine" },
+    mark: ">_",
+    manifest: "/machine/manifest.webmanifest",
+    icon: "/machine/icon.svg",
+    stylesheet: "/machine/machine.css",
+    themeColor: "#0a0e0b",
+  },
+};
+
+export const site: SiteInfo = SITES[SITE];
+export const brandOf = (locale: Locale) => site.brand[locale];

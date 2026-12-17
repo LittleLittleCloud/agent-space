@@ -10,6 +10,10 @@ import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
 import { RELEASES } from "./releases";
 import { spaceTypes } from "./spaces/registry";
+import { SITE, brandOf, site } from "./sites";
+import { FeedHome } from "./sites/feed/home";
+import { MachineHome } from "./sites/machine/home";
+import { MachineLayout } from "./sites/machine/layout";
 import { appVersion } from "./version";
 
 const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
@@ -60,7 +64,7 @@ const ICON_PATHS: Record<string, string> = {
 const TYPE_BADGE: Record<string, { icon: string; cls: string }> = { feeding: { icon: "feeding", cls: "k-feed" }, machine: { icon: "machine", cls: "k-sleep" }, app: { icon: "app", cls: "k-diaper" } };
 const badge = (type: string) => TYPE_BADGE[type] ?? { icon: "spaces", cls: "" };
 
-const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
+export const Icon: FC<{ name: string; size?: number }> = ({ name, size = 20 }) =>
   raw(
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ""}</svg>`,
   );
@@ -83,9 +87,9 @@ export type ShellNav = {
   current: string;
 };
 
-type NavItem = { id: string; href: string; label: string; icon: string };
+export type NavItem = { id: string; href: string; label: string; icon: string };
 
-function navItems(locale: Locale, nav: ShellNav): NavItem[] {
+export function navItems(locale: Locale, nav: ShellNav): NavItem[] {
   const m = messagesFor(locale).nav;
   if (!nav.space) {
     return [
@@ -111,7 +115,7 @@ function navItems(locale: Locale, nav: ShellNav): NavItem[] {
   ];
 }
 
-const LangLinks: FC<{ locale: Locale }> = ({ locale }) => (
+export const LangLinks: FC<{ locale: Locale }> = ({ locale }) => (
   <span class="lang-switch">
     {LOCALES.map((l) =>
       l === locale ? <strong>{LANGUAGE_NAMES[l]}</strong> : <a href={`/locale/${l}`} hreflang={l} lang={l}>{LANGUAGE_NAMES[l]}</a>,
@@ -119,7 +123,7 @@ const LangLinks: FC<{ locale: Locale }> = ({ locale }) => (
   </span>
 );
 
-const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up" }> = ({ locale, user, align }) => {
+export const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up" }> = ({ locale, user, align }) => {
   const m = messagesFor(locale).nav;
   return (
     <details class="menu">
@@ -144,7 +148,7 @@ const AccountMenu: FC<{ locale: Locale; user: SessionUser; align?: "right" | "up
   );
 };
 
-const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav }) => {
+export const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav }) => {
   const m = messagesFor(locale).nav;
   return (
     <div class="menu-pop">
@@ -161,22 +165,33 @@ const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ locale, nav 
   );
 };
 
-type LayoutProps = { locale: Locale; title: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+const Brand: FC<{ locale: Locale; href: string }> = ({ locale, href }) => (
+  <a class="brand" href={href}><span class="brand-mark">{site.mark}</span>{brandOf(locale)}</a>
+);
 
-const Head: FC<{ locale: Locale; title: string }> = ({ title }) => (
+export type LayoutProps = { locale: Locale; title: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+
+export const Head: FC<{ locale: Locale; title: string }> = ({ locale, title }) => (
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{`${title} · Agent Space`}</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>{`${title} · ${brandOf(locale)}`}</title>
+    <link rel="manifest" href={site.manifest} />
+    {site.themeColor ? (
+      <meta name="theme-color" content={site.themeColor} />
+    ) : (
+      <>
+        <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)" />
+      </>
+    )}
+    <link rel="icon" href={site.icon} type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
+    {site.stylesheet ? <link rel="stylesheet" href={site.stylesheet} /> : null}
   </head>
 );
 
-const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
+export const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
   <>
     <div class="toast-host" id="toasts" aria-live="polite"></div>
     <script type="application/json" id="i18n">{raw(safeJson({ locale, strings: clientStrings(locale) }))}</script>
@@ -185,15 +200,17 @@ const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
 );
 
 /** Version and release notes, on every page. */
-const Footer: FC<{ locale: Locale }> = ({ locale }) => (
+export const Footer: FC<{ locale: Locale }> = ({ locale }) => (
   <footer class="site-footer">
-    <span>Agent Space <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
+    <span>{brandOf(locale)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
     <a href="/releases">{messagesFor(locale).footer.releaseNotes}</a>
     <a href="/privacy">{messagesFor(locale).footer.privacy}</a>
   </footer>
 );
 
-const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data, children }) => {
+export const Layout: FC<LayoutProps> = (props) => {
+  if (SITE === "machine") return <MachineLayout {...props} />;
+  const { locale, title, user, page, nav, narrow, data, children } = props;
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   if (!user) {
@@ -202,7 +219,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
         <Head locale={locale} title={title} />
         <body data-page={page ?? ""} class="plain" {...dataAttrs}>
           <header class="plain-top">
-            <a class="brand" href="/"><span class="brand-mark">A</span>Agent Space</a>
+            <Brand locale={locale} href="/" />
             <span class="row" style="gap:16px">
               <LangLinks locale={locale} />
               {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
@@ -226,7 +243,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
       <body data-page={page ?? ""} class={hasTabs ? "has-tabbar" : ""} {...dataAttrs}>
         <div class="shell">
           <aside class="sidebar">
-            <a class="brand" href="/spaces"><span class="brand-mark">A</span>Agent Space</a>
+            <Brand locale={locale} href="/spaces" />
             {inSpace ? (
               <details class="menu">
                 <summary class="switcher-card">
@@ -262,7 +279,7 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
                   <SpaceSwitcherMenu locale={locale} nav={shell} />
                 </details>
               ) : (
-                <a class="brand" href="/spaces"><span class="brand-mark">A</span>Agent Space</a>
+                <Brand locale={locale} href="/spaces" />
               )}
               <AccountMenu locale={locale} user={user} align="right" />
             </header>
@@ -284,6 +301,8 @@ const Layout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data,
 };
 
 export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
+  if (SITE === "machine") return <MachineHome locale={locale} />;
+  if (SITE === "feed") return <FeedHome locale={locale} />;
   const m = messagesFor(locale).home;
   const stepIcons = [["chat", "k-sleep"], ["rocket", "k-feed"], ["share", "k-diaper"]] as const;
   const totalVotes = m.vote.options.reduce((sum, [, n]) => sum + n, 0) || 1;

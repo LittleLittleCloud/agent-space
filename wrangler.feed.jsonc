@@ -19,15 +19,13 @@
   "triggers": { "crons": ["*/5 * * * *"] },
 
   // Bindings and vars are not inherited by environments, so each one lists them all.
-  // IDs of 0s are placeholders: create the resources (README › Deploying › Baby log and computer sites)
-  // and put their IDs here. CI skips this Worker while any placeholder is left.
   "env": {
     "preview": {
       "name": "agent-space-feed-preview",
       "d1_databases": [
-        { "binding": "DB", "database_name": "agent-space-feed-preview", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+        { "binding": "DB", "database_name": "agent-space-feed-preview", "database_id": "a4e67eb5-2728-4269-b180-438b5a6772fc", "migrations_dir": "drizzle" }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "253894efe6a24446a3d2d6a588e57a0c" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify-preview" }],
         "consumers": [{ "queue": "agent-space-feed-notify-preview", "max_batch_size": 25, "max_retries": 5 }]
@@ -50,9 +48,9 @@
       "name": "agent-space-feed",
       "routes": [{ "pattern": "feed.littlelittlecloud.com", "custom_domain": true }],
       "d1_databases": [
-        { "binding": "DB", "database_name": "agent-space-feed", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "drizzle" }
+        { "binding": "DB", "database_name": "agent-space-feed", "database_id": "f5f0556f-b458-4f30-946c-8f2d4d132c69", "migrations_dir": "drizzle" }
       ],
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "38c031d6420e4c37b25ea87f374d84d9" }],
       "queues": {
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify" }],
         "consumers": [{ "queue": "agent-space-feed-notify", "max_batch_size": 25, "max_retries": 5 }]

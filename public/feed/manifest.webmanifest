@@ -1,0 +1,12 @@
+{
+  "name": "Baby Log",
+  "short_name": "Baby Log",
+  "start_url": "/spaces",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f2",
+  "theme_color": "#b45309",
+  "icons": [
+    { "src": "/feed/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

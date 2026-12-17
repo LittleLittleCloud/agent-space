@@ -1,0 +1,12 @@
+{
+  "name": "machine",
+  "short_name": "machine",
+  "start_url": "/spaces",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0e0b",
+  "theme_color": "#0a0e0b",
+  "icons": [
+    { "src": "/machine/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

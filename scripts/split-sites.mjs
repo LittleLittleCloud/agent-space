@@ -14,6 +14,9 @@
 //    redirect) and deletes those spaces there. Accounts stay. Files stay in R2: the sites share
 //    the bucket, and nothing here deletes an object.
 //
+// Before step 2 it exports a full backup of the main database; before step 4 it checks, space by
+// space and table by table, that the new databases hold every row, and stops without touching the
+// main database if anything differs.
 // Writes go nowhere until step 2, and production asks first. Run it right after the release that
 // stops serving these types on agentspace.*, before people start using the new sites.
 // Needs the same Cloudflare access as a deploy, and the real IDs in wrangler.feed.jsonc and
@@ -22,8 +25,7 @@
 // --env local uses wrangler.jsonc's local database as the main one and two databases persisted
 // under .wrangler/split-sites/<type> as the new ones.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -78,7 +80,12 @@ if (env === "production" && !values.yes) {
 
 // --- Copy and trim ------------------------------------------------------------------------------
 
-const dir = mkdtempSync(join(tmpdir(), "split-sites-"));
+mkdirSync(".wrangler/split-sites", { recursive: true });
+const dir = mkdtempSync(join(".wrangler/split-sites", `${env}-`));
+// A full backup (schema and data) of the main database before anything is written.
+const backup = join(dir, "backup-main.sql");
+wrangler(["d1", "export", ...main.args, "--output", backup]);
+console.log(`Backup of the main database: ${backup}`);
 const dump = join(dir, "data.sql");
 wrangler(["d1", "export", ...main.args, "--no-schema", "--output", dump, ...tables.flatMap((t) => ["--table", t])]);
 // Rows arrive table by table, children possibly before parents.
@@ -112,6 +119,39 @@ for (const site of sites) {
   const [{ u }] = query(site, "SELECT COUNT(*) AS u FROM user");
   console.log(`  ${site.type}: ${n} spaces, ${u} accounts`);
 }
+
+// --- Check: every moved space has all its rows on its new site --------------------------------
+
+/** Rows per space and table, for the spaces of `type`. */
+function rowCounts(db, type) {
+  const counts = new Map();
+  for (const t of withSpaceId.filter((t) => t !== "blob_purge")) {
+    const rows = query(db, `SELECT space_id AS id, COUNT(*) AS n FROM ${t} WHERE space_id IN (SELECT id FROM space WHERE type = ${q(type)}) GROUP BY space_id`);
+    for (const r of rows) counts.set(`${r.id}\t${t}`, r.n);
+  }
+  return counts;
+}
+
+let mismatches = 0;
+for (const site of sites) {
+  const names = new Map(query(main, `SELECT id, name FROM space WHERE type = ${q(site.type)}`).map((r) => [r.id, r.name]));
+  const copied = new Set(query(site, "SELECT id FROM space").map((r) => r.id));
+  const [before, after] = [rowCounts(main, site.type), rowCounts(site, site.type)];
+  for (const [id, name] of names) {
+    if (!copied.has(id)) {
+      console.error(`  MISSING on ${site.host}: space "${name}" (${id})`);
+      mismatches++;
+      continue;
+    }
+    const tables = [...before].filter(([key]) => key.startsWith(`${id}\t`));
+    const bad = tables.filter(([key, n]) => after.get(key) !== n);
+    for (const [key, n] of bad) console.error(`  MISMATCH "${name}" ${key.split("\t")[1]}: ${n} on agentspace, ${after.get(key) ?? 0} on ${site.host}`);
+    mismatches += bad.length;
+    const total = tables.reduce((sum, [, n]) => sum + n, 0);
+    console.log(`  ${bad.length ? "✗" : "✓"} ${site.type} "${name}": ${total} rows in ${tables.length} tables`);
+  }
+}
+if (mismatches) fail(`${mismatches} differences: agentspace was not changed. The new databases hold partial copies; empty them before running again.`);
 
 // --- Main: redirect and delete ------------------------------------------------------------------
 

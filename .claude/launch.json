@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "machine-site",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["wrangler", "dev", "--port", "8788", "--var", "SPACE_TYPES:machine", "--var", "ROOT_SPACE_TYPES:machine", "--var", "APP_URL:http://localhost:8788"],
+      "port": 8788
+    },
+    {
+      "name": "feed-site",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["wrangler", "dev", "--port", "8789", "--var", "SPACE_TYPES:feeding", "--var", "ROOT_SPACE_TYPES:feeding", "--var", "APP_URL:http://localhost:8789"],
+      "port": 8789
+    }
+  ]
+}
