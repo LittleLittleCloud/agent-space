@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { addMember, apiCall, callTool, connectAgent, createFeedingSpace, listTools, request, rpc, signUp } from "./helpers";
-import { spaceTypes } from "../src/spaces/registry";
+import { addMember, apiCall, callTool, connectAgent, createAppSpace, createFeedingSpace, listTools, request, rpc, signUp } from "./helpers";
+import { ROOT_SPACE_TYPES, spaceTypes } from "../src/spaces/registry";
 
 describe("MCP endpoints", () => {
   it("challenges unauthenticated requests with OAuth metadata", async () => {
@@ -13,12 +13,16 @@ describe("MCP endpoints", () => {
     expect(metadata.scopes_supported).toContain("spaces");
   });
 
-  it("root MCP exposes platform tools plus prefixed type tools; space MCP exposes unprefixed tools", async () => {
+  it("root MCP exposes platform tools plus prefixed tools of the root types; space MCP exposes unprefixed tools of any type", async () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
+    await createAppSpace(mom);
     const rootToken = await connectAgent(mom, "root", "Claude");
     const rootTools = (await listTools(rootToken, "/mcp")).map((t) => t.name);
-    expect(rootTools).toEqual(expect.arrayContaining(["list_spaces", "set_default_space", "get_space", "get_activity", "feeding_log_feed", "feeding_summarize", "feeding_undo_last"]));
+    expect(rootTools).toEqual(expect.arrayContaining(["list_spaces", "set_default_space", "get_space", "get_activity", "app_list_actions", "app_call_action", "app_write_app_file"]));
+    expect(rootTools.filter((name) => /^(feeding|ledger|machine)_/.test(name))).toEqual([]);
+    // 6 platform tools plus the app tools, whatever other spaces the user has.
+    expect(rootTools).toHaveLength(6 + spaceTypes.get("app")!.tools.length);
 
     const spaceToken = await connectAgent(mom, spaceId, "ChatGPT");
     const spaceTools = await listTools(spaceToken, `/mcp/spaces/${spaceId}`);
@@ -51,42 +55,48 @@ describe("MCP endpoints", () => {
     expect(logged.value.event).toMatchObject({ kind: "feed", amount: "120 ml", recordedBy: "爸爸", recordedVia: "ChatGPT" });
     expect(logged.value.space).toEqual({ id: spaceId, name: "小满的喂养记录" });
 
-    const summary = await callTool(momClaude, "/mcp", "feeding_summarize", {});
+    // Mom's root connection reaches this feeding space through the space's own URL.
+    const path = `/mcp/spaces/${spaceId}`;
+    const summary = await callTool(momClaude, path, "summarize", {});
     expect(summary.value.feeds).toMatchObject({ count: 1, total: "120 ml" });
     expect(summary.value.lastFeed.ago).toBe("0 min");
 
-    const activity = await callTool(momClaude, "/mcp", "get_activity", { sinceSeq: 0 });
+    const activity = await callTool(momClaude, path, "get_activity", { sinceSeq: 0 });
     expect(activity.value.items).toEqual([expect.objectContaining({ actor: "爸爸", via: "ChatGPT", tool: "log_feed", action: "create" })]);
     expect(activity.value.items[0].summary).toContain("爸爸 记录喂奶：配方奶 120 ml");
     const cursor = activity.value.cursor as number;
-    expect((await callTool(momClaude, "/mcp", "get_activity", { sinceSeq: cursor })).value.items).toEqual([]);
+    expect((await callTool(momClaude, path, "get_activity", { sinceSeq: cursor })).value.items).toEqual([]);
   });
 
   it("resolves the target space: explicit → default → only one → ask", async () => {
     const mom = await signUp("Mom");
-    const first = await createFeedingSpace(mom, "老大");
+    const first = await createAppSpace(mom, "Chores");
+    // A space the root endpoint does not serve is no candidate.
+    await createFeedingSpace(mom);
     const token = await connectAgent(mom, "root");
 
-    const onlyOne = await callTool(token, "/mcp", "feeding_log_diaper", { diaper: "wet" });
+    const onlyOne = await callTool(token, "/mcp", "app_list_actions", {});
     expect(onlyOne.value.space.id).toBe(first);
+    expect((await callTool(token, "/mcp", "get_space")).value.space.id).toBe(first);
 
-    const second = await createFeedingSpace(mom, "老二");
-    const ambiguous = await callTool(token, "/mcp", "feeding_log_diaper", { diaper: "wet" });
+    const second = await createAppSpace(mom, "Groceries");
+    const ambiguous = await callTool(token, "/mcp", "app_list_actions", {});
     expect(ambiguous.isError).toBe(true);
     expect(ambiguous.value.error.code).toBe("space_required");
     expect(ambiguous.value.error.candidates).toHaveLength(2);
+    expect((await callTool(token, "/mcp", "get_space")).value.error.candidates).toHaveLength(2);
 
-    const explicit = await callTool(token, "/mcp", "feeding_log_diaper", { diaper: "dirty", spaceId: second });
+    const explicit = await callTool(token, "/mcp", "app_list_actions", { spaceId: second });
     expect(explicit.value.space.id).toBe(second);
 
     expect((await callTool(token, "/mcp", "set_default_space", { spaceId: second })).value.defaultSpace.id).toBe(second);
-    const defaulted = await callTool(token, "/mcp", "feeding_summarize", {});
+    const defaulted = await callTool(token, "/mcp", "app_list_actions", {});
     expect(defaulted.value.space.id).toBe(second);
     const spaces = (await callTool(token, "/mcp", "list_spaces")).value.spaces as { id: string; isDefault: boolean }[];
     expect(spaces.find((s) => s.id === second)?.isDefault).toBe(true);
   });
 
-  it("creates a space of every type and uses it without reconnecting", async () => {
+  it("creates a space of every root type and uses it without reconnecting", async () => {
     const owner = await signUp("Sam");
     const token = await connectAgent(owner, "root");
     const names = (await listTools(token, "/mcp")).map((t) => t.name);
@@ -96,8 +106,10 @@ describe("MCP endpoints", () => {
     const noZone = await callTool(token, "/mcp", "create_space", { type: "app", name: "Lunch", locale: "en" });
     expect(noZone.value.error).toMatchObject({ code: "invalid_input", message: expect.stringContaining("time zone") });
 
-    for (const [type, { tools }] of spaceTypes) {
-      const made = await callTool(token, "/mcp", "create_space", { type, name: `My ${type}`, locale: "en", ...(type === "feeding" ? { timezone: "Asia/Shanghai" } : {}) });
+    const rootTypes = [...spaceTypes].filter(([type]) => ROOT_SPACE_TYPES.has(type));
+    expect(rootTypes.map(([type]) => type)).toEqual(["app"]);
+    for (const [type, { tools }] of rootTypes) {
+      const made = await callTool(token, "/mcp", "create_space", { type, name: `My ${type}`, locale: "en", timezone: "Asia/Shanghai" });
       expect(made.isError, JSON.stringify(made.value)).toBe(false);
       expect(made.value).toMatchObject({ space: { type, timezone: "Asia/Shanghai", locale: "en" }, you: { displayName: "Sam", role: "owner" } });
       expect(made.value.tools.map((t: { name: string }) => t.name)).toEqual(tools.map((t) => t.name));
@@ -118,27 +130,58 @@ describe("MCP endpoints", () => {
     // A retry finds the space instead of making another.
     const again = await callTool(token, "/mcp", "create_space", { type: "app", name: "Lunch", locale: "en" });
     expect(again.value.error).toMatchObject({ code: "conflict", spaceId });
-    expect((await callTool(token, "/mcp", "list_spaces")).value.spaces).toHaveLength(spaceTypes.size + 1);
+    expect((await callTool(token, "/mcp", "list_spaces")).value.spaces).toHaveLength(rootTypes.length + 1);
+
+    // The other types are made on the web, not here.
+    const refused = await rpc(token, "/mcp", "tools/call", { name: "create_space", arguments: { type: "feeding", name: "Baby", locale: "en" } });
+    const body = await refused.json<{ result: { isError: boolean; content: { text: string }[] } }>();
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0]!.text).toContain('expected "app"');
   });
 
-  it("keeps call_space_tool inside the user's spaces, roles and schemas, and off space addresses", async () => {
-    const mom = await signUp("Mom");
-    const spaceId = await createFeedingSpace(mom);
-    const viewer = await addMember(mom, spaceId, "viewer", "Vic");
+  it("keeps call_space_tool inside the user's root-type spaces, roles and schemas, and off space addresses", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createAppSpace(owner);
+    const viewer = await addMember(owner, spaceId, "viewer", "Vic");
     const stranger = await signUp("Stranger");
-    const call = async (who: typeof mom, tool: string, args: Record<string, unknown>) =>
-      (await callTool(await connectAgent(who, "root"), "/mcp", "call_space_tool", { spaceId, tool, args })).value;
+    const call = async (who: typeof owner, tool: string, args: Record<string, unknown>, target = spaceId) =>
+      (await callTool(await connectAgent(who, "root"), "/mcp", "call_space_tool", { spaceId: target, tool, args })).value;
 
-    expect((await call(stranger, "summarize", {})).error.code).toBe("not_found");
-    expect((await call(viewer, "log_diaper", { diaper: "wet" })).error.code).toBe("forbidden");
-    expect((await call(viewer, "summarize", {})).error).toBeUndefined();
-    expect((await call(mom, "log_diaper", { diaper: "purple" })).error.code).toBe("invalid_input");
-    expect((await call(mom, "nope", {})).error.message).toContain("log_feed");
+    expect((await call(stranger, "list_actions", {})).error.code).toBe("not_found");
+    expect((await call(viewer, "write_app_file", { path: "actions.js", content: "" })).error.code).toBe("forbidden");
+    expect((await call(viewer, "list_actions", {})).error).toBeUndefined();
+    expect((await call(owner, "write_app_file", { path: 42 })).error.code).toBe("invalid_input");
+    expect((await call(owner, "nope", {})).error.message).toContain("list_actions");
 
-    const rootToken = await connectAgent(mom, "root");
+    // A feeding space is refused here, with the address that serves it.
+    const feeding = await createFeedingSpace(owner);
+    const refused = (await call(owner, "summarize", {}, feeding)).error;
+    expect(refused).toMatchObject({ code: "forbidden", mcpUrl: `http://localhost:8787/mcp/spaces/${feeding}` });
+
+    const rootToken = await connectAgent(owner, "root");
     const names = (await listTools(rootToken, `/mcp/spaces/${spaceId}`)).map((t) => t.name);
     expect(names).not.toContain("create_space");
     expect(names).not.toContain("call_space_tool");
+  });
+
+  it("points root agents to the own URL of spaces it does not serve", async () => {
+    const mom = await signUp("Mom");
+    const feeding = await createFeedingSpace(mom);
+    const app = await createAppSpace(mom);
+    const token = await connectAgent(mom, "root", "Claude");
+    const mcpUrl = `http://localhost:8787/mcp/spaces/${feeding}`;
+
+    const spaces = (await callTool(token, "/mcp", "list_spaces")).value.spaces as { id: string; servedHere?: boolean; mcpUrl?: string }[];
+    expect(spaces.find((s) => s.id === feeding)).toMatchObject({ servedHere: false, mcpUrl });
+    expect(spaces.find((s) => s.id === app)).not.toHaveProperty("mcpUrl");
+
+    for (const tool of ["get_space", "get_activity"]) {
+      const refused = await callTool(token, "/mcp", tool, { spaceId: feeding });
+      expect(refused.isError, tool).toBe(true);
+      expect(refused.value.error, tool).toMatchObject({ code: "forbidden", mcpUrl });
+    }
+    // The space's own URL serves it to the same connection.
+    expect((await callTool(token, mcpUrl.replace("http://localhost:8787", ""), "summarize", {})).isError).toBe(false);
   });
 
   it("is idempotent per clientRequestId", async () => {
@@ -196,15 +239,15 @@ describe("MCP endpoints", () => {
 
   it("cuts off removed members' agents and revoked connections immediately", async () => {
     const mom = await signUp("Mom");
-    const spaceId = await createFeedingSpace(mom);
-    const nanny = await addMember(mom, spaceId, "member", "阿姨");
+    const spaceId = await createAppSpace(mom);
+    const nanny = await addMember(mom, spaceId, "member", "Nanny");
     const rootToken = await connectAgent(nanny, "root", "Claude");
     const spaceToken = await connectAgent(nanny, spaceId, "ChatGPT");
-    expect((await callTool(rootToken, "/mcp", "feeding_log_diaper", { diaper: "wet" })).isError).toBe(false);
+    expect((await callTool(rootToken, "/mcp", "app_list_actions", {})).isError).toBe(false);
 
     expect((await apiCall(mom, "DELETE", `/spaces/${spaceId}/members/${nanny.id}`)).status).toBe(200);
-    // The root connection survives, but the space is gone from it: no feeding tools, no access.
-    expect((await listTools(rootToken, "/mcp")).map((t) => t.name)).not.toContain("feeding_log_diaper");
+    // The root connection survives, but the space is gone from it: no app tools, no access.
+    expect((await listTools(rootToken, "/mcp")).map((t) => t.name)).not.toContain("app_list_actions");
     const after = await callTool(rootToken, "/mcp", "get_space", { spaceId });
     expect(after.value.error.code).toBe("not_found");
     expect((await rpc(spaceToken, `/mcp/spaces/${spaceId}`, "tools/list")).status).toBe(401);

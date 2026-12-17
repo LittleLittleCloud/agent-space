@@ -391,9 +391,10 @@ export async function setDefaultSpace(env: Env, userId: string, spaceId: string)
  * Root MCP: which space a type tool targets when the agent omits spaceId.
  * Explicit id → default for the type → the only space of the type → error listing candidates.
  */
-export async function resolveSpaceId(env: Env, userId: string, typeId: string | null, spaceId?: string): Promise<string> {
+/** Explicit id, else the default space, else the only match. `allowed` limits a type-less lookup to those types. */
+export async function resolveSpaceId(env: Env, userId: string, typeId: string | null, spaceId?: string, allowed?: ReadonlySet<string>): Promise<string> {
   if (spaceId) return spaceId;
-  const spaces = (await listSpacesForUser(env, userId)).filter((s) => !typeId || s.type === typeId);
+  const spaces = (await listSpacesForUser(env, userId)).filter((s) => (typeId ? s.type === typeId : !allowed || allowed.has(s.type)));
   const fallback = spaces.find((s) => s.isDefault) ?? (spaces.length === 1 ? spaces[0] : undefined);
   if (fallback) return fallback.id;
   if (!spaces.length) {

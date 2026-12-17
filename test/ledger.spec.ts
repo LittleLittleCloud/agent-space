@@ -275,16 +275,18 @@ describe("ledger: listing", () => {
 });
 
 describe("ledger: agents", () => {
-  it("exposes prefixed tools on the root endpoint and records as the agent", async () => {
+  it("is served on its own URL, not the root endpoint, and records as the agent", async () => {
     const mom = await signUp("Mom");
     const spaceId = await createLedgerSpace(mom);
     const token = await connectAgent(mom, "root", "Claude");
-    const names = (await listTools(token, "/mcp")).map((tool) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(["ledger_add_transaction", "ledger_list_accounts", "ledger_get_balances", "ledger_undo_last"]));
-    const res = await callTool(token, "/mcp", "ledger_add_transaction", { spaceId, amount: "35", account: "餐饮", fundingAccount: "微信" });
+    expect((await listTools(token, "/mcp")).map((tool) => tool.name).filter((name) => name.startsWith("ledger_"))).toEqual([]);
+    const path = `/mcp/spaces/${spaceId}`;
+    const names = (await listTools(token, path)).map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(["add_transaction", "list_accounts", "get_balances", "undo_last"]));
+    const res = await callTool(token, path, "add_transaction", { amount: "35", account: "餐饮", fundingAccount: "微信" });
     expect(res.isError, JSON.stringify(res.value)).toBe(false);
     expect(res.value.transaction).toMatchObject({ recordedBy: "妈妈", recordedVia: "Claude" });
-    const space = await callTool(token, "/mcp", "get_space", { spaceId });
+    const space = await callTool(token, path, "get_space");
     expect(JSON.stringify(space.value)).toContain("items");
   });
 });
