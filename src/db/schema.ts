@@ -178,6 +178,8 @@ export const userConnection = sqliteTable(
     secretVersion: integer("secret_version").notNull().default(1),
     /** OAuth: when the access token expires. */
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    /** OAuth: while set and in the future, one run is refreshing the token; the others wait for it. */
+    refreshUntil: integer("refresh_until", { mode: "timestamp_ms" }),
     /** "ok", or "reconnect" once a refresh failed: requests fail until the user connects again. */
     status: text("status").notNull().default("ok"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

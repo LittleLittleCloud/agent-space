@@ -12,6 +12,8 @@ export default defineConfig({
           APP_ENVIRONMENT: "test",
           BETTER_AUTH_SECRET: "test-secret-with-at-least-thirty-two-characters",
           CONNECTIONS_SECRET: "test-connections-secret-thirty-two-characters",
+          GOOGLE_OAUTH_CLIENT_ID: "test-google-client",
+          GOOGLE_OAUTH_CLIENT_SECRET: "test-google-secret",
           AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
           VAPID_PUBLIC_KEY: "",
           VAPID_PRIVATE_KEY: "",

@@ -1,5 +1,5 @@
 // Agent Space web app: progressive enhancement over server-rendered pages.
-import { $, $$, api, copyText, esc, t, th, toastError } from "./lib.js";
+import { $, $$, api, copyText, esc, t, th, toast, toastError } from "./lib.js";
 
 const page = document.body.dataset.page;
 
@@ -295,6 +295,31 @@ if (page === "agents") {
   });
 }
 
+// Signing in to a service leaves this page and comes back to /settings?connected=… (or connect_error=…).
+async function signIn(body) {
+  try {
+    const { url } = await api("/api/service-connections/oauth/start", { method: "POST", body });
+    location.assign(url);
+  } catch (error) {
+    toastError(error);
+  }
+}
+
+async function loadConnectors() {
+  const box = $("#service-connectors");
+  if (!box) return;
+  const { connectors } = await api("/api/service-connections/connectors");
+  box.innerHTML = connectors
+    .map((c) => `<button type="button" class="btn secondary" data-connect="${esc(c.id)}">${th("services.connect", { name: c.name })}</button>`)
+    .join("");
+  $$("[data-connect]", box).forEach((button) =>
+    button.addEventListener("click", () => {
+      const name = prompt(t("services.namePrompt"), `${button.dataset.connect}-main`);
+      if (name) signIn({ connector: button.dataset.connect, name: name.trim() });
+    }),
+  );
+}
+
 // Outside services: the user's own accounts. Keys go in and never come back.
 async function loadServices() {
   const list = $("#service-connections");
@@ -306,7 +331,7 @@ async function loadServices() {
           const meta = [c.hosts.join(", "), c.account].filter(Boolean).map(esc).join(" · ");
           return `<div class="list-row divided"><span class="text"><span class="title"><code>${esc(c.name)}</code></span><span class="meta">${meta}</span></span>
           ${c.status === "ok" ? "" : `<span class="pill">${th("services.reconnect")}</span>`}
-          ${c.auth === "api_key" ? `<button type="button" class="btn sm secondary" data-replace="${esc(c.id)}" data-name="${esc(c.name)}">${th("services.replace")}</button>` : ""}
+          ${c.auth === "api_key" ? `<button type="button" class="btn sm secondary" data-replace="${esc(c.id)}" data-name="${esc(c.name)}">${th("services.replace")}</button>` : `<button type="button" class="btn sm secondary" data-reconnect="${esc(c.id)}">${th("services.signInAgain")}</button>`}
           <button type="button" class="btn sm ghost" data-drop="${esc(c.id)}" data-name="${esc(c.name)}">${th("services.remove")}</button></div>`;
         })
         .join("")
@@ -317,6 +342,9 @@ async function loadServices() {
       await api(`/api/service-connections/${button.dataset.drop}`, { method: "DELETE", body: {} }).catch(toastError);
       loadServices();
     }),
+  );
+  $$("[data-reconnect]", list).forEach((button) =>
+    button.addEventListener("click", () => signIn({ connector: "", connectionId: button.dataset.reconnect })),
   );
   $$("[data-replace]", list).forEach((button) =>
     button.addEventListener("click", async () => {
@@ -332,6 +360,11 @@ if (page === "settings") {
   $('[data-action="enable-push"]')?.addEventListener("click", enablePush);
   $('[data-action="disable-push"]')?.addEventListener("click", disablePush);
   loadServices().catch(toastError);
+  loadConnectors().catch(toastError);
+  const back = new URLSearchParams(location.search);
+  if (back.has("connected")) toast(t("services.connected", { name: back.get("connected") }));
+  if (back.has("connect_error")) toast(back.get("connect_error"), { error: true, timeout: 15000 });
+  if (back.has("connected") || back.has("connect_error")) history.replaceState(null, "", `/settings${location.hash}`);
   onSubmit('[data-form="add-service"]', async (form, data) => {
     const hosts = String(data.get("hosts")).split(",").map((h) => h.trim()).filter(Boolean);
     const account = String(data.get("account") ?? "").trim();
