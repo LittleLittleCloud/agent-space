@@ -7,6 +7,7 @@ import { clientMessages, messagesFor } from "./i18n/messages";
 import { type Bill, type BillItem, type BillLine, PRICES, type SpaceBill } from "./platform/billing";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
+import { PRIVACY } from "./privacy";
 import { RELEASES } from "./releases";
 import { spaceTypes } from "./spaces/registry";
 import { appVersion } from "./version";
@@ -189,6 +190,7 @@ const Footer: FC<{ locale: Locale }> = ({ locale }) => (
   <footer class="site-footer">
     <span>Agent Space <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
     <a href="/releases">{messagesFor(locale).footer.releaseNotes}</a>
+    <a href="/privacy">{messagesFor(locale).footer.privacy}</a>
   </footer>
 );
 
@@ -896,6 +898,26 @@ export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({
             <ul>{r.notes[locale].map((note) => <li>{note}</li>)}</ul>
           </article>
         ))}
+      </div>
+    </Layout>
+  );
+};
+
+export const PrivacyPage: FC<{ locale: Locale; user: SessionUser | null }> = ({ locale, user }) => {
+  const p = PRIVACY[locale];
+  return (
+    <Layout locale={locale} title={p.title} user={user} page="privacy">
+      <div class="stack" style="max-width:720px">
+        <div class="page-head"><div><h1>{p.title}</h1><p class="sub">{p.updated}</p></div></div>
+        <article class="card stack">
+          <p>{p.intro}</p>
+          {p.sections.map((section) => (
+            <section class="stack">
+              <h2>{section.heading}</h2>
+              {section.paragraphs.map((text) => <p>{text}</p>)}
+            </section>
+          ))}
+        </article>
       </div>
     </Layout>
   );
