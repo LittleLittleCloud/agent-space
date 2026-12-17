@@ -8,6 +8,8 @@ const en = {
   cta: "Sign in",
   copy: "Copy",
   install: "Install msc on the computer",
+  unix: "macOS / Linux (Terminal)",
+  windows: "Windows (PowerShell)",
   installHint: "It shows a pairing code. Sign in here, add a computer and enter the code.",
   features: [
     { cmd: "msc pair", title: "One command to pair", body: "msc runs on macOS, Linux and Windows. Commands run in a container by default, or directly if you say so." },
@@ -31,6 +33,8 @@ const zh: typeof en = {
   cta: "登录",
   copy: "复制",
   install: "在那台电脑上安装 msc",
+  unix: "macOS / Linux（终端）",
+  windows: "Windows（PowerShell）",
   installHint: "它会显示一个配对码。在这里登录、添加电脑，填入配对码即可。",
   features: [
     { cmd: "msc pair", title: "一条命令完成配对", body: "msc 支持 macOS、Linux 和 Windows。命令默认跑在容器里，你也可以让它直接在本机执行。" },

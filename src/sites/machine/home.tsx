@@ -13,7 +13,11 @@ const env = workerEnv as unknown as Env;
 export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
   const m = machineSiteMessages[locale];
   const host = new URL(env.APP_URL).host;
-  const install = installCommands(env, `pair --server ${env.APP_URL}`).unix;
+  const install = installCommands(env, `pair --server ${env.APP_URL}`);
+  const boxes = [
+    { label: m.unix, command: install.unix },
+    { label: m.windows, command: install.windows },
+  ];
   return (
     <Layout locale={locale} title={m.title}>
       <section class="m-hero">
@@ -41,7 +45,14 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
       </section>
       <section class="m-install">
         <p class="m-label">{m.install}</p>
-        <div class="copybox wrap"><code>{install}</code><button type="button" class="btn sm" data-copy={install}>{m.copy}</button></div>
+        <div class="m-commands">
+          {boxes.map((b) => (
+            <div>
+              <p class="m-os">{b.label}</p>
+              <div class="copybox wrap"><code>{b.command}</code><button type="button" class="btn sm" data-copy={b.command}>{m.copy}</button></div>
+            </div>
+          ))}
+        </div>
         <p class="small muted" style="margin:8px 0 0">{m.installHint}</p>
       </section>
       <section class="m-features">

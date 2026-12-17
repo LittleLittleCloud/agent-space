@@ -143,7 +143,11 @@ body.plain .term-bar { width: 100%; border-bottom: 0; background: transparent; p
 .c-agent { color: var(--warn); }
 .m-label { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
 .m-label::before { content: "// "; color: var(--ink-3); }
-.m-install { padding: 8px 0 24px; max-width: 860px; }
+.m-install { padding: 8px 0 24px; }
+.m-commands { display: grid; gap: 16px; }
+@media (min-width: 900px) { .m-commands { grid-template-columns: 1fr 1fr; } }
+.m-commands .copybox { height: calc(100% - 26px); align-items: center; }
+.m-os { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .m-features { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0 40px; }
 @media (min-width: 760px) { .m-features { grid-template-columns: repeat(3, 1fr); } }
 .m-feature { background: var(--surface); padding: 20px; display: flex; flex-direction: column; gap: 8px; }
