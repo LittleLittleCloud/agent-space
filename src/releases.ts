@@ -14,6 +14,28 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.21.0",
+    date: "2026-12-17",
+    notes: {
+      en: [
+        "Agent Space is now a Claude plugin. In Claude Code, run `claude plugin marketplace add LittleLittleCloud/agent-space`, then `claude plugin install agent-space@agent-space`, and sign in once.",
+        "A privacy policy, linked at the bottom of every page: what the service stores, who can see it, how long it is kept, and how to get a copy or have it deleted.",
+        "A new home page: what App Space does in one line, the steps from describing an app to sharing it, and example apps to start from.",
+        "A new Agents page with your MCP addresses and the agents you have connected.",
+        "Creating a space is simpler: pick a type, and find time zone and language under More. An empty app shows its MCP address and a ready-to-send prompt for your agent.",
+        "Members and settings are easier to read, and pages use the full width of a desktop screen.",
+      ],
+      "zh-CN": [
+        "Agent Space 现在是 Claude 插件。在 Claude Code 里运行 `claude plugin marketplace add LittleLittleCloud/agent-space`，再运行 `claude plugin install agent-space@agent-space`，登录一次即可。",
+        "新增隐私政策，每个页面底部都有链接：说明服务存储什么、谁能看到、保存多久，以及如何获取副本或删除数据。",
+        "全新首页：一句话说明 App Space 能做什么，从描述应用到分享的步骤，以及可以直接上手的示例应用。",
+        "新增「Agents」页，列出你的 MCP 地址和已连接的 agent。",
+        "创建空间更简单：选好类型即可，时区和语言收在「更多」里。空应用会显示它的 MCP 地址和一段可以直接发给 agent 的提示。",
+        "成员和设置页更清晰，页面在电脑上会占满屏幕宽度。",
+      ],
+    },
+  },
+  {
     version: "v0.20.1",
     date: "2026-12-15",
     notes: {
