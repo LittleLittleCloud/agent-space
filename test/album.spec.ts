@@ -4,6 +4,7 @@ import { dispatchNotification } from "../src/push/notify";
 import type { PushTarget } from "../src/push/webpush";
 import { MILESTONE_KEYS } from "../src/spaces/feeding/photos";
 import { JPEG_WITH_GPS_BASE64 } from "./fixtures/images";
+import { mp4 } from "./fixtures/videos";
 import { addMember, apiCall, appEnv, BASE, callTool, connectAgent, createFeedingSpace, request, rpc, signUp, type TestUser } from "./helpers";
 
 const JPEG = Uint8Array.from(atob(JPEG_WITH_GPS_BASE64), (c) => c.charCodeAt(0));
@@ -256,7 +257,7 @@ describe("album photos", () => {
     const grandma = await addMember(mom, spaceId, "viewer", "外婆");
     const link = await tool(mom, spaceId, "get_upload_page");
     expect(link.status).toBe(200);
-    expect(link.body.result).toEqual({ url: `${new URL(`/spaces/${spaceId}/album?upload=1`, appEnv.APP_URL)}`, maxPhotosPerUpload: 20 });
+    expect(link.body.result).toEqual({ maxVideoMB: 500, url: `${new URL(`/spaces/${spaceId}/album?upload=1`, appEnv.APP_URL)}`, maxPhotosPerUpload: 20 });
     expect((await tool(grandma, spaceId, "get_upload_page")).status).toBe(403);
   });
 
@@ -274,7 +275,7 @@ describe("album photos", () => {
 
     const item = await smileItem();
     expect(item).toMatchObject({ done: true, doneByPhoto: true, checked: null });
-    expect(item.photos).toEqual([{ id: photoId, takenAt: expect.any(String), thumb: `/api/spaces/${spaceId}/blobs/${blobId}/thumb` }]);
+    expect(item.photos).toEqual([{ id: photoId, media: "photo", takenAt: expect.any(String), thumb: `/api/spaces/${spaceId}/blobs/${blobId}/thumb` }]);
     // Items that are not first times carry no photos field.
     expect(((await tool(mom, spaceId, "get_agenda")).body.result!.items as any[]).find((i) => i.key === "tummy_time")?.photos).toBeUndefined();
 
@@ -316,6 +317,119 @@ describe("album photos", () => {
     await appEnv.DB.prepare("UPDATE feeding_photo SET recorded_at = ? WHERE id = ?").bind(Date.now() - 8 * 86_400_000, photos[1]!.id).run();
     const summary = (await tool(mom, spaceId, "summarize")).body.result!.photos;
     expect(summary.addedLast7Days).toBe(1);
-    expect(summary.newest).toEqual([{ id: photos[0]!.id, takenAt: photos[0]!.takenAt, caption: "第一次翻身", milestoneKey: "first_roll" }]);
+    expect(summary.newest).toEqual([{ id: photos[0]!.id, media: "photo", takenAt: photos[0]!.takenAt, caption: "第一次翻身", milestoneKey: "first_roll" }]);
+  });
+});
+
+describe("album videos", () => {
+  /** A video and its cover, uploaded; mdat bytes vary so each upload is a new file. */
+  async function uploadVideo(user: TestUser, spaceId: string, n = 1) {
+    return { blobId: await upload(user, spaceId, mp4({ mdatBytes: 64 + n })), posterBlobId: await upload(user, spaceId, variant(100 + n)) };
+  }
+
+  it("adds videos with their covers next to photos, as one change dated by the video", async () => {
+    const { mom, spaceId } = await setup();
+    const video = await uploadVideo(mom, spaceId);
+    const photoBlob = await upload(mom, spaceId, variant(1));
+    const added = await tool(mom, spaceId, "add_photos", { photos: [{ ...video, caption: "第一次走路" }, { blobId: photoBlob }] });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const [v, p] = added.body.result!.photos;
+    expect(v).toMatchObject({
+      media: "video",
+      blobId: video.blobId,
+      posterBlobId: video.posterBlobId,
+      durationMs: 12_500,
+      // From the video's creation time, in the space's zone.
+      takenAt: "2026-11-20 10:31",
+      urls: {
+        thumb: `/api/spaces/${spaceId}/blobs/${video.posterBlobId}/thumb`,
+        display: `/api/spaces/${spaceId}/blobs/${video.posterBlobId}/display`,
+        video: `/api/spaces/${spaceId}/blobs/${video.blobId}/orig`,
+        download: `/api/spaces/${spaceId}/blobs/${video.blobId}/orig?download=1`,
+      },
+    });
+    expect(p).toMatchObject({ media: "photo", posterBlobId: null, durationMs: null, urls: { video: null, download: `/api/spaces/${spaceId}/blobs/${photoBlob}/display?download=1` } });
+    // Both files of the video belong to its album row.
+    expect(await refOf(video.blobId)).toMatchObject({ ref_type: "feeding.photo", ref_id: v.id });
+    expect(await refOf(video.posterBlobId)).toMatchObject({ ref_type: "feeding.photo", ref_id: v.id });
+
+    const { summary } = (await appEnv.DB.prepare("SELECT summary FROM activity WHERE space_id = ? AND tool = 'add_photos'").bind(spaceId).first<{ summary: string }>())!;
+    expect(summary).toBe("妈妈 上传了 1 张照片和 1 段视频");
+
+    // Every member can play it once it's in the album.
+    const dad = await addMember(mom, spaceId, "member", "爸爸");
+    const played = await request(v.urls.video, { headers: { cookie: dad.cookie, range: "bytes=0-7" } });
+    expect(played.status).toBe(206);
+  });
+
+  it("lists videos on their own, edits and deletes them like photos, and undo brings back the cover too", async () => {
+    const { mom, spaceId } = await setup();
+    await addTwo(mom, spaceId);
+    const video = await uploadVideo(mom, spaceId);
+    const [v] = (await tool(mom, spaceId, "add_photos", { photos: [video] })).body.result!.photos;
+
+    const videos = (await tool(mom, spaceId, "list_photos", { media: "video" })).body.result!;
+    expect(videos.photos.map((x: { id: string }) => x.id)).toEqual([v.id]);
+    expect((await tool(mom, spaceId, "list_photos", { media: "photo" })).body.result!.photos).toHaveLength(2);
+    expect((await tool(mom, spaceId, "list_photos")).body.result!.photos).toHaveLength(3);
+
+    const edited = await tool(mom, spaceId, "update_photo", { photoId: v.id, caption: "会走了" });
+    expect(edited.body.result!.photo).toMatchObject({ media: "video", caption: "会走了", durationMs: 12_500 });
+
+    await tool(mom, spaceId, "delete_photo", { photoId: v.id });
+    for (const id of [video.blobId, video.posterBlobId]) expect((await refOf(id))!.released_at).toEqual(expect.any(Number));
+    const undone = await tool(mom, spaceId, "undo_last");
+    expect(undone.body.result!.undid).toBe("妈妈 删除了一段视频");
+    for (const id of [video.blobId, video.posterBlobId]) expect((await refOf(id))!.released_at).toBeNull();
+  });
+
+  it("shows agents a video's cover with get_photo, and nothing for a video without one", async () => {
+    const { mom, spaceId } = await setup();
+    const withCover = await uploadVideo(mom, spaceId, 1);
+    const bare = await upload(mom, spaceId, mp4({ mdatBytes: 500 }));
+    const [a, b] = (await tool(mom, spaceId, "add_photos", { photos: [withCover, { blobId: bare }] })).body.result!.photos;
+    expect(b.urls).toMatchObject({ thumb: null, display: null, video: `/api/spaces/${spaceId}/blobs/${bare}/orig` });
+
+    const agent = await connectAgent(mom, spaceId);
+    const raw = await rpc(agent, `/mcp/spaces/${spaceId}`, "tools/call", { name: "get_photo", arguments: { photoIds: [a.id, b.id] } });
+    const content = (await raw.json<{ result: { content: { type: string }[] } }>()).result.content;
+    expect(content.filter((c) => c.type === "image")).toHaveLength(1);
+  });
+
+  it("refuses a cover on a photo, a photo as the video, and a file listed twice", async () => {
+    const { mom, spaceId } = await setup();
+    const video = await uploadVideo(mom, spaceId);
+    const photo = await upload(mom, spaceId, variant(1));
+    expect((await tool(mom, spaceId, "add_photos", { photos: [{ blobId: photo, posterBlobId: video.posterBlobId }] })).body.error?.code).toBe("invalid_input");
+    // The cover must be an image.
+    const other = await upload(mom, spaceId, mp4({ mdatBytes: 999 }));
+    expect((await tool(mom, spaceId, "add_photos", { photos: [{ blobId: video.blobId, posterBlobId: other }] })).body.error?.code).toBe("invalid_input");
+    expect((await tool(mom, spaceId, "add_photos", { photos: [{ blobId: video.blobId, posterBlobId: video.blobId }] })).body.error?.code).toBe("invalid_input");
+    expect((await tool(mom, spaceId, "add_photos", { photos: [video, { blobId: video.posterBlobId }] })).body.error?.code).toBe("invalid_input");
+  });
+
+  it("pushes the first video's cover when the upload has no photo", async () => {
+    const { mom, spaceId } = await setup();
+    const bare = await upload(mom, spaceId, mp4({ mdatBytes: 501 }));
+    const video = await uploadVideo(mom, spaceId);
+    await tool(mom, spaceId, "add_photos", { photos: [{ blobId: bare }, video] });
+    const { data } = (await appEnv.DB.prepare("SELECT data FROM activity WHERE space_id = ? AND tool = 'add_photos'").bind(spaceId).first<{ data: string }>())!;
+    expect(JSON.parse(data).push).toEqual({ imageBlobId: video.posterBlobId, path: `/spaces/${spaceId}/album` });
+  });
+
+  it("lets an agent add a short video inline with add_video", async () => {
+    const { mom, spaceId } = await setup();
+    const agent = await connectAgent(mom, spaceId);
+    const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+    const added = await callTool(agent, `/mcp/spaces/${spaceId}`, "add_video", {
+      video: { data: toBase64(mp4()), mimeType: "video/mp4" },
+      poster: { data: JPEG_WITH_GPS_BASE64, mimeType: "image/jpeg" },
+      caption: "第一次翻身",
+      milestoneKey: "first_roll",
+      clientRequestId: crypto.randomUUID(),
+    });
+    expect(added.isError, JSON.stringify(added.value)).toBe(false);
+    expect(added.value.photos[0]).toMatchObject({ media: "video", caption: "第一次翻身", milestoneKey: "first_roll", durationMs: 12_500, uploadedVia: "Test Agent" });
+    expect(added.value.photos[0].posterBlobId).toEqual(expect.any(String));
   });
 });

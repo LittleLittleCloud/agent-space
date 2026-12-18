@@ -20,7 +20,7 @@ import {
   type WriteTool,
   withImages,
 } from "../../platform/space-type";
-import { MAX_RESULT_IMAGES } from "../../platform/blobs";
+import { AGENT_BLOB_MAX_BYTES, BLOB_LIMITS, MAX_RESULT_IMAGES } from "../../platform/blobs";
 import { AGENDA_BANDS } from "./guide/agenda";
 import { daysBetween, monthAnniversary, monthsOld } from "./guide/age";
 import { feedingPhoto } from "./schema";
@@ -28,8 +28,9 @@ import { feedingSettings } from "./settings";
 
 export type Photo = typeof feedingPhoto.$inferSelect;
 
-/** Photos one add_photos call may create (the web app uploads up to this many at once). */
+/** Photos and videos one add_photos call may create (the web app uploads up to this many at once). */
 export const MAX_PHOTOS_PER_CALL = 20;
+const MB = 1024 * 1024;
 const MAX_CAPTION = 500;
 
 /** One activity row per upload, however many photos it added. */
@@ -44,17 +45,21 @@ export const MILESTONE_KEYS: readonly string[] = [
   ...new Set(AGENDA_BANDS.flatMap((band) => band.items).filter((item) => item.cadence === "once" && item.key.startsWith("first_")).map((item) => item.key)),
 ];
 
+type Media = Photo["media"];
+
 const text = {
   "zh-CN": {
-    added: (who: string, n: number) => `${who} 上传了 ${n} 张照片`,
-    updated: (who: string) => `${who} 修改了一张照片`,
-    deleted: (who: string) => `${who} 删除了一张照片`,
+    added: (who: string, photos: number, videos: number) =>
+      `${who} 上传了 ${[photos ? `${photos} 张照片` : "", videos ? `${videos} 段视频` : ""].filter(Boolean).join("和 ")}`,
+    updated: (who: string, media: Media) => `${who} 修改了一${media === "video" ? "段视频" : "张照片"}`,
+    deleted: (who: string, media: Media) => `${who} 删除了一${media === "video" ? "段视频" : "张照片"}`,
     undone: (who: string, what: string) => `${who} 撤销了：${what}`,
   },
   en: {
-    added: (who: string, n: number) => `${who} added ${n} ${n === 1 ? "photo" : "photos"}`,
-    updated: (who: string) => `${who} edited a photo`,
-    deleted: (who: string) => `${who} deleted a photo`,
+    added: (who: string, photos: number, videos: number) =>
+      `${who} added ${[photos ? `${photos} ${photos === 1 ? "photo" : "photos"}` : "", videos ? `${videos} ${videos === 1 ? "video" : "videos"}` : ""].filter(Boolean).join(" and ")}`,
+    updated: (who: string, media: Media) => `${who} edited a ${media}`,
+    deleted: (who: string, media: Media) => `${who} deleted a ${media}`,
     undone: (who: string, what: string) => `${who} undid: ${what}`,
   },
 };
@@ -84,11 +89,33 @@ function ageAt(ctx: ToolContext, takenAt: Date) {
   return { months, days: daysBetween(monthAnniversary(birthDate, months), day), totalDays: daysBetween(birthDate, day) };
 }
 
-/** A photo as tools return it: local times, the baby's age then, and the image URLs. */
+/**
+ * Same-origin URLs of an album item, for the web app (they need the member's
+ * session). A video's thumb and display are its cover image, null without one.
+ */
+function photoUrls(spaceId: string, photo: Pick<Photo, "media" | "blobId" | "posterBlobId">) {
+  if (photo.media === "photo") {
+    const display = blobUrl(spaceId, photo.blobId, "display");
+    return { thumb: blobUrl(spaceId, photo.blobId, "thumb"), display, video: null, download: `${display}?download=1` };
+  }
+  const video = blobUrl(spaceId, photo.blobId, "orig");
+  const poster = photo.posterBlobId;
+  return {
+    thumb: poster ? blobUrl(spaceId, poster, "thumb") : null,
+    display: poster ? blobUrl(spaceId, poster, "display") : null,
+    video,
+    download: `${video}?download=1`,
+  };
+}
+
+/** A photo or video as tools return it: local times, the baby's age then, and the URLs. */
 export function presentPhoto(ctx: ToolContext, photo: Photo, uploadedBy?: string | null) {
   return {
     id: photo.id,
+    media: photo.media,
     blobId: photo.blobId,
+    posterBlobId: photo.posterBlobId,
+    durationMs: photo.durationMs,
     takenAt: formatSpaceTime(photo.takenAt, ctx.space.timezone),
     babyAge: ageAt(ctx, photo.takenAt),
     caption: photo.caption,
@@ -96,7 +123,7 @@ export function presentPhoto(ctx: ToolContext, photo: Photo, uploadedBy?: string
     uploadedBy: uploadedBy ?? (photo.createdBy === ctx.actor.userId ? ctx.actor.displayName : null),
     uploadedByYou: photo.createdBy === ctx.actor.userId,
     uploadedVia: photo.createdVia,
-    urls: { thumb: blobUrl(ctx.space.id, photo.blobId, "thumb"), display: blobUrl(ctx.space.id, photo.blobId, "display") },
+    urls: photoUrls(ctx.space.id, photo),
     deleted: photo.deletedAt !== null,
   };
 }
@@ -117,11 +144,12 @@ function fromSnapshot(s: PhotoSnapshot): Photo {
   };
 }
 
-const COLUMNS = "id, space_id, blob_id, taken_at, caption, milestone_key, created_by, created_via, recorded_at, updated_at, deleted_at";
+const COLUMNS =
+  "id, space_id, blob_id, media, poster_blob_id, duration_ms, taken_at, caption, milestone_key, created_by, created_via, recorded_at, updated_at, deleted_at";
 
 function insertPhoto(ctx: ToolContext, p: Photo): D1PreparedStatement {
-  return ctx.env.DB.prepare(`INSERT INTO feeding_photo (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-    p.id, p.spaceId, p.blobId, p.takenAt.getTime(), p.caption, p.milestoneKey, p.createdBy, p.createdVia,
+  return ctx.env.DB.prepare(`INSERT INTO feeding_photo (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    p.id, p.spaceId, p.blobId, p.media, p.posterBlobId, p.durationMs, p.takenAt.getTime(), p.caption, p.milestoneKey, p.createdBy, p.createdVia,
     p.recordedAt.getTime(), p.updatedAt?.getTime() ?? null, p.deletedAt?.getTime() ?? null,
   );
 }
@@ -135,28 +163,45 @@ function writePhoto(ctx: ToolContext, p: Photo): D1PreparedStatement {
 
 async function loadPhoto(ctx: ToolContext, id: string): Promise<Photo> {
   const row = await ctx.db.select().from(feedingPhoto).where(and(eq(feedingPhoto.id, id), eq(feedingPhoto.spaceId, ctx.space.id))).get();
-  if (!row) throw new SpaceError("not_found", "Photo not found in this space.");
+  if (!row) throw new SpaceError("not_found", "Photo or video not found in this space.");
   return row;
 }
 
 function assertCanEdit(ctx: ToolContext, photo: Photo) {
   if (photo.createdBy !== ctx.actor.userId && !hasRole(ctx.actor.role, "admin")) {
-    throw new SpaceError("forbidden", "Only admins and the owner can change photos someone else added.");
+    throw new SpaceError("forbidden", "Only admins and the owner can change photos and videos someone else added.");
   }
 }
 
-type NewPhoto = { blobId: string; caption?: string | undefined; takenAt?: string | undefined; milestoneKey?: string | undefined };
+type NewPhoto = {
+  blobId: string;
+  posterBlobId?: string | undefined;
+  caption?: string | undefined;
+  takenAt?: string | undefined;
+  milestoneKey?: string | undefined;
+};
 
-/** Claims the uploaded blobs and writes one album row per blob, under one activity. */
+/** Claims the uploaded files (and videos' cover images) and writes one album row per file, under one activity. */
 async function addPlan(ctx: ToolContext, items: NewPhoto[]): Promise<WritePlan> {
-  const views = await claimBlobs(ctx, items.map((i) => i.blobId), { kinds: ["image"], max: MAX_PHOTOS_PER_CALL });
+  const posterIds = items.flatMap((i) => (i.posterBlobId ? [i.posterBlobId] : []));
+  if (new Set([...items.map((i) => i.blobId), ...posterIds]).size !== items.length + posterIds.length) {
+    throw new SpaceError("invalid_input", "The same file is listed twice.");
+  }
+  const views = await claimBlobs(ctx, items.map((i) => i.blobId), { kinds: ["image", "video"], max: MAX_PHOTOS_PER_CALL });
+  await claimBlobs(ctx, posterIds, { kinds: ["image"], max: MAX_PHOTOS_PER_CALL });
   const photos = items.map((item, i): Photo => {
-    const exif = views[i]!.takenAt;
+    const view = views[i]!;
+    const media: Media = view.kind === "video" ? "video" : "photo";
+    if (item.posterBlobId && media !== "video") throw new SpaceError("invalid_input", `File ${item.blobId} is a photo; only videos take a posterBlobId.`);
+    const recorded = view.takenAt;
     return {
       id: crypto.randomUUID(),
       spaceId: ctx.space.id,
       blobId: item.blobId,
-      takenAt: item.takenAt !== undefined ? parseTakenAt(ctx, item.takenAt) : exif ? new Date(exif) : ctx.now,
+      media,
+      posterBlobId: item.posterBlobId ?? null,
+      durationMs: media === "video" ? view.durationMs : null,
+      takenAt: item.takenAt !== undefined ? parseTakenAt(ctx, item.takenAt) : recorded ? new Date(recorded) : ctx.now,
       caption: item.caption || null,
       milestoneKey: milestone(item.milestoneKey),
       createdBy: ctx.actor.userId,
@@ -167,18 +212,20 @@ async function addPlan(ctx: ToolContext, items: NewPhoto[]): Promise<WritePlan> 
     };
   });
   const batchId = crypto.randomUUID();
+  const videos = photos.filter((p) => p.media === "video").length;
+  // The push shows the first photo (or video cover) and opens the album.
+  const pushImage = photos.map((p) => (p.media === "photo" ? p.blobId : p.posterBlobId)).find(Boolean);
   return {
-    statements: photos.flatMap((p) => [insertPhoto(ctx, p), ...attachBlobs(ctx, [p.blobId], photoRef(p.id))]),
+    statements: photos.flatMap((p) => [insertPhoto(ctx, p), ...attachBlobs(ctx, p.posterBlobId ? [p.blobId, p.posterBlobId] : [p.blobId], photoRef(p.id))]),
     result: { photos: photos.map((p) => presentPhoto(ctx, p)) },
     activity: {
       entityType: PHOTO_BATCH_ENTITY,
       entityId: batchId,
       action: "create",
-      summary: t(ctx).added(ctx.actor.displayName, photos.length),
+      summary: t(ctx).added(ctx.actor.displayName, photos.length - videos, videos),
       data: {
         after: { photoIds: photos.map((p) => p.id) },
-        // The push shows the first photo and opens the album.
-        push: { imageBlobId: photos[0]!.blobId, path: `/spaces/${ctx.space.id}/album` },
+        push: { ...(pushImage ? { imageBlobId: pushImage } : {}), path: `/spaces/${ctx.space.id}/album` },
       },
       notify: true,
     },
@@ -189,12 +236,12 @@ async function addPlan(ctx: ToolContext, items: NewPhoto[]): Promise<WritePlan> 
 // Tools
 // ---------------------------------------------------------------------------
 
-const caption = z.string().trim().max(MAX_CAPTION).optional().describe("What is in the photo, in the user's words");
+const caption = z.string().trim().max(MAX_CAPTION).optional().describe("What is in the photo or video, in the user's words");
 const takenAt = z
   .string()
   .optional()
-  .describe('When the photo was taken. ISO 8601: local "2026-11-23T15:30" in the space time zone, or with an offset. Defaults to the time in the photo, else now.');
-const milestoneKey = z.string().optional().describe(`A growth-guide first time this photo shows: ${MILESTONE_KEYS.join(", ")}`);
+  .describe('When it was taken. ISO 8601: local "2026-11-23T15:30" in the space time zone, or with an offset. Defaults to the time recorded in the file, else now.');
+const milestoneKey = z.string().optional().describe(`A growth-guide first time this photo or video shows: ${MILESTONE_KEYS.join(", ")}`);
 
 const addPhotoShape = { photo: blobInput({ kinds: ["image"] }), caption, takenAt, milestoneKey };
 
@@ -211,9 +258,37 @@ const addPhoto: WriteTool<typeof addPhotoShape> = {
   },
 };
 
+const addVideoShape = {
+  video: blobInput({ kinds: ["video"] }),
+  poster: blobInput({ kinds: ["image"] }).optional().describe("A frame of the video to show as its cover, passed inline. Without one the album shows a plain tile."),
+  caption,
+  takenAt,
+  milestoneKey,
+};
+
+const addVideo: WriteTool<typeof addVideoShape> = {
+  kind: "write",
+  name: "add_video",
+  title: "Add a video to the album",
+  description: `Add one short video (MP4, MOV or WebM, at most ${AGENT_BLOB_MAX_BYTES / MB} MB) to the family album, sent inline as base64, optionally with a cover image. Most chat apps cannot pass a video the user sent in chat as a tool argument: give the user the album's upload page instead (get_upload_page), which takes videos up to ${BLOB_LIMITS.videoBytes / MB} MB.`,
+  minRole: "member",
+  input: addVideoShape,
+  async plan(ctx, input) {
+    return addPlan(ctx, [{ blobId: input.video, posterBlobId: input.poster, caption: input.caption, takenAt: input.takenAt, milestoneKey: input.milestoneKey }]);
+  },
+};
+
 const addPhotosShape = {
   photos: z
-    .array(z.strictObject({ blobId: z.string().describe("Id returned by POST /api/spaces/:id/blobs"), caption, takenAt, milestoneKey }))
+    .array(
+      z.strictObject({
+        blobId: z.string().describe("Id returned by the upload (POST /api/spaces/:id/blobs, or .../blobs/uploads/:id/complete for a video in parts)"),
+        posterBlobId: z.string().optional().describe("For a video: an uploaded image to show as its cover"),
+        caption,
+        takenAt,
+        milestoneKey,
+      }),
+    )
     .min(1)
     .max(MAX_PHOTOS_PER_CALL),
 };
@@ -221,8 +296,8 @@ const addPhotosShape = {
 const addPhotos: WriteTool<typeof addPhotosShape> = {
   kind: "write",
   name: "add_photos",
-  title: "Add uploaded photos to the album",
-  description: `Turn up to ${MAX_PHOTOS_PER_CALL} files the caller already uploaded (the web app's upload) into album photos, as one change in the activity feed.`,
+  title: "Add uploaded photos and videos to the album",
+  description: `Turn up to ${MAX_PHOTOS_PER_CALL} files the caller already uploaded (the web app's upload), photos or videos, into album items, as one change in the activity feed.`,
   minRole: "member",
   input: addPhotosShape,
   async plan(ctx, input) {
@@ -240,13 +315,14 @@ const updatePhotoShape = {
 const updatePhoto: WriteTool<typeof updatePhotoShape> = {
   kind: "write",
   name: "update_photo",
-  title: "Edit a photo",
-  description: "Change a photo's caption, date or milestone. Your own photos need member; someone else's need admin. Pass null to clear caption or milestoneKey.",
+  title: "Edit a photo or video",
+  description:
+    "Change the caption, date or milestone of an album photo or video (photoId is the id list_photos returns for either). Your own need member; someone else's need admin. Pass null to clear caption or milestoneKey.",
   minRole: "member",
   input: updatePhotoShape,
   async plan(ctx, input) {
     const before = await loadPhoto(ctx, input.photoId);
-    if (before.deletedAt) throw new SpaceError("conflict", "That photo was deleted.");
+    if (before.deletedAt) throw new SpaceError("conflict", `That ${before.media} was deleted.`);
     assertCanEdit(ctx, before);
     const after: Photo = { ...before, updatedAt: ctx.now };
     if (input.caption !== undefined) after.caption = input.caption || null;
@@ -259,7 +335,7 @@ const updatePhoto: WriteTool<typeof updatePhotoShape> = {
         entityType: PHOTO_ENTITY,
         entityId: before.id,
         action: "update",
-        summary: t(ctx).updated(ctx.actor.displayName),
+        summary: t(ctx).updated(ctx.actor.displayName, before.media),
         data: { before: snapshot(before), after: snapshot(after) },
       },
     };
@@ -269,14 +345,15 @@ const updatePhoto: WriteTool<typeof updatePhotoShape> = {
 const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
   kind: "write",
   name: "delete_photo",
-  title: "Delete a photo",
-  description: "Remove a photo from the album. undo_last restores it for 30 days; after that the file is gone. Your own photos need member; someone else's need admin.",
+  title: "Delete a photo or video",
+  description:
+    "Remove a photo or video from the album. undo_last restores it for 30 days; after that the file is gone. Your own need member; someone else's need admin.",
   minRole: "member",
   destructive: true,
   input: { photoId: z.string() },
   async plan(ctx, input) {
     const before = await loadPhoto(ctx, input.photoId);
-    if (before.deletedAt) throw new SpaceError("conflict", "That photo is already deleted.");
+    if (before.deletedAt) throw new SpaceError("conflict", `That ${before.media} is already deleted.`);
     assertCanEdit(ctx, before);
     const after: Photo = { ...before, deletedAt: ctx.now };
     return {
@@ -286,14 +363,14 @@ const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
         entityType: PHOTO_ENTITY,
         entityId: before.id,
         action: "delete",
-        summary: t(ctx).deleted(ctx.actor.displayName),
+        summary: t(ctx).deleted(ctx.actor.displayName, before.media),
         data: { before: snapshot(before), after: snapshot(after) },
       },
     };
   },
 };
 
-export const photoWriteTools = [addPhoto, addPhotos, updatePhoto, deletePhoto];
+export const photoWriteTools = [addPhoto, addVideo, addPhotos, updatePhoto, deletePhoto];
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -317,6 +394,7 @@ const listPhotosShape = {
   from: z.string().optional().describe("Earliest takenAt, inclusive: YYYY-MM-DD or local ISO time"),
   to: z.string().optional().describe("Latest takenAt, exclusive: YYYY-MM-DD or local ISO time"),
   milestoneKey: z.string().optional().describe(`Only photos of this first time: ${MILESTONE_KEYS.join(", ")}`),
+  media: z.enum(["photo", "video"]).optional().describe("Only photos, or only videos. Default both."),
   limit: z.number().int().min(1).max(100).default(30),
   cursor: z.string().optional().describe("nextCursor from the previous page"),
 };
@@ -324,9 +402,9 @@ const listPhotosShape = {
 const listPhotos: ReadTool<typeof listPhotosShape> = {
   kind: "read",
   name: "list_photos",
-  title: "List album photos",
+  title: "List album photos and videos",
   description:
-    "Album photos newest first (by when they were taken), with caption, milestone, who added them and the baby's age then. Metadata only, no images. Filter by date range or milestoneKey; page with nextCursor.",
+    "Album photos and videos newest first (by when they were taken), with media (photo or video), caption, milestone, who added them, the baby's age then and a video's length. Metadata only, no images. Filter by date range, milestoneKey or media; page with nextCursor.",
   minRole: "viewer",
   input: listPhotosShape,
   async run(ctx, input) {
@@ -334,6 +412,7 @@ const listPhotos: ReadTool<typeof listPhotosShape> = {
     if (input.from) conditions.push(gte(feedingPhoto.takenAt, boundary(ctx, input.from, "from")));
     if (input.to) conditions.push(lt(feedingPhoto.takenAt, boundary(ctx, input.to, "to")));
     if (input.milestoneKey) conditions.push(eq(feedingPhoto.milestoneKey, milestone(input.milestoneKey)!));
+    if (input.media) conditions.push(eq(feedingPhoto.media, input.media));
     if (input.cursor) {
       const { at, id } = decodeCursor(input.cursor);
       conditions.push(or(lt(feedingPhoto.takenAt, at), and(eq(feedingPhoto.takenAt, at), lt(feedingPhoto.id, id)))!);
@@ -355,14 +434,14 @@ const listPhotos: ReadTool<typeof listPhotosShape> = {
 };
 
 const getPhotoShape = {
-  photoIds: z.array(z.string()).min(1).max(MAX_RESULT_IMAGES).describe(`Ids from list_photos, at most ${MAX_RESULT_IMAGES}`),
+  photoIds: z.array(z.string()).min(1).max(MAX_RESULT_IMAGES).describe(`Ids from list_photos (photos or videos), at most ${MAX_RESULT_IMAGES}`),
 };
 
 const getPhoto: ReadTool<typeof getPhotoShape> = {
   kind: "read",
   name: "get_photo",
   title: "Look at album photos",
-  description: `Returns up to ${MAX_RESULT_IMAGES} album photos as images (display size) with the same metadata as list_photos. Use it when the user wants to see a photo or asks what is in one.`,
+  description: `Returns up to ${MAX_RESULT_IMAGES} album photos as images (display size) with the same metadata as list_photos. A video comes as its cover image, if it has one; the video itself plays in the album. Use it when the user wants to see a photo or asks what is in one.`,
   minRole: "viewer",
   input: getPhotoShape,
   async run(ctx, input) {
@@ -374,11 +453,12 @@ const getPhoto: ReadTool<typeof getPhotoShape> = {
       .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), inArray(feedingPhoto.id, ids)));
     const byId = new Map(rows.map((r) => [r.photo.id, r]));
     const missing = ids.filter((id) => !byId.has(id));
-    if (missing.length) throw new SpaceError("not_found", `Photo not found in this space: ${missing.join(", ")}.`);
+    if (missing.length) throw new SpaceError("not_found", `Photo or video not found in this space: ${missing.join(", ")}.`);
     const found = ids.map((id) => byId.get(id)!);
+    const image = (p: Photo) => (p.media === "photo" ? p.blobId : p.posterBlobId);
     return withImages(
       { photos: found.map((r) => presentPhoto(ctx, r.photo, r.uploadedBy ?? "former member")) },
-      found.map((r) => ({ blobId: r.photo.blobId, variant: "display" as const })),
+      found.flatMap((r) => (image(r.photo) ? [{ blobId: image(r.photo)!, variant: "display" as const }] : [])),
     );
   },
 };
@@ -386,14 +466,14 @@ const getPhoto: ReadTool<typeof getPhotoShape> = {
 const getUploadPage: ReadTool<Record<string, never>> = {
   kind: "read",
   name: "get_upload_page",
-  title: "Link to upload photos",
+  title: "Link to upload photos and videos",
   description:
-    "A link to the album's upload page. Give it to the user when they want to add photos from their phone or computer, or when an image is too large to pass to add_photo. They pick the photos there; every family member sees them in the album.",
+    "A link to the album's upload page. Give it to the user when they want to add photos or videos from their phone or computer, or when a file is too large to pass to add_photo or add_video. They pick them there; every family member sees them in the album.",
   minRole: "member",
   input: {},
   async run(ctx) {
     const url = new URL(`/spaces/${ctx.space.id}/album?upload=1`, ctx.env.APP_URL).toString();
-    return { url, maxPhotosPerUpload: MAX_PHOTOS_PER_CALL };
+    return { url, maxPhotosPerUpload: MAX_PHOTOS_PER_CALL, maxVideoMB: BLOB_LIMITS.videoBytes / MB };
   },
 };
 
@@ -409,26 +489,35 @@ export const PHOTOS_PER_MILESTONE = 3;
 /** Album photos linked to each of `keys`, newest first, at most PHOTOS_PER_MILESTONE per key. */
 export async function milestonePhotos(ctx: ReadContext, keys: string[]) {
   const wanted = keys.filter((k) => MILESTONE_KEYS.includes(k));
-  const byKey = new Map<string, { id: string; takenAt: string; thumb: string }[]>();
+  const byKey = new Map<string, { id: string; media: Media; takenAt: string; thumb: string | null }[]>();
   if (!wanted.length) return byKey;
   const rows = await ctx.db
-    .select({ id: feedingPhoto.id, blobId: feedingPhoto.blobId, takenAt: feedingPhoto.takenAt, key: feedingPhoto.milestoneKey })
+    .select({
+      id: feedingPhoto.id,
+      blobId: feedingPhoto.blobId,
+      media: feedingPhoto.media,
+      posterBlobId: feedingPhoto.posterBlobId,
+      takenAt: feedingPhoto.takenAt,
+      key: feedingPhoto.milestoneKey,
+    })
     .from(feedingPhoto)
     .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), inArray(feedingPhoto.milestoneKey, wanted)))
     .orderBy(desc(feedingPhoto.takenAt), desc(feedingPhoto.id));
   for (const r of rows) {
     const list = byKey.get(r.key!) ?? [];
-    if (list.length < PHOTOS_PER_MILESTONE) list.push({ id: r.id, takenAt: formatSpaceTime(r.takenAt, ctx.space.timezone), thumb: blobUrl(ctx.space.id, r.blobId, "thumb") });
+    if (list.length < PHOTOS_PER_MILESTONE) {
+      list.push({ id: r.id, media: r.media, takenAt: formatSpaceTime(r.takenAt, ctx.space.timezone), thumb: photoUrls(ctx.space.id, r).thumb });
+    }
     byKey.set(r.key!, list);
   }
   return byKey;
 }
 
-/** For summarize: photos added to the album in the last 7 days, with the newest ids for get_photo. */
+/** For summarize: photos and videos added to the album in the last 7 days, with the newest ids for get_photo. */
 export async function recentPhotos(ctx: ReadContext & { now: Date }) {
   const since = new Date(ctx.now.getTime() - 7 * 24 * 3_600_000);
   const rows = await ctx.db
-    .select({ id: feedingPhoto.id, takenAt: feedingPhoto.takenAt, caption: feedingPhoto.caption, milestoneKey: feedingPhoto.milestoneKey })
+    .select({ id: feedingPhoto.id, media: feedingPhoto.media, takenAt: feedingPhoto.takenAt, caption: feedingPhoto.caption, milestoneKey: feedingPhoto.milestoneKey })
     .from(feedingPhoto)
     .where(and(eq(feedingPhoto.spaceId, ctx.space.id), isNull(feedingPhoto.deletedAt), gte(feedingPhoto.recordedAt, since)))
     .orderBy(desc(feedingPhoto.recordedAt), desc(feedingPhoto.takenAt));
@@ -477,7 +566,7 @@ export async function undoPhotoChange(ctx: ToolContext, target: UndoTarget): Pro
       .from(blob)
       .where(and(eq(blob.id, current.blobId), eq(blob.spaceId, ctx.space.id), isNotNull(blob.readyAt)))
       .get();
-    if (!file) throw new SpaceError("nothing_to_undo", "That photo was deleted too long ago; its file is gone.");
+    if (!file) throw new SpaceError("nothing_to_undo", `That ${current.media} was deleted too long ago; its file is gone.`);
     statements.push(...restoreBlobs(ctx, photoRef(current.id)));
   }
   return {

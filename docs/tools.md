@@ -24,7 +24,7 @@ Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_
 | `delete_event` | member (own) / admin | soft delete |
 | `undo_last` | member | revert the caller's latest change (a whole import counts as one); repeat to walk back |
 | `list_events` | viewer | filtered, newest first |
-| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest height, latest bilirubin with trend and age in hours, album photos added in the last 7 days |
+| `summarize` | viewer | day or last N hours: totals, minutes outdoors, time since last feed/diaper/bath, sleeping now, latest weight and change since birth weight, latest height, latest bilirubin with trend and age in hours, album photos and videos added in the last 7 days |
 | `get_milestones` | viewer | growth guide for the baby's age (or a given month): milestones, activities, notes, see-a-doctor warning signs, each with its sources |
 | `set_display_settings` | admin | what the web app shows: `showOutdoorTime` (outdoor card and column on the trends page) |
 | `set_guide_settings` | admin | turn the growth guide on or off; choose its sources (`nhc`, `cdc`, `aap`, `who`, `common`) |
@@ -33,11 +33,14 @@ Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_
 | `add_agenda_item` | member | the family's own to-do (text, date, optional time, repeat daily / weekly); shows from 3 days before, stays until checked off |
 | `update_agenda_item` / `delete_agenda_item` | member (own) / admin | change or delete a family to-do |
 | `add_photo` | member | one small photo inline as base64 (≤ 5 MB) into the family album, with caption, time and milestone |
-| `add_photos` | member | up to 20 photos the caller uploaded in the web app, as one activity row |
-| `list_photos` | viewer | album photos newest first (metadata, no images), by date range or milestone, paged |
-| `get_photo` | viewer | up to 4 album photos as images (display size) plus their metadata |
-| `get_upload_page` | member | link to the album upload page, for photos too large to pass inline |
-| `update_photo` / `delete_photo` | member (own) / admin | change a photo's caption, time or milestone (`first_*` guide items); soft delete releases the file, `undo_last` restores it within 30 days |
+| `add_video` | member | one short video inline as base64 (≤ 5 MB; MP4, MOV or WebM), optionally with a cover image, into the album |
+| `add_photos` | member | up to 20 photos and videos the caller uploaded in the web app, as one activity row; a video may name an uploaded image as its cover (`posterBlobId`) |
+| `list_photos` | viewer | album photos and videos newest first (metadata, no images; `media` is `photo` or `video`, videos have `durationMs`), by date range, milestone or `media`, paged |
+| `get_photo` | viewer | up to 4 album items as images (display size) plus their metadata; a video comes as its cover, if it has one |
+| `get_upload_page` | member | link to the album upload page, for photos and videos (≤ 500 MB) too large to pass inline |
+| `update_photo` / `delete_photo` | member (own) / admin | change a photo's or video's caption, time or milestone (`first_*` guide items); soft delete releases its files (a video and its cover), `undo_last` restores them within 30 days |
+
+The album page uploads a video in parts (see Files in `docs/architecture.md`) and takes its cover itself: a frame near the start, drawn to a canvas in the browser, uploaded as an image. A video's time comes from its MP4/MOV creation time, else the file's date. Members play it in the album and can download any photo or video.
 
 ### Growth guide and reminders
 
@@ -88,7 +91,7 @@ An app space is one small app: two files the owner's agent writes, `actions.js` 
 | `list_actions` | viewer | the actions the caller may run, with their argument schemas; the app's version, its page's version (0: no page) and runs used today; for a scheduled action also its next and last run and why that failed |
 | `call_action` | viewer, then the action's own `minRole` | runs an action; an activity line only when it changed the state |
 | `get_state` | viewer | stored values by key or prefix, with `stateSeq` to see whether anything changed |
-| `upload_file` | member | stores an image, audio file or PDF passed inline (≤ 5 MB) and returns a `fileId` to hand to an action |
+| `upload_file` | member | stores an image, audio file, PDF or video passed inline (≤ 5 MB) and returns a `fileId` to hand to an action |
 | `set_icon` | admin | the small image next to the app's name in the list of spaces and the menus: an image inline (`file`), one already uploaded (`fileId`), or `remove`. Also on the space's settings page |
 | `get_file` | viewer | a file by id: images are shown to the agent, other kinds come as a link |
 | `read_app_file` / `write_app_file` | owner | the live source of either file; publishing replaces it at once, `actions.js` only after a check that it loads (`expectedVersion` guards against overwriting someone else's). With `draft: true`, `index.html` is kept as a draft instead, and the result has a `previewUrl` only the owner can open |
@@ -110,7 +113,7 @@ export const vote = {
 
 `ctx` has `viewer` (`{ userId, name, role }`), `timezone` (the space's), `state` (`get`, `set`, `delete`, `list(prefix, { limit })`), `files`, `fetch`, and for scheduled runs `scheduledFor` and `notify`.
 
-**Files.** Images (≤ 20 MB), audio and PDF (≤ 10 MB). The page or `upload_file` stores the file and gets an id; an action decides what happens to it and never sees its content:
+**Files.** Images and videos (≤ 20 MB from the page), audio and PDF (≤ 10 MB). The page or `upload_file` stores the file and gets an id; an action decides what happens to it and never sees its content:
 
 | | |
 | --- | --- |

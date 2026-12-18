@@ -569,7 +569,12 @@ function renderHome(ctx) {
       ${
         photos.length
           ? `<div class="h-photos">${photos
-              .map((p) => `<a href="${esc(`${album}?photo=${encodeURIComponent(p.id)}`)}" aria-label="${esc([p.caption, p.takenAt].filter(Boolean).join(" · "))}"><img src="${esc(p.urls.thumb)}" alt="" loading="lazy" /></a>`)
+              .map(
+                (p) =>
+                  `<a href="${esc(`${album}?photo=${encodeURIComponent(p.id)}`)}" aria-label="${esc([p.media === "video" ? fh("album.video") : "", p.caption, p.takenAt].filter(Boolean).join(" · "))}"${p.media === "video" ? ' class="h-video"' : ""}>${
+                    p.urls.thumb ? `<img src="${esc(p.urls.thumb)}" alt="" loading="lazy" />` : ""
+                  }${p.media === "video" ? `<span class="h-play">${icon("play", 14)}</span>` : ""}</a>`,
+              )
               .join("")}</div>`
           : `<p class="small muted">${fh("photos.empty")}</p><a class="btn sm ghost h-photos-add" href="${esc(`${album}?upload=1`)}">${icon("plus", 16)}${fh("album.upload")}</a>`
       }`;
@@ -884,7 +889,7 @@ async function renderAgenda(spaceId, box, { canWrite, compact, you, timeZone }) 
     const photos = !Array.isArray(i.photos)
       ? ""
       : i.photos.length
-        ? `<a class="a-photos" href="${esc(album)}" aria-label="${fh("agenda.seePhotos")}">${i.photos.map((p) => `<img src="${esc(p.thumb)}" alt="" loading="lazy" />`).join("")}</a>`
+        ? `<a class="a-photos" href="${esc(album)}" aria-label="${fh("agenda.seePhotos")}">${i.photos.map((p) => (p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" />` : `<span class="a-video">${icon("play", 18)}</span>`)).join("")}</a>`
         : canWrite
           ? `<a class="a-photos-add small" href="${esc(`${album}&upload=1`)}">${icon("plus", 14)}${fh("agenda.addPhoto")}</a>`
           : "";

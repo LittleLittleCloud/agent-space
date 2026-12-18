@@ -99,8 +99,15 @@ export const feedingPhoto = sqliteTable(
   {
     id: text("id").primaryKey(),
     spaceId: text("space_id").notNull(),
+    /** The photo, or the video. */
     blobId: text("blob_id").notNull(),
-    /** From the photo's EXIF when it has one, else the upload time; editable. */
+    /** "photo" or "video". */
+    media: text("media", { enum: ["photo", "video"] }).notNull().default("photo"),
+    /** A video's cover image, a frame the uploader's browser took; null when there is none. */
+    posterBlobId: text("poster_blob_id"),
+    /** A video's length, when known. */
+    durationMs: integer("duration_ms"),
+    /** From the photo's EXIF (a video's creation time) when it has one, else the upload time; editable. */
     takenAt: integer("taken_at", { mode: "timestamp_ms" }).notNull(),
     caption: text("caption"),
     /** A growth-guide "first time" item, e.g. first_roll. */

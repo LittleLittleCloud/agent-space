@@ -1,5 +1,6 @@
-// Feeding space type: the family album (grid by the baby's age, upload, full-size viewer, edit and delete).
-// Photos are platform blobs; this page uploads them to /api/spaces/:id/blobs and records them with add_photos.
+// Feeding space type: the family album (grid by the baby's age, upload, full-size viewer, edit, delete and download).
+// Photos and videos are platform blobs. Photos go to /api/spaces/:id/blobs in one request; videos go up in parts
+// (/blobs/uploads), with a cover frame this page takes itself. add_photos then records them.
 import { $, $$, LOCALE, clock, confirmDialog, esc, icon, openSheet, t, th, toast, toastError, tool } from "../lib.js";
 
 const f = (key, vars) => t(`types.feeding.${key}`, vars);
@@ -12,6 +13,12 @@ const MAX_PER_UPLOAD = 20;
 const SHRINK_OVER_BYTES = 15 * 1024 * 1024;
 const SHRINK_LONG_EDGE = 2560;
 const PAGE = 60;
+/** Same as the server's BLOB_LIMITS.videoBytes. */
+const MAX_VIDEO_MB = 500;
+/** Long edge of the cover frame taken from a video. */
+const POSTER_LONG_EDGE = 1600;
+/** The "Videos" chip in the filter row; every other value is a milestone key. */
+const VIDEOS = "__videos";
 
 const milestoneName = (key) => {
   const name = f(`milestone.${key}`);
@@ -69,17 +76,101 @@ async function prepare(file, timeZone) {
   }
 }
 
-async function uploadBlob(spaceId, body) {
-  const res = await fetch(`/api/spaces/${spaceId}/blobs`, {
-    method: "POST",
-    headers: { "content-type": body.type || "application/octet-stream" },
-    body,
-    credentials: "same-origin",
-  });
+async function send(url, init) {
+  const res = await fetch(url, { credentials: "same-origin", ...init });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? t("common.requestFailed", { status: res.status }));
+  if (!res.ok) {
+    const error = new Error(data?.error?.message ?? t("common.requestFailed", { status: res.status }));
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
+async function uploadBlob(spaceId, body) {
+  const data = await send(`/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { "content-type": body.type || "application/octet-stream" }, body });
   return data.blobId;
 }
+
+const isVideo = (file) => file.type.startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(file.name);
+
+/** Waits for `event` on `target`, failing after `ms`. */
+const once = (target, event, ms) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    target.addEventListener(event, () => (clearTimeout(timer), resolve()), { once: true });
+    target.addEventListener("error", () => (clearTimeout(timer), reject(new Error("decode"))), { once: true });
+  });
+
+/** A JPEG of a frame near the start of a video, for its cover; null when this browser can't decode it. */
+async function captureFrame(file) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  try {
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+    await once(video, "loadeddata", 10000);
+    const at = Math.min(0.5, (video.duration || 1) / 10);
+    if (at > 0 && Math.abs(video.currentTime - at) > 0.01) {
+      const seeked = once(video, "seeked", 10000);
+      video.currentTime = at;
+      await seeked;
+    }
+    if (!video.videoWidth || !video.videoHeight) return null;
+    const scale = Math.min(1, POSTER_LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  } catch {
+    return null;
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Uploads a video in parts; `onBytes(n)` is told as each part lands. Returns the staged blob. */
+async function uploadVideo(spaceId, file, onBytes) {
+  if (file.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error(f("album.videoTooBig", { mb: MAX_VIDEO_MB }));
+  const json = { "content-type": "application/json" };
+  const start = await send(`/api/spaces/${spaceId}/blobs/uploads`, { method: "POST", headers: json, body: JSON.stringify({ bytes: file.size }) });
+  const base = `/api/spaces/${spaceId}/blobs/uploads/${start.blobId}`;
+  const parts = [];
+  for (let n = 1; n <= start.parts; n++) {
+    const chunk = file.slice((n - 1) * start.partBytes, Math.min(file.size, n * start.partBytes));
+    // A dropped connection on a phone shouldn't lose the whole video: retry the part.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const part = await send(`${base}/parts/${n}?uploadId=${encodeURIComponent(start.uploadId)}`, {
+          method: "PUT",
+          headers: { "content-type": "application/octet-stream" },
+          body: chunk,
+        });
+        parts.push({ partNumber: part.partNumber, etag: part.etag });
+        break;
+      } catch (error) {
+        if (attempt >= 3 || (error.status && error.status < 500)) throw error;
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
+    }
+    onBytes(chunk.size);
+  }
+  return send(`${base}/complete`, { method: "POST", headers: json, body: JSON.stringify({ uploadId: start.uploadId, parts }) });
+}
+
+/** "1:05" of a length in ms. */
+const duration = (ms) => {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60));
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+};
 
 /** Runs `work` over items, `limit` at a time; returns { value } or { error } per item, in order. */
 async function pool(items, limit, work) {
@@ -112,7 +203,7 @@ export function renderAlbum(ctx) {
   const canEdit = (photo) => photo.uploadedByYou || isAdmin;
 
   const picker = (cls, label) =>
-    `<label class="btn ${cls} al-pick">${icon("plus", 18)}<span>${esc(label)}</span><input type="file" accept="image/*" multiple hidden data-pick /></label>`;
+    `<label class="btn ${cls} al-pick">${icon("plus", 18)}<span>${esc(label)}</span><input type="file" accept="image/*,video/*" multiple hidden data-pick /></label>`;
   root.innerHTML = `<div class="stack">
     <div class="page-head"><div><h1>${fh("view.album")}</h1><p class="sub">${fh("album.subtitle")}</p></div>
       ${canWrite ? picker("", f("album.upload")) : ""}</div>
@@ -130,12 +221,13 @@ export function renderAlbum(ctx) {
   let busy = false;
 
   async function fetchPage(after, limit = PAGE) {
-    return tool(spaceId, "list_photos", { limit, ...(after ? { cursor: after } : {}), ...(filter ? { milestoneKey: filter } : {}) });
+    const by = filter === VIDEOS ? { media: "video" } : filter ? { milestoneKey: filter } : {};
+    return tool(spaceId, "list_photos", { limit, ...(after ? { cursor: after } : {}), ...by });
   }
 
   function drawFilter() {
     const box = $("#al-filter");
-    const options = [[null, f("album.all")], ...milestoneKeys.map((k) => [k, milestoneName(k)])];
+    const options = [[null, f("album.all")], [VIDEOS, f("album.videos")], ...milestoneKeys.map((k) => [k, milestoneName(k)])];
     box.innerHTML = options
       .map(([key, label]) => `<button type="button" role="radio" class="chip" data-key="${esc(key ?? "")}" aria-checked="${key === filter}">${esc(label)}</button>`)
       .join("");
@@ -161,8 +253,11 @@ export function renderAlbum(ctx) {
           current = { ...g, cells: [] };
           sections.push(current);
         }
-        current.cells.push(`<button type="button" class="al-cell" data-i="${i}" aria-label="${esc([p.caption, longDate(p.takenAt)].filter(Boolean).join(" · "))}">
-          <img src="${esc(p.urls.thumb)}" alt="" loading="lazy" decoding="async" />
+        const video = p.media === "video";
+        const label = [video ? f("album.video") : "", p.caption, longDate(p.takenAt)].filter(Boolean).join(" · ");
+        current.cells.push(`<button type="button" class="al-cell" data-i="${i}" aria-label="${esc(label)}">
+          ${p.urls.thumb ? `<img src="${esc(p.urls.thumb)}" alt="" loading="lazy" decoding="async" />` : `<span class="al-noposter">${icon("play", 30)}</span>`}
+          ${video ? `<span class="al-play">${icon("play", 12)}${p.durationMs ? esc(duration(p.durationMs)) : ""}</span>` : ""}
           ${p.milestoneKey ? `<span class="al-badge">${esc(milestoneName(p.milestoneKey))}</span>` : ""}</button>`);
       });
       grid.innerHTML = sections
@@ -213,12 +308,33 @@ export function renderAlbum(ctx) {
     if (files.length > MAX_PER_UPLOAD) toast(f("album.tooMany", { n: MAX_PER_UPLOAD }));
     const chosen = files.slice(0, MAX_PER_UPLOAD);
     let done = 0;
-    progress(f("album.uploading", { done, n: chosen.length }));
+    // Videos can take minutes: show how much of all the chosen files has gone up.
+    const total = chosen.reduce((n, file) => n + file.size, 0);
+    let sent = 0;
+    const hasVideo = chosen.some(isVideo);
+    const report = () =>
+      progress(hasVideo ? f("album.uploadingPct", { done, n: chosen.length, pct: Math.min(99, Math.floor((sent / total) * 100)) }) : f("album.uploading", { done, n: chosen.length }));
+    report();
     try {
       const results = await pool(chosen, 3, async (file) => {
+        if (isVideo(file)) {
+          const poster = await captureFrame(file);
+          const posterBlobId = poster ? await uploadBlob(spaceId, poster).catch(() => null) : null;
+          const view = await uploadVideo(spaceId, file, (n) => {
+            sent += n;
+            report();
+          });
+          done++;
+          report();
+          // A file without a recorded time (WebM, some exports) is dated by when it was saved.
+          const takenAt = !view.takenAt && file.lastModified ? spaceLocal(file.lastModified, space.timezone) : undefined;
+          return { blobId: view.blobId, ...(posterBlobId ? { posterBlobId } : {}), ...(takenAt ? { takenAt } : {}) };
+        }
         const { body, takenAt } = await prepare(file, space.timezone);
         const blobId = await uploadBlob(spaceId, body);
-        progress(f("album.uploading", { done: ++done, n: chosen.length }));
+        sent += file.size;
+        done++;
+        report();
         return { blobId, ...(takenAt ? { takenAt } : {}) };
       });
       const ok = results.filter((r) => r.value).map((r) => r.value);
@@ -270,6 +386,7 @@ export function renderAlbum(ctx) {
     dialog.className = "al-viewer";
     dialog.innerHTML = `<div class="al-stage">
         <img alt="" />
+        <video controls playsinline preload="metadata" hidden></video>
         <button type="button" class="al-nav prev" aria-label="${fh("album.prev")}">${icon("chevronRight", 26)}</button>
         <button type="button" class="al-nav next" aria-label="${fh("album.next")}">${icon("chevronRight", 26)}</button>
         <button type="button" class="icon-btn al-close" aria-label="${th("common.close")}">${icon("close", 20)}</button>
@@ -277,13 +394,31 @@ export function renderAlbum(ctx) {
       <div class="al-info" aria-live="polite"></div>`;
     document.body.append(dialog);
     const img = $("img", dialog);
+    const player = $("video", dialog);
     const info = $(".al-info", dialog);
+    const stopVideo = () => {
+      player.pause();
+      player.removeAttribute("src");
+      player.removeAttribute("poster");
+      player.load();
+    };
 
     const show = (i) => {
       index = (i + photos.length) % photos.length;
       const p = photos[index];
-      img.src = p.urls.display;
-      img.alt = p.caption ?? "";
+      const video = p.media === "video";
+      stopVideo();
+      img.hidden = video;
+      player.hidden = !video;
+      if (video) {
+        if (p.urls.display) player.poster = p.urls.display;
+        player.src = p.urls.video;
+        player.setAttribute("aria-label", p.caption ?? f("album.video"));
+        img.removeAttribute("src");
+      } else {
+        img.src = p.urls.display;
+        img.alt = p.caption ?? "";
+      }
       $(".prev", dialog).hidden = $(".next", dialog).hidden = photos.length < 2;
       info.innerHTML = `<div class="spread">
           <div class="stack-sm" style="gap:2px;min-width:0">
@@ -294,24 +429,27 @@ export function renderAlbum(ctx) {
         </div>
         ${p.milestoneKey ? `<span class="chip ok">${esc(milestoneName(p.milestoneKey))}</span>` : ""}
         ${p.caption ? `<p class="al-caption">${esc(p.caption)}</p>` : ""}
-        ${
-          canEdit(p)
-            ? `<div class="row"><button type="button" class="btn sm secondary" data-edit>${fh("album.edit")}</button>
-                <button type="button" class="btn sm danger" data-delete>${icon("trash", 16)}${fh("album.delete")}</button></div>`
-            : ""
-        }`;
+        <div class="row">
+          <a class="btn sm secondary" href="${esc(p.urls.download)}" download>${icon("download", 16)}${fh("album.download")}</a>
+          ${
+            canEdit(p)
+              ? `<button type="button" class="btn sm secondary" data-edit>${fh("album.edit")}</button>
+                <button type="button" class="btn sm danger" data-delete>${icon("trash", 16)}${fh(video ? "album.deleteVideo" : "album.delete")}</button>`
+              : ""
+          }
+        </div>`;
       $("[data-edit]", info)?.addEventListener("click", () => editPhoto(p));
       $("[data-delete]", info)?.addEventListener("click", () => deletePhoto(p));
       // Warm the neighbours so swiping feels instant.
       for (const n of [index - 1, index + 1]) {
         const q = photos[(n + photos.length) % photos.length];
-        if (q) new Image().src = q.urls.display;
+        if (q?.urls.display) new Image().src = q.urls.display;
       }
     };
 
     const editPhoto = (p) => {
       openSheet({
-        title: f("album.editTitle"),
+        title: f(p.media === "video" ? "album.editTitleVideo" : "album.editTitle"),
         submitLabel: f("album.save"),
         body: `<label class="field">${fh("album.caption")}<textarea name="caption" rows="3" maxlength="500" placeholder="${fh("album.captionPlaceholder")}">${esc(p.caption ?? "")}</textarea></label>
           <label class="field">${fh("album.takenAt")}<input type="datetime-local" name="takenAt" value="${esc(p.takenAt.replace(" ", "T"))}" required /></label>
@@ -339,12 +477,14 @@ export function renderAlbum(ctx) {
     };
 
     const deletePhoto = async (p) => {
-      if (!(await confirmDialog({ title: f("album.delete"), body: f("album.deleteConfirm"), confirmLabel: t("common.delete"), danger: true }))) return;
+      const video = p.media === "video";
+      const title = f(video ? "album.deleteVideo" : "album.delete");
+      if (!(await confirmDialog({ title, body: f(video ? "album.deleteVideoConfirm" : "album.deleteConfirm"), confirmLabel: t("common.delete"), danger: true }))) return;
       try {
         await tool(spaceId, "delete_photo", { photoId: p.id });
         dialog.close();
         await reload();
-        toast(f("album.deleted"), { action: t("common.undo"), onAction: undo });
+        toast(f(video ? "album.deletedVideo" : "album.deleted"), { action: t("common.undo"), onAction: undo });
       } catch (error) {
         toastError(error);
       }
@@ -354,7 +494,8 @@ export function renderAlbum(ctx) {
     $(".next", dialog).addEventListener("click", () => show(index + 1));
     $(".al-close", dialog).addEventListener("click", () => dialog.close());
     dialog.addEventListener("keydown", (e) => {
-      if (e.target.closest?.("input, textarea, select")) return;
+      // Arrow keys on the player seek it.
+      if (e.target.closest?.("input, textarea, select, video")) return;
       if (e.key === "ArrowLeft") show(index - 1);
       if (e.key === "ArrowRight") show(index + 1);
     });
@@ -363,6 +504,8 @@ export function renderAlbum(ctx) {
     let startY = null;
     const stage = $(".al-stage", dialog);
     stage.addEventListener("pointerdown", (e) => {
+      // Dragging on the player scrubs it rather than turning the page.
+      if (e.target === player) return;
       startX = e.clientX;
       startY = e.clientY;
     });
@@ -373,7 +516,10 @@ export function renderAlbum(ctx) {
       startX = null;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) show(index + (dx < 0 ? 1 : -1));
     });
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => {
+      stopVideo();
+      dialog.remove();
+    });
     show(index);
     dialog.showModal();
   }
