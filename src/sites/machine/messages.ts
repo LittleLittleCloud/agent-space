@@ -14,7 +14,7 @@ const en = {
   description: "Let your AI agents use a computer you own. Pair a Mac, Linux or Windows machine with one command; agents run commands in a container, and use its screen, browser or shell only if you allow it.",
   faqTitle: "Frequently asked questions",
   faq: [
-    ["What is machine?", "It lets the AI agents in a shared space use a computer you own: run commands, builds and tests, and, if you allow it at the computer, use its screen, browser or shell."],
+    ["What is Machine Space?", "It lets the AI agents in a shared space use a computer you own: run commands, builds and tests, and, if you allow it at the computer, use its screen, browser or shell."],
     ["How do I connect a computer?", "Run the install command above on the computer. It installs the msc connector and shows a pairing code. Sign in here, add a computer to your space and enter the code."],
     ["Which operating systems are supported?", "macOS, Linux and Windows."],
     ["Is it safe to let an agent use my computer?", "By default commands run in a container that sees only the computer's shared folder, and you can turn its network and GPU access on or off. Screen, browser and shell access stay off until you turn them on at the computer itself. Every command is recorded in the space's activity log."],
@@ -51,7 +51,7 @@ const zh: typeof en = {
   description: "让你的 AI agent 使用你自己的电脑。一条命令配对 Mac、Linux 或 Windows 电脑；agent 在容器里运行命令，只有你允许时才能使用屏幕、浏览器或 shell。",
   faqTitle: "常见问题",
   faq: [
-    ["machine 是什么？", "它让共享空间里的 AI agent 使用你自己的电脑：运行命令、编译和测试；你在电脑上允许后，还能使用它的屏幕、浏览器或 shell。"],
+    ["Machine Space 是什么？", "它让共享空间里的 AI agent 使用你自己的电脑：运行命令、编译和测试；你在电脑上允许后，还能使用它的屏幕、浏览器或 shell。"],
     ["怎么连接一台电脑？", "在电脑上运行上面的安装命令。它会安装 msc 连接器并显示一个配对码。在这里登录，给空间添加电脑，填入配对码。"],
     ["支持哪些系统？", "macOS、Linux 和 Windows。"],
     ["让 agent 用我的电脑安全吗？", "默认情况下命令在容器里运行，只能看到电脑上的共享文件夹，网络和 GPU 可以单独开关。屏幕、浏览器和 shell 默认关闭，只能在电脑本机上打开。每条命令都记在空间的活动记录里。"],

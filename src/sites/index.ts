@@ -27,7 +27,7 @@ const SITES: Record<SiteId, SiteInfo> = {
   agentspace: { brand: { en: "Agent Space", "zh-CN": "Agent Space" }, mark: "A", manifest: "/manifest.webmanifest", icon: "/icon.svg" },
   feed: { brand: { en: "Baby Log", "zh-CN": "宝宝日志" }, mark: "B", manifest: "/feed/manifest.webmanifest", icon: "/feed/icon.svg" },
   machine: {
-    brand: { en: "machine", "zh-CN": "machine" },
+    brand: { en: "Machine Space", "zh-CN": "Machine Space" },
     mark: ">_",
     manifest: "/machine/manifest.webmanifest",
     icon: "/machine/icon.svg",

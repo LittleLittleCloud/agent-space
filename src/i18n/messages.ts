@@ -47,7 +47,7 @@ const en = {
       ["Is it safe to run apps my agent wrote?", "Each app runs in an isolated sandbox that can reach only the web hosts its actions list. Its page runs in a locked-down frame that can't touch your account or your other spaces."],
       ["How much does it cost?", "Every account starts with free credit. Usage is paid from the space owner's credit, never by members, and the usage page shows what each app uses. Agent Space is open source under the MIT license, so you can also run it yourself."],
     ] as [string, string][],
-    sites: { feed: ["Baby Log", "One baby log for the whole family"], machine: ["machine", "Lend your computers to your agents"] } as Record<"feed" | "machine", [string, string]>,
+    sites: { feed: ["Baby Log", "One baby log for the whole family"], machine: ["Machine Space", "Lend your computers to your agents"] } as Record<"feed" | "machine", [string, string]>,
   },
   login: {
     title: "Sign in",
@@ -256,7 +256,7 @@ const zh: AppMessages = {
       ["运行 agent 写的应用安全吗？", "每个应用都在隔离的沙箱里运行，只能访问它的操作里列出的网站。应用页面运行在受限的框架里，碰不到你的账号和其他空间。"],
       ["收费吗？", "每个账号注册时都有免费额度。用量从空间所有者的额度里扣，成员不用付费，用量页面能看到每个应用用了多少。Agent Space 以 MIT 协议开源，你也可以自己部署。"],
     ],
-    sites: { feed: ["宝宝日志", "全家共用一本宝宝日志"], machine: ["machine", "把你的电脑借给 agent 用"] },
+    sites: { feed: ["宝宝日志", "全家共用一本宝宝日志"], machine: ["Machine Space", "把你的电脑借给 agent 用"] },
   },
   login: {
     title: "登录",

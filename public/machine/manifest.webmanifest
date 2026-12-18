@@ -1,6 +1,6 @@
 {
-  "name": "machine",
-  "short_name": "machine",
+  "name": "Machine Space",
+  "short_name": "Machine Space",
   "start_url": "/spaces",
   "scope": "/",
   "display": "standalone",

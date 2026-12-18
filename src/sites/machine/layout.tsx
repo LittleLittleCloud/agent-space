@@ -59,7 +59,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
             </span>
           </header>
           <div class="term-prompt">
-            <span class="p-user">{who}@machine</span>
+            <span class="p-user">{who}@machine-space</span>
             <span class="p-sep">:</span>
             <span class="p-path">
               <a href="/spaces">~/spaces</a>
