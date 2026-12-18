@@ -11,6 +11,7 @@ import { PRIVACY } from "./privacy";
 import { RELEASES } from "./releases";
 import { spaceTypes } from "./spaces/registry";
 import { SITE, brandOf, site } from "./sites";
+import { Faq } from "./sites/faq";
 import { FeedHome } from "./sites/feed/home";
 import { MachineHome } from "./sites/machine/home";
 import { MachineLayout } from "./sites/machine/layout";
@@ -31,7 +32,7 @@ function clientStrings(locale: Locale): Record<string, string> {
 }
 
 /** JSON inside <script type="application/json"> must not be able to close the tag. */
-const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+export const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
 /** Stroke icons (24×24, currentColor). public/icons.js has the browser's copy. */
 const ICON_PATHS: Record<string, string> = {
@@ -169,13 +170,22 @@ const Brand: FC<{ locale: Locale; href: string }> = ({ locale, href }) => (
   <a class="brand" href={href}><span class="brand-mark">{site.mark}</span>{brandOf(locale)}</a>
 );
 
-export type LayoutProps = { locale: Locale; title: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+export type LayoutProps = { locale: Locale; title: string; description?: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
 
-export const Head: FC<{ locale: Locale; title: string }> = ({ locale, title }) => (
+export const Head: FC<{ locale: Locale; title: string; description?: string | undefined }> = ({ locale, title, description }) => (
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{`${title} · ${brandOf(locale)}`}</title>
+    {description ? (
+      <>
+        <meta name="description" content={description} />
+        <meta property="og:title" content={`${title} · ${brandOf(locale)}`} />
+        <meta property="og:description" content={description} />
+        <meta property="og:site_name" content={brandOf(locale)} />
+        <meta property="og:type" content="website" />
+      </>
+    ) : null}
     <link rel="manifest" href={site.manifest} />
     {site.themeColor ? (
       <meta name="theme-color" content={site.themeColor} />
@@ -210,13 +220,13 @@ export const Footer: FC<{ locale: Locale }> = ({ locale }) => (
 
 export const Layout: FC<LayoutProps> = (props) => {
   if (SITE === "machine") return <MachineLayout {...props} />;
-  const { locale, title, user, page, nav, narrow, data, children } = props;
+  const { locale, title, description, user, page, nav, narrow, data, children } = props;
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   if (!user) {
     return (
       <html lang={locale}>
-        <Head locale={locale} title={title} />
+        <Head locale={locale} title={title} description={description} />
         <body data-page={page ?? ""} class="plain" {...dataAttrs}>
           <header class="plain-top">
             <Brand locale={locale} href="/" />
@@ -239,7 +249,7 @@ export const Layout: FC<LayoutProps> = (props) => {
   const hasTabs = inSpace || items.some((item) => item.id === shell.current);
   return (
     <html lang={locale}>
-      <Head locale={locale} title={title} />
+      <Head locale={locale} title={title} description={description} />
       <body data-page={page ?? ""} class={hasTabs ? "has-tabbar" : ""} {...dataAttrs}>
         <div class="shell">
           <aside class="sidebar">
@@ -307,7 +317,7 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
   const stepIcons = [["chat", "k-sleep"], ["rocket", "k-feed"], ["share", "k-diaper"]] as const;
   const totalVotes = m.vote.options.reduce((sum, [, n]) => sum + n, 0) || 1;
   return (
-    <Layout locale={locale} title={m.title}>
+    <Layout locale={locale} title={m.title} description={m.description}>
       <section class="hero">
         <h1>{m.heading}</h1>
         <div><a class="btn lg" href="/login">{m.cta}</a></div>
@@ -342,6 +352,18 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
         </div>
       </div>
       <p class="small muted" style="margin-top:24px"><a href="/agents">{m.connect}</a></p>
+      <Faq title={m.faqTitle} items={m.faq} />
+      <section class="other-sites">
+        <p class="small muted">{m.sitesTitle}</p>
+        <div class="other-sites-list">
+          {(["feed", "machine"] as const).map((key) => (
+            <a class="other-site" href={`https://${key}.littlelittlecloud.com`}>
+              <img src={`/${key}/icon.svg`} alt="" width={28} height={28} />
+              <span><strong>{m.sites[key][0]}</strong><small class="muted">{m.sites[key][1]}</small></span>
+            </a>
+          ))}
+        </div>
+      </section>
     </Layout>
   );
 };
