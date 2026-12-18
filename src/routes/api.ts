@@ -8,7 +8,7 @@ import { pushSubscription } from "../db/schema";
 import { invitationEmail, sendEmail } from "../email";
 import { localeFromHeaders } from "../i18n";
 import type { Env } from "../env";
-import { findReadableBlob, uploadBlob } from "../platform/blobs";
+import { completeVideoUpload, findReadableBlob, putVideoPart, startVideoUpload, uploadBlob } from "../platform/blobs";
 import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
@@ -51,6 +51,8 @@ api.onError((error, c) => {
 });
 
 const UPLOAD_PATH = /^\/api\/spaces\/[^/]+\/blobs$/;
+/** One part of a video uploaded in parts: raw bytes too. */
+const PART_PATH = /^\/api\/spaces\/[^/]+\/blobs\/uploads\/[^/]+\/parts\/\d+$/;
 
 // Session required; state-changing requests must be same-origin JSON (no form-based CSRF).
 // File uploads cannot be JSON, so they must carry a matching Origin instead.
@@ -58,7 +60,7 @@ api.use("*", async (c, next) => {
   if (c.req.method !== "GET" && c.req.method !== "HEAD") {
     const origin = c.req.header("origin");
     const sameOrigin = origin === new URL(c.env.APP_URL).origin;
-    const upload = c.req.method === "POST" && UPLOAD_PATH.test(c.req.path);
+    const upload = (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path)) || (c.req.method === "PUT" && PART_PATH.test(c.req.path));
     const json = c.req.header("content-type")?.startsWith("application/json");
     if (upload ? !sameOrigin : !json || (origin && !sameOrigin)) {
       return c.json({ error: { code: "forbidden", message: upload ? "Same-origin uploads only" : "Same-origin JSON requests only" } }, 403);
@@ -185,17 +187,94 @@ api.post("/spaces/:spaceId/blobs", async (c) => {
   return c.json(view, 201);
 });
 
+/** A video too big for one request: see startVideoUpload. JSON { bytes } in, { blobId, uploadId, partBytes, parts } out. */
+api.post("/spaces/:spaceId/blobs/uploads", async (c) => {
+  const { space, actor } = await member(c);
+  return c.json(await startVideoUpload(c.env, space, actor, requireSpaceType(space.type).blobs?.kinds ?? [], await body(c)), 201);
+});
+
+api.put("/spaces/:spaceId/blobs/uploads/:blobId/parts/:partNumber", async (c) => {
+  const { space, actor } = await member(c);
+  const length = c.req.header("content-length");
+  const part = await putVideoPart(c.env, space, actor, {
+    blobId: c.req.param("blobId"),
+    uploadId: c.req.query("uploadId"),
+    partNumber: c.req.param("partNumber"),
+    body: c.req.raw.body,
+    contentLength: length === undefined ? null : Number(length),
+  });
+  return c.json(part);
+});
+
+/** JSON { uploadId, parts: [{ partNumber, etag }] } in, the staged blob out. */
+api.post("/spaces/:spaceId/blobs/uploads/:blobId/complete", async (c) => {
+  const { space, actor } = await member(c);
+  const input = await body(c);
+  return c.json(await completeVideoUpload(c.env, space, actor, { blobId: c.req.param("blobId"), uploadId: input.uploadId, parts: input.parts }), 201);
+});
+
+/** "bytes=a-b", "bytes=a-" or "bytes=-n" of a file of `size` bytes; null for none or one this route does not serve (several ranges). */
+function parseRange(header: string | undefined, size: number): { offset: number; length: number } | "unsatisfiable" | null {
+  const m = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null;
+  if (!m || (!m[1] && !m[2])) return null;
+  let start: number;
+  let end: number;
+  if (!m[1]) {
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  }
+  if (start >= size || end < start) return "unsatisfiable";
+  return { offset: start, length: end - start + 1 };
+}
+
+const EXTENSIONS: Record<string, string> = {
+  "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+  "audio/mp4": "m4a",
+  "audio/mpeg": "mp3",
+  "audio/webm": "webm",
+  "audio/ogg": "ogg",
+  "application/pdf": "pdf",
+};
+
 api.get("/spaces/:spaceId/blobs/:blobId/:variant", async (c) => {
   const { space, actor } = await member(c);
   const found = await findReadableBlob(c.env, space.id, actor, c.req.param("blobId"), c.req.param("variant"));
+  // ?download=1 saves the file instead of showing it.
+  const disposition =
+    c.req.query("download") === undefined ? "inline" : `attachment; filename="${found.view.blobId.slice(0, 8)}.${EXTENSIONS[found.mime] ?? "bin"}"`;
   // A blob never changes, so only the viewer's own browser may cache it, for good.
   const headers = new Headers({
     "content-type": found.mime,
     "cache-control": "private, max-age=31536000, immutable",
     etag: found.etag,
-    "content-disposition": "inline",
+    "content-disposition": disposition,
+    "accept-ranges": "bytes",
   });
   if (c.req.header("if-none-match") === found.etag) return new Response(null, { status: 304, headers });
+  // Video players (Safari's above all) read in ranges.
+  const rangeHeader = c.req.header("range");
+  if (rangeHeader) {
+    const head = await c.env.BLOBS.head(found.key);
+    if (!head) throw new SpaceError("not_found", "File not found");
+    const range = parseRange(rangeHeader, head.size);
+    if (range === "unsatisfiable") {
+      headers.set("content-range", `bytes */${head.size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    if (range) {
+      const object = await c.env.BLOBS.get(found.key, { range });
+      if (!object) throw new SpaceError("not_found", "File not found");
+      headers.set("content-length", String(range.length));
+      headers.set("content-range", `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`);
+      return new Response(object.body, { status: 206, headers });
+    }
+  }
   const object = await c.env.BLOBS.get(found.key);
   if (!object) throw new SpaceError("not_found", "File not found");
   headers.set("content-length", String(object.size));

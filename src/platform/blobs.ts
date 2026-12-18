@@ -33,6 +33,12 @@ export const BLOB_LIMITS = {
   imageBytes: 20 * MB,
   audioBytes: 10 * MB,
   documentBytes: 10 * MB,
+  /** A video uploaded in parts (startVideoUpload). */
+  videoBytes: 500 * MB,
+  /** A video sent in one request or inline by an agent; larger ones go in parts. */
+  wholeVideoBytes: 20 * MB,
+  /** Size of every part but the last. R2 wants at least 5 MB; a Worker reads each part into memory. */
+  videoPartBytes: 16 * MB,
   /** Sum of stored variants per space. */
   spaceQuotaBytes: 5 * 1024 * MB,
   /** Per user, across spaces. */
@@ -94,29 +100,196 @@ function toView(row: BlobRow): BlobView {
 // ---------------------------------------------------------------------------
 
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
-const MP4_AUDIO_BRANDS = new Set(["M4A ", "M4B ", "mp42", "isom", "iso5", "iso6", "dash"]);
+const MP4_AUDIO_BRANDS = new Set(["M4A ", "M4B ", "M4P ", "F4A "]);
+/** Brands only video files carry. */
+const MP4_VIDEO_BRANDS = new Set(["qt  ", "M4V ", "M4VP", "M4VH", "avc1", "3gp4", "3gp5", "3gp6", "3g2a", "F4V "]);
+/** Brands any ISO media file may carry: the tracks decide. */
+const MP4_GENERIC_BRANDS = new Set(["mp41", "mp42", "isom", "iso2", "iso4", "iso5", "iso6", "dash", "mmp4", "MSNV"]);
 
+const asciiAt = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+
+function indexOfAscii(bytes: Uint8Array, text: string, from = 0): number {
+  const first = text.charCodeAt(0);
+  outer: for (let i = bytes.indexOf(first, from); i !== -1 && i + text.length <= bytes.length; i = bytes.indexOf(first, i + 1)) {
+    for (let j = 1; j < text.length; j++) if (bytes[i + j] !== text.charCodeAt(j)) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+/** Handler types of the tracks found in these bytes ("vide", "soun"), from each hdlr box. */
+function mp4Handlers(bytes: Uint8Array): Set<string> {
+  const found = new Set<string>();
+  for (let i = indexOfAscii(bytes, "hdlr"); i !== -1 && i + 16 <= bytes.length; i = indexOfAscii(bytes, "hdlr", i + 4)) found.add(asciiAt(bytes, i + 12, i + 16));
+  return found;
+}
+
+/** A WebM file with a video track: its codec ids are plain text in the header. */
+const webmHasVideo = (bytes: Uint8Array) => ["V_VP8", "V_VP9", "V_AV1", "V_MPEG4"].some((codec) => indexOfAscii(bytes.subarray(0, 4 * MB), codec) !== -1);
+
+function ftypBrands(bytes: Uint8Array): string[] | null {
+  if (bytes.length < 12 || asciiAt(bytes, 4, 8) !== "ftyp") return null;
+  const boxSize = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+  const end = Math.min(boxSize, bytes.length, 256);
+  const brands = [asciiAt(bytes, 8, 12)];
+  for (let o = 16; o + 4 <= end; o += 4) brands.push(asciiAt(bytes, o, o + 4));
+  return brands;
+}
+
+/** MIME type of an MP4 or QuickTime file. */
+const mp4Mime = (brands: string[]) => (brands[0] === "qt  " ? "video/quicktime" : "video/mp4");
+
+/**
+ * The type of a whole file. An MP4 with only generic brands is a video when it
+ * has a video track, else audio; a WebM likewise by its codecs.
+ */
 export function sniff(bytes: Uint8Array): { kind: BlobKind; mime: string } | null {
-  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  const ascii = (from: number, to: number) => asciiAt(bytes, from, to);
   const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
   if (bytes.length < 12) return null;
   if (starts(0xff, 0xd8, 0xff)) return { kind: "image", mime: "image/jpeg" };
   if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { kind: "image", mime: "image/png" };
   if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { kind: "image", mime: "image/webp" };
-  if (ascii(4, 8) === "ftyp") {
-    const boxSize = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
-    const end = Math.min(boxSize, bytes.length, 256);
-    const brands = [ascii(8, 12)];
-    for (let o = 16; o + 4 <= end; o += 4) brands.push(ascii(o, o + 4));
+  const brands = ftypBrands(bytes);
+  if (brands) {
     if (brands.some((b) => HEIC_BRANDS.has(b))) return { kind: "image", mime: "image/heic" };
     if (brands.some((b) => MP4_AUDIO_BRANDS.has(b))) return { kind: "audio", mime: "audio/mp4" };
+    const video = { kind: "video" as const, mime: mp4Mime(brands) };
+    if (brands.some((b) => MP4_VIDEO_BRANDS.has(b))) return video;
+    if (brands.some((b) => MP4_GENERIC_BRANDS.has(b))) return mp4Handlers(bytes).has("vide") ? video : { kind: "audio", mime: "audio/mp4" };
     return null;
   }
   if (ascii(0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0)) return { kind: "audio", mime: "audio/mpeg" };
-  if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { kind: "audio", mime: "audio/webm" };
+  if (starts(0x1a, 0x45, 0xdf, 0xa3)) return webmHasVideo(bytes) ? { kind: "video", mime: "video/webm" } : { kind: "audio", mime: "audio/webm" };
   if (ascii(0, 4) === "OggS") return { kind: "audio", mime: "audio/ogg" };
   if (ascii(0, 5) === "%PDF-") return { kind: "document", mime: "application/pdf" };
   return null;
+}
+
+/**
+ * The start of a video uploaded in parts: an MP4/QuickTime or WebM container
+ * that is not an image or audio-only by its brands. Whether an MP4 has a video
+ * track is checked once the whole file is in (its index may be at the end).
+ */
+export function sniffVideoStart(head: Uint8Array): { mime: string; container: "mp4" | "webm" } | null {
+  const brands = ftypBrands(head);
+  if (brands) {
+    if (brands.some((b) => HEIC_BRANDS.has(b) || MP4_AUDIO_BRANDS.has(b))) return null;
+    if (!brands.some((b) => MP4_VIDEO_BRANDS.has(b) || MP4_GENERIC_BRANDS.has(b))) return null;
+    return { mime: mp4Mime(brands), container: "mp4" };
+  }
+  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3 && webmHasVideo(head)) return { mime: "video/webm", container: "webm" };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Video metadata: size, length and creation time from an MP4/QuickTime index
+// ---------------------------------------------------------------------------
+
+/** Reads `length` bytes at `offset` (fewer at the end of the file). */
+type ReadAt = (offset: number, length: number) => Promise<Uint8Array>;
+
+export type VideoInfo = { hasVideo: boolean; width: number | null; height: number | null; durationMs: number | null; takenAt: Date | null };
+
+/** The moov box (the index) is read whole; a bigger one is not worth reading for display metadata. */
+const MAX_MOOV_BYTES = 16 * MB;
+/** Seconds from 1904-01-01 (QuickTime's epoch) to 1970-01-01. */
+const QT_EPOCH_OFFSET_S = 2_082_844_800;
+
+type Box = { type: string; start: number; end: number };
+
+/** The boxes directly inside bytes[from, to). */
+function boxesIn(bytes: Uint8Array, from: number, to: number): Box[] {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const boxes: Box[] = [];
+  for (let o = from; o + 8 <= to; ) {
+    let size = dv.getUint32(o);
+    let header = 8;
+    if (size === 1) {
+      if (o + 16 > to) break;
+      size = Number(dv.getBigUint64(o + 8));
+      header = 16;
+    } else if (size === 0) size = to - o;
+    if (size < header || o + size > to) break;
+    boxes.push({ type: asciiAt(bytes, o + 4, o + 8), start: o + header, end: o + size });
+    o += size;
+  }
+  return boxes;
+}
+
+/** Parses the moov box: the movie's length and creation time, and the first video track's display size. */
+function parseMoov(moov: Uint8Array, header: number, now: Date): VideoInfo {
+  const dv = new DataView(moov.buffer, moov.byteOffset, moov.byteLength);
+  const top = boxesIn(moov, header, moov.length);
+  const child = (box: Box, type: string) => boxesIn(moov, box.start, box.end).find((b) => b.type === type);
+  const info: VideoInfo = { hasVideo: false, width: null, height: null, durationMs: null, takenAt: null };
+
+  const mvhd = top.find((b) => b.type === "mvhd");
+  if (mvhd && mvhd.end - mvhd.start >= 32) {
+    const v1 = moov[mvhd.start] === 1;
+    const created = v1 ? Number(dv.getBigUint64(mvhd.start + 4)) : dv.getUint32(mvhd.start + 4);
+    const timescale = dv.getUint32(mvhd.start + (v1 ? 20 : 12));
+    const duration = v1 ? Number(dv.getBigUint64(mvhd.start + 24)) : dv.getUint32(mvhd.start + 16);
+    if (timescale > 0 && duration > 0) info.durationMs = Math.round((duration / timescale) * 1000);
+    // QuickTime stores UTC. Cameras without a clock write 0 or a date in 1904/1970.
+    const takenAt = new Date((created - QT_EPOCH_OFFSET_S) * 1000);
+    if (takenAt.getUTCFullYear() >= 2000 && takenAt.getTime() <= now.getTime() + 24 * HOUR) info.takenAt = takenAt;
+  }
+
+  for (const trak of top.filter((b) => b.type === "trak")) {
+    const mdia = child(trak, "mdia");
+    const hdlr = mdia && child(mdia, "hdlr");
+    if (!hdlr || hdlr.end - hdlr.start < 12 || asciiAt(moov, hdlr.start + 8, hdlr.start + 12) !== "vide") continue;
+    info.hasVideo = true;
+    const tkhd = child(trak, "tkhd");
+    if (tkhd) {
+      const v1 = moov[tkhd.start] === 1;
+      const matrix = tkhd.start + (v1 ? 52 : 40);
+      const size = matrix + 36;
+      if (size + 8 <= tkhd.end) {
+        const width = Math.round(dv.getUint32(size) / 65536);
+        const height = Math.round(dv.getUint32(size + 4) / 65536);
+        // A phone held upright records landscape frames and a 90° rotation in the matrix.
+        const rotated = dv.getInt32(matrix) === 0 && dv.getInt32(matrix + 16) === 0;
+        if (width && height) [info.width, info.height] = rotated ? [height, width] : [width, height];
+      }
+    }
+    break;
+  }
+  return info;
+}
+
+/** Finds and parses the index of an MP4/QuickTime file of `size` bytes, wherever it is. Null when there is none to read. */
+export async function readMp4Info(read: ReadAt, size: number, now = new Date()): Promise<VideoInfo | null> {
+  let offset = 0;
+  for (let boxes = 0; offset + 8 <= size && boxes < 64; boxes++) {
+    const head = await read(offset, 16);
+    if (head.length < 8) return null;
+    const dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    const small = dv.getUint32(0);
+    const boxSize = small === 1 ? (head.length >= 16 ? Number(dv.getBigUint64(8)) : 0) : small === 0 ? size - offset : small;
+    if (boxSize < 8) return null;
+    if (asciiAt(head, 4, 8) === "moov") {
+      if (boxSize > MAX_MOOV_BYTES) return null;
+      const moov = await read(offset, boxSize);
+      if (moov.length < boxSize) return null;
+      return parseMoov(moov, small === 1 ? 16 : 8, now);
+    }
+    offset += boxSize;
+  }
+  return null;
+}
+
+const readFromBytes =
+  (bytes: Uint8Array): ReadAt =>
+  async (offset, length) =>
+    bytes.subarray(offset, offset + length);
+
+/** Metadata of a whole video in memory. WebM has none the platform reads: its size and length stay unknown. */
+async function wholeVideoInfo(bytes: Bytes, mime: string, now: Date) {
+  if (mime === "video/webm") return { width: null, height: null, durationMs: null, takenAt: null };
+  const info = await readMp4Info(readFromBytes(bytes), bytes.length, now);
+  return { width: info?.width ?? null, height: info?.height ?? null, durationMs: info?.durationMs ?? null, takenAt: info?.takenAt ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +369,7 @@ async function processImage(env: Env, bytes: Bytes, spaceId: string) {
 // Upload
 // ---------------------------------------------------------------------------
 
-async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Bytes> {
+async function readCapped(body: ReadableStream<Uint8Array> | null, max: number, tooLarge = `Files may be at most ${max / MB} MB.`): Promise<Bytes> {
   if (!body) throw new SpaceError("invalid_input", "The request has no file.");
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -207,7 +380,7 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number):
     total += value.byteLength;
     if (total > max) {
       await reader.cancel();
-      throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
+      throw new SpaceError("payload_too_large", tooLarge);
     }
     chunks.push(value);
   }
@@ -215,14 +388,35 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number):
   return concatBytes(...chunks);
 }
 
+const UNSUPPORTED =
+  "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg; documents may be PDF; videos may be MP4, MOV or WebM.";
+
+async function checkUploadRate(env: Env, actor: Actor, now: Date) {
+  const recent = await createDb(env)
+    .select({ n: count() })
+    .from(blob)
+    .where(and(eq(blob.uploadedBy, actor.userId), gt(blob.createdAt, new Date(now.getTime() - HOUR))))
+    .get();
+  if ((recent?.n ?? 0) >= BLOB_LIMITS.uploadsPerHour) {
+    throw new SpaceError("rate_limited", `At most ${BLOB_LIMITS.uploadsPerHour} uploads an hour. Try again later.`);
+  }
+}
+
+/** Bytes a space's files take, counting videos still being uploaded at their announced size. */
+async function spaceUsedBytes(env: Env, spaceId: string): Promise<number> {
+  return Number((await createDb(env).select({ total: sum(blob.bytes) }).from(blob).where(eq(blob.spaceId, spaceId)).get())?.total ?? 0);
+}
+
+const quotaError = () => new SpaceError("quota_exceeded", `This space has used its ${BLOB_LIMITS.spaceQuotaBytes / (1024 * MB)} GB of file storage.`);
+
 async function sha256Hex(bytes: Bytes): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Largest file of each kind. */
+/** Largest file of each kind sent whole (one request, or inline by an agent). Bigger videos: startVideoUpload. */
 export function maxBytes(kind: BlobKind): number {
-  return kind === "image" ? BLOB_LIMITS.imageBytes : kind === "audio" ? BLOB_LIMITS.audioBytes : BLOB_LIMITS.documentBytes;
+  return { image: BLOB_LIMITS.imageBytes, audio: BLOB_LIMITS.audioBytes, document: BLOB_LIMITS.documentBytes, video: BLOB_LIMITS.wholeVideoBytes }[kind];
 }
 
 function checkUploader(actor: Actor, accepts: readonly BlobKind[]) {
@@ -244,8 +438,9 @@ export async function uploadBlob(
 ): Promise<BlobView> {
   checkUploader(actor, accepts);
   const max = Math.max(...accepts.map(maxBytes));
-  if (input.contentLength !== null && input.contentLength > max) throw new SpaceError("payload_too_large", `Files may be at most ${max / MB} MB.`);
-  return storeBlob(env, space, actor, accepts, await readCapped(input.body, max), now);
+  const tooLarge = `Files may be at most ${max / MB} MB.${accepts.includes("video") ? " Bigger videos are uploaded in parts (POST /api/spaces/:id/blobs/uploads)." : ""}`;
+  if (input.contentLength !== null && input.contentLength > max) throw new SpaceError("payload_too_large", tooLarge);
+  return storeBlob(env, space, actor, accepts, await readCapped(input.body, max, tooLarge), now);
 }
 
 /**
@@ -265,9 +460,12 @@ export async function storeBlob(
   checkUploader(actor, accepts);
   if (!bytes.length) throw new SpaceError("invalid_input", "The file is empty.");
   const sniffed = sniff(bytes);
-  if (!sniffed) throw new SpaceError("unsupported_media_type", "Unsupported file type. Images may be JPEG, PNG, WebP or HEIC; audio may be M4A, MP3, WebM or Ogg; documents may be PDF.");
+  if (!sniffed) throw new SpaceError("unsupported_media_type", UNSUPPORTED);
   if (!accepts.includes(sniffed.kind)) throw new SpaceError("unsupported_media_type", `This space does not accept ${sniffed.kind} files.`);
   if (bytes.length > maxBytes(sniffed.kind)) {
+    if (sniffed.kind === "video") {
+      throw new SpaceError("payload_too_large", `Videos over ${maxBytes("video") / MB} MB are uploaded in parts (POST /api/spaces/:id/blobs/uploads).`);
+    }
     const what = { image: "Images", audio: "Audio files", document: "Documents" }[sniffed.kind];
     throw new SpaceError("payload_too_large", `${what} may be at most ${maxBytes(sniffed.kind) / MB} MB.`);
   }
@@ -292,24 +490,18 @@ export async function storeBlob(
     .get();
   if (earlier) return toView(earlier.blob);
 
-  const recent = await db
-    .select({ n: count() })
-    .from(blob)
-    .where(and(eq(blob.uploadedBy, actor.userId), gt(blob.createdAt, new Date(now.getTime() - HOUR))))
-    .get();
-  if ((recent?.n ?? 0) >= BLOB_LIMITS.uploadsPerHour) {
-    throw new SpaceError("rate_limited", `At most ${BLOB_LIMITS.uploadsPerHour} uploads an hour. Try again later.`);
-  }
-
-  const usedBytes = async () => Number((await db.select({ total: sum(blob.bytes) }).from(blob).where(eq(blob.spaceId, space.id)).get())?.total ?? 0);
-  const quotaError = () => new SpaceError("quota_exceeded", `This space has used its ${BLOB_LIMITS.spaceQuotaBytes / (1024 * MB)} GB of file storage.`);
+  await checkUploadRate(env, actor, now);
+  const usedBytes = () => spaceUsedBytes(env, space.id);
   // Checked before processing too, so a full space spends no image transformations.
   if ((await usedBytes()) >= BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
 
+  const orig = { orig: bytes } as Partial<Record<BlobVariant, Bytes>>;
   const processed =
     sniffed.kind === "image"
-      ? { mime: "image/webp", ...(await processImage(env, bytes, space.id)), takenAt: await readTakenAt(bytes, space.timezone) }
-      : { mime: sniffed.mime, variants: { orig: bytes } as Partial<Record<BlobVariant, Bytes>>, width: null, height: null, takenAt: null };
+      ? { mime: "image/webp", ...(await processImage(env, bytes, space.id)), takenAt: await readTakenAt(bytes, space.timezone), durationMs: null }
+      : sniffed.kind === "video"
+        ? { mime: sniffed.mime, variants: orig, ...(await wholeVideoInfo(bytes, sniffed.mime, now)) }
+        : { mime: sniffed.mime, variants: orig, width: null, height: null, takenAt: null, durationMs: null };
   const stored = Object.entries(processed.variants) as [BlobVariant, Bytes][];
   const size = stored.reduce((n, [, data]) => n + data.length, 0);
 
@@ -323,7 +515,7 @@ export async function storeBlob(
     bytes: size,
     width: processed.width,
     height: processed.height,
-    durationMs: null,
+    durationMs: processed.durationMs,
     takenAt: processed.takenAt,
     sha256,
     uploadedBy: actor.userId,
@@ -336,6 +528,167 @@ export async function storeBlob(
   row.readyAt = new Date();
   await db.update(blob).set({ readyAt: row.readyAt }).where(eq(blob.id, row.id));
   return toView(row);
+}
+
+// ---------------------------------------------------------------------------
+// Videos uploaded in parts
+// ---------------------------------------------------------------------------
+
+/**
+ * A video too big for one request goes up in parts, each its own request: a
+ * Worker can take at most 100 MB in a request and holds it in memory.
+ *
+ * 1. startVideoUpload: the blob row (kind video, not ready) and an R2
+ *    multipart upload. The announced size counts toward the quota from now on.
+ * 2. putVideoPart for parts 1..n: every part but the last is exactly
+ *    videoPartBytes, so the parts add up to the announced size. Part 1 must
+ *    start like a video container.
+ * 3. completeVideoUpload: joins the parts, checks the size, reads the MP4 index
+ *    (a file without a video track is refused), and marks the blob ready. From
+ *    then on it is a staged blob like any other upload.
+ *
+ * An upload never completed stays a row without ready_at: the sweep deletes it
+ * after 24 hours, and R2 drops the unfinished parts on its own.
+ */
+export type VideoUpload = { blobId: string; uploadId: string; partBytes: number; parts: number };
+
+const partCount = (bytes: number) => Math.ceil(bytes / BLOB_LIMITS.videoPartBytes);
+
+export async function startVideoUpload(
+  env: Env,
+  space: SpaceRecord,
+  actor: Actor,
+  accepts: readonly BlobKind[],
+  input: Record<string, unknown>,
+  now = new Date(),
+): Promise<VideoUpload> {
+  checkUploader(actor, accepts);
+  if (!accepts.includes("video")) throw new SpaceError("unsupported_media_type", "This space does not accept video files.");
+  const bytes = input.bytes;
+  if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < 1) throw new SpaceError("invalid_input", "bytes must be the file's size.");
+  if (bytes > BLOB_LIMITS.videoBytes) throw new SpaceError("payload_too_large", `Videos may be at most ${BLOB_LIMITS.videoBytes / MB} MB.`);
+  await checkUploadRate(env, actor, now);
+  if ((await spaceUsedBytes(env, space.id)) + bytes > BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+
+  const id = crypto.randomUUID();
+  const row: BlobRow = {
+    id,
+    spaceId: space.id,
+    kind: "video",
+    mime: "application/octet-stream",
+    bytes,
+    width: null,
+    height: null,
+    durationMs: null,
+    takenAt: null,
+    sha256: `parts:${id}`,
+    uploadedBy: actor.userId,
+    uploadedVia: actor.via,
+    createdAt: now,
+    readyAt: null,
+  };
+  await createDb(env).insert(blob).values(row);
+  const upload = await env.BLOBS.createMultipartUpload(blobKey(space.id, id, "orig"));
+  return { blobId: id, uploadId: upload.uploadId, partBytes: BLOB_LIMITS.videoPartBytes, parts: partCount(bytes) };
+}
+
+/** The caller's own unfinished video upload, or not_found. */
+async function pendingVideo(env: Env, spaceId: string, actor: Actor, blobId: string, now: Date): Promise<BlobRow> {
+  const row = await createDb(env)
+    .select()
+    .from(blob)
+    .where(and(eq(blob.id, blobId), eq(blob.spaceId, spaceId), eq(blob.kind, "video"), isNull(blob.readyAt), eq(blob.uploadedBy, actor.userId)))
+    .get();
+  if (!row || !row.sha256.startsWith("parts:") || row.createdAt.getTime() < now.getTime() - BLOB_LIMITS.stagedTtlMs) {
+    throw new SpaceError("not_found", "Upload not found. Start it again.");
+  }
+  return row;
+}
+
+function uploadIdOf(input: unknown): string {
+  if (typeof input !== "string" || !input || input.length > 1024) throw new SpaceError("invalid_input", "uploadId must be the one the upload started with.");
+  return input;
+}
+
+export async function putVideoPart(
+  env: Env,
+  space: SpaceRecord,
+  actor: Actor,
+  input: { blobId: string; uploadId: unknown; partNumber: string; body: ReadableStream<Uint8Array> | null; contentLength: number | null },
+  now = new Date(),
+): Promise<{ partNumber: number; etag: string }> {
+  const row = await pendingVideo(env, space.id, actor, input.blobId, now);
+  const parts = partCount(row.bytes);
+  const n = Number(input.partNumber);
+  if (!Number.isInteger(n) || n < 1 || n > parts) throw new SpaceError("invalid_input", `partNumber must be 1 to ${parts}.`);
+  const expected = n < parts ? BLOB_LIMITS.videoPartBytes : row.bytes - (parts - 1) * BLOB_LIMITS.videoPartBytes;
+  if (input.contentLength !== null && input.contentLength !== expected) throw new SpaceError("invalid_input", `Part ${n} must be ${expected} bytes.`);
+  const data = await readCapped(input.body, expected);
+  if (data.length !== expected) throw new SpaceError("invalid_input", `Part ${n} must be ${expected} bytes.`);
+  if (n === 1 && !sniffVideoStart(data)) throw new SpaceError("unsupported_media_type", "That file is not a video. Videos may be MP4, MOV or WebM.");
+  try {
+    const part = await env.BLOBS.resumeMultipartUpload(blobKey(space.id, row.id, "orig"), uploadIdOf(input.uploadId)).uploadPart(n, data);
+    return { partNumber: part.partNumber, etag: part.etag };
+  } catch (error) {
+    if (error instanceof SpaceError) throw error;
+    console.error("video part not stored", row.id, error);
+    throw new SpaceError("not_found", "Upload not found. Start it again.");
+  }
+}
+
+export async function completeVideoUpload(
+  env: Env,
+  space: SpaceRecord,
+  actor: Actor,
+  input: { blobId: string; uploadId: unknown; parts: unknown },
+  now = new Date(),
+): Promise<BlobView> {
+  const row = await pendingVideo(env, space.id, actor, input.blobId, now);
+  const count = partCount(row.bytes);
+  const parsed = z
+    .array(z.object({ partNumber: z.number().int(), etag: z.string().min(1) }))
+    .length(count)
+    .safeParse(input.parts);
+  if (!parsed.success || parsed.data.some((p, i) => p.partNumber !== i + 1)) {
+    throw new SpaceError("invalid_input", `parts must list all ${count} parts in order, each with the etag its upload returned.`);
+  }
+  const key = blobKey(space.id, row.id, "orig");
+  try {
+    await env.BLOBS.resumeMultipartUpload(key, uploadIdOf(input.uploadId)).complete(parsed.data);
+  } catch (error) {
+    if (error instanceof SpaceError) throw error;
+    console.error("video upload not completed", row.id, error);
+    throw new SpaceError("invalid_input", "The parts could not be joined. Upload the video again.");
+  }
+
+  const refuse = async (error: SpaceError) => {
+    await env.BLOBS.delete(key);
+    await createDb(env).delete(blob).where(eq(blob.id, row.id));
+    return error;
+  };
+  const read: ReadAt = async (offset, length) => {
+    const object = await env.BLOBS.get(key, { range: { offset, length: Math.min(length, row.bytes - offset) } });
+    return object ? new Uint8Array(await object.arrayBuffer()) : new Uint8Array();
+  };
+  const head = await env.BLOBS.head(key);
+  if (!head || head.size !== row.bytes) throw await refuse(new SpaceError("invalid_input", "The parts do not add up to the announced size. Upload the video again."));
+  const start = sniffVideoStart(await read(0, 4 * MB));
+  if (!start) throw await refuse(new SpaceError("unsupported_media_type", "That file is not a video. Videos may be MP4, MOV or WebM."));
+  let info: VideoInfo | null = null;
+  if (start.container === "mp4") {
+    info = await readMp4Info(read, row.bytes, now);
+    if (info && !info.hasVideo) throw await refuse(new SpaceError("unsupported_media_type", "That file has no video track."));
+  }
+  const ready = {
+    mime: start.mime,
+    width: info?.width ?? null,
+    height: info?.height ?? null,
+    durationMs: info?.durationMs ?? null,
+    takenAt: info?.takenAt ?? null,
+    readyAt: new Date(),
+  };
+  await createDb(env).update(blob).set(ready).where(eq(blob.id, row.id));
+  return toView({ ...row, ...ready });
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +740,7 @@ export function blobInput(options: { kinds: readonly BlobKind[] }): z.ZodType<st
   const schema = z
     .object({
       data: z.string().min(1).describe(`The file, base64-encoded (at most ${AGENT_BLOB_MAX_BYTES / MB} MB decoded).`),
-      mimeType: z.string().describe(`MIME type, e.g. ${options.kinds.includes("image") ? "image/jpeg" : options.kinds.includes("document") ? "application/pdf" : "audio/mp4"}. The server checks the bytes.`),
+      mimeType: z.string().describe(`MIME type, e.g. ${options.kinds.includes("image") ? "image/jpeg" : options.kinds.includes("video") ? "video/mp4" : options.kinds.includes("document") ? "application/pdf" : "audio/mp4"}. The server checks the bytes.`),
     })
     .strict()
     .describe(`A ${options.kinds.join(" or ")} file passed inline.`);

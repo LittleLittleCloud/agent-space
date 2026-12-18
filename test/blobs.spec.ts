@@ -348,7 +348,8 @@ describe("blob helpers", () => {
     expect(sniff(ftyp("heic", "mif1", "heic"))).toEqual({ kind: "image", mime: "image/heic" });
     expect(sniff(ftyp("mif1", "heic"))).toEqual({ kind: "image", mime: "image/heic" });
     expect(sniff(ftyp("M4A ", "isom"))).toEqual({ kind: "audio", mime: "audio/mp4" });
-    expect(sniff(ftyp("qt  "))).toBeNull();
+    expect(sniff(ftyp("qt  "))).toEqual({ kind: "video", mime: "video/quicktime" });
+    expect(sniff(ftyp("avif"))).toBeNull();
     expect(sniff(MP3)).toEqual({ kind: "audio", mime: "audio/mpeg" });
     expect(sniff(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, ...new Array(12).fill(0)]))).toEqual({ kind: "audio", mime: "audio/webm" });
     expect(sniff(new TextEncoder().encode("OggS\0\0\0\0\0\0\0\0\0"))).toEqual({ kind: "audio", mime: "audio/ogg" });

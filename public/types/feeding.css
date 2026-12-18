@@ -121,6 +121,7 @@
 .a-photos, .a-photos-add { order: 3; flex-basis: 100%; margin-left: 28px; }
 .a-photos { display: flex; gap: 6px; }
 .a-photos img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--line-soft); }
+.a-video { width: 56px; height: 56px; border-radius: 8px; background: #1f1f1f; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
 .a-photos-add { display: flex; align-items: center; gap: 4px; }
 
 /* Album */
@@ -133,6 +134,8 @@
 @media (min-width: 960px) { .al-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; } }
 .al-cell { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--sunken); cursor: pointer; }
 .al-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.al-noposter { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #1f1f1f; color: rgba(255, 255, 255, 0.85); }
+.al-play { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 5px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .al-badge { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .al-viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: #f4f4f4; display: flex; flex-direction: column; }
@@ -140,6 +143,9 @@
 .al-viewer::backdrop { background: #000; }
 .al-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: pan-y; user-select: none; }
 .al-stage img { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.al-stage video { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.al-stage img[hidden], .al-stage video[hidden] { display: none; }
+.al-info a.btn { gap: 6px; }
 .al-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.14); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .al-nav.prev { left: 12px; }
 .al-nav.prev svg { transform: rotate(180deg); }
@@ -159,4 +165,6 @@
 .h-photos::-webkit-scrollbar { display: none; }
 .h-photos a { display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--line-soft); }
 .h-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.h-photos a.h-video { position: relative; background: #1f1f1f; }
+.h-play { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
 .h-photos-add { align-self: flex-start; }

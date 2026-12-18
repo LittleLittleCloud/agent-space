@@ -257,7 +257,7 @@ export const reminder = sqliteTable(
 // Blob storage (files in R2; see src/platform/blobs.ts)
 // ---------------------------------------------------------------------------
 
-export const BLOB_KINDS = ["image", "audio", "document"] as const;
+export const BLOB_KINDS = ["image", "audio", "document", "video"] as const;
 export type BlobKind = (typeof BLOB_KINDS)[number];
 
 /**
@@ -271,16 +271,16 @@ export const blob = sqliteTable(
     id: text("id").primaryKey(),
     spaceId: text("space_id").notNull().references(() => space.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: BLOB_KINDS }).notNull(),
-    /** MIME type of what is stored: image/webp for images, the original type for audio. */
+    /** MIME type of what is stored: image/webp for images, the original type for everything else. */
     mime: text("mime").notNull(),
     /** Sum of every stored variant, the unit the space quota counts. */
     bytes: integer("bytes").notNull(),
     width: integer("width"),
     height: integer("height"),
     durationMs: integer("duration_ms"),
-    /** When the photo was taken (EXIF), if known. */
+    /** When the photo or video was taken (EXIF, or the MP4/MOV creation time), if known. */
     takenAt: integer("taken_at", { mode: "timestamp_ms" }),
-    /** Of the uploaded bytes, for de-duplicating retries. */
+    /** Of the uploaded bytes, for de-duplicating retries. A video uploaded in parts has "parts:<id>" instead and is never de-duplicated. */
     sha256: text("sha256").notNull(),
     uploadedBy: text("uploaded_by").notNull(),
     /** Agent client name or "Web". */
