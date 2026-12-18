@@ -102,34 +102,66 @@ const once = (target, event, ms) =>
     target.addEventListener("error", () => (clearTimeout(timer), reject(new Error("decode"))), { once: true });
   });
 
-/** A JPEG of a frame near the start of a video, for its cover; null when this browser can't decode it. */
+/** The frame a video element shows now, as a JPEG for a cover; null when it has none to give. */
+async function frameToJpeg(video) {
+  if (!video.videoWidth || !video.videoHeight) return null;
+  const scale = Math.min(1, POSTER_LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+}
+
+/** Resolves once `video` has painted a frame (or after `ms`, rather than never). */
+function painted(video, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => (clearTimeout(timer), resolve());
+    if (typeof video.requestVideoFrameCallback === "function") video.requestVideoFrameCallback(done);
+    else video.addEventListener("timeupdate", () => video.currentTime > 0 && done());
+  });
+}
+
+/**
+ * A JPEG of a frame near the start of a video, for its cover; null when this
+ * browser can't decode it. iOS Safari loads no frames for a video that is not
+ * in the page and not playing, so the element goes in the page (out of sight)
+ * and plays muted for a moment, which phones allow without a tap.
+ */
 async function captureFrame(file) {
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.setAttribute("muted", "");
+  video.setAttribute("playsinline", "");
+  video.preload = "auto";
+  video.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
+  document.body.append(video);
   try {
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "auto";
     video.src = url;
-    await once(video, "loadeddata", 10000);
-    const at = Math.min(0.5, (video.duration || 1) / 10);
-    if (at > 0 && Math.abs(video.currentTime - at) > 0.01) {
-      const seeked = once(video, "seeked", 10000);
+    await once(video, "loadedmetadata", 15000);
+    const frame = painted(video, 4000);
+    await video.play().catch(() => undefined);
+    await frame;
+    video.pause();
+    // Skip a black first frame: a moment in, as long as the browser can seek there.
+    const at = Math.min(0.5, (Number.isFinite(video.duration) ? video.duration : 1) / 10);
+    if (video.currentTime < at) {
+      const seeked = once(video, "seeked", 4000).catch(() => undefined);
       video.currentTime = at;
       await seeked;
     }
-    if (!video.videoWidth || !video.videoHeight) return null;
-    const scale = Math.min(1, POSTER_LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return await frameToJpeg(video);
   } catch {
     return null;
   } finally {
+    video.pause();
     video.removeAttribute("src");
     video.load();
+    video.remove();
     URL.revokeObjectURL(url);
   }
 }
@@ -219,6 +251,8 @@ export function renderAlbum(ctx) {
   let filter = linkTo;
   let milestoneKeys = [];
   let busy = false;
+  /** Videos this page has already tried to give a cover. */
+  const covered = new Set();
 
   async function fetchPage(after, limit = PAGE) {
     const by = filter === VIDEOS ? { media: "video" } : filter ? { milestoneKey: filter } : {};
@@ -403,6 +437,31 @@ export function renderAlbum(ctx) {
       player.load();
     };
 
+    // A video without a cover (its uploader's phone couldn't take one) gets one from the first frame shown here.
+    // Desktop browsers load a frame on their own; phones once it plays.
+    const coverFromPlayer = (p) => {
+      if (!canWrite || p.urls.thumb || covered.has(p.id)) return;
+      const current = () => photos[index]?.id === p.id && player.currentSrc.endsWith(p.urls.video);
+      const save = async () => {
+        if (covered.has(p.id) || !current() || player.readyState < 2) return;
+        covered.add(p.id);
+        await painted(player, 1000);
+        if (!current()) return covered.delete(p.id);
+        try {
+          const jpeg = await frameToJpeg(player);
+          if (!jpeg) return;
+          const { photo } = await tool(spaceId, "set_video_poster", { photoId: p.id, posterBlobId: await uploadBlob(spaceId, jpeg) });
+          const i = photos.findIndex((q) => q.id === p.id);
+          if (i >= 0) photos[i] = photo;
+          drawGrid();
+        } catch (error) {
+          console.warn("video cover not saved", error);
+        }
+      };
+      player.addEventListener("loadeddata", save, { once: true });
+      player.addEventListener("playing", save, { once: true });
+    };
+
     const show = (i) => {
       index = (i + photos.length) % photos.length;
       const p = photos[index];
@@ -415,6 +474,7 @@ export function renderAlbum(ctx) {
         player.src = p.urls.video;
         player.setAttribute("aria-label", p.caption ?? f("album.video"));
         img.removeAttribute("src");
+        coverFromPlayer(p);
       } else {
         img.src = p.urls.display;
         img.alt = p.caption ?? "";
