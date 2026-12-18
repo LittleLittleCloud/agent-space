@@ -37,6 +37,17 @@ export function hostProblem(host: string, appUrl: string): string | null {
 /** Headers that describe the connection or the platform, not the request. */
 const REFUSED_HEADER = /^(host|connection|content-length|transfer-encoding|upgrade|cf-.*|x-forwarded-.*|x-real-ip)$/i;
 
+/**
+ * The connections a run may send (#129). ctx.secret(name) gives the code a placeholder made with
+ * this run's nonce; only Outbound swaps it for the secret, in a header, for that connection's hosts.
+ */
+export type OutboundSecret = { name: string; hosts: string[]; value: () => Promise<string> };
+export type OutboundSecrets = { nonce: string; byName: Map<string, OutboundSecret> };
+
+export const secretPlaceholder = (name: string, nonce: string) => `{{secret:${name}:${nonce}}}`;
+const PLACEHOLDER = /\{\{secret:([a-z0-9-]+):([A-Za-z0-9_-]+)\}\}/g;
+const hasPlaceholder = (text: string) => /\{\{secret:/.test(text);
+
 export type OutboundInit = { method?: string; headers?: [string, string][]; body?: string | null };
 export type OutboundReply = { status: number; headers: [string, string][]; body: string };
 
@@ -59,18 +70,61 @@ async function readText(response: Response, url: URL): Promise<string> {
   return text + decoder.decode();
 }
 
+/** A service may echo a request header back (in an error, say): the code gets the placeholder, never the secret. */
+function scrub(reply: OutboundReply, used: Map<string, string>): OutboundReply {
+  const clean = (text: string) => {
+    for (const [real, placeholder] of used) if (real.length >= 4) text = text.replaceAll(real, placeholder);
+    return text;
+  };
+  return { status: reply.status, headers: reply.headers.map(([n, v]) => [n, clean(v)]), body: clean(reply.body) };
+}
+
 /** ctx.fetch of one handler call. The code on the other side is untrusted, so every argument is checked here. */
 export class Outbound extends RpcTarget {
   readonly #hosts: Set<string>;
   readonly #count: () => void;
+  readonly #secrets: OutboundSecrets | null;
   readonly #ended = new AbortController();
   #requests = 0;
 
   /** `count` runs before every request and throws to refuse it (a daily limit). */
-  constructor(hosts: string[], count: () => void) {
+  constructor(hosts: string[], count: () => void, secrets: OutboundSecrets | null = null) {
     super();
     this.#hosts = new Set(hosts);
     this.#count = count;
+    this.#secrets = secrets;
+  }
+
+  /**
+   * The headers for one hop, placeholders swapped for secrets. A placeholder of another run, of a
+   * connection this app may not use, or for a host outside its connection's hosts, refuses the request.
+   */
+  async #withSecrets(template: Headers, url: URL, used: Map<string, string>): Promise<Headers> {
+    const headers = new Headers();
+    for (const [name, value] of template) {
+      if (!hasPlaceholder(value)) {
+        headers.set(name, value);
+        continue;
+      }
+      // Something that looks like a placeholder but is not one: never send a half-swapped value.
+      if (hasPlaceholder(value.replace(PLACEHOLDER, ""))) throw new Error(`ctx.fetch: header ${name} holds a malformed ctx.secret placeholder`);
+      let out = "";
+      let last = 0;
+      for (const match of value.matchAll(PLACEHOLDER)) {
+        const [whole, secretName, nonce] = match as unknown as [string, string, string];
+        const secret = this.#secrets?.byName.get(secretName);
+        if (!secret || nonce !== this.#secrets!.nonce) throw new Error(`ctx.fetch: the ctx.secret("${secretName}") in header ${name} is not from this run; call ctx.secret again`);
+        if (!secret.hosts.includes(url.hostname)) {
+          throw new Error(`ctx.fetch: ctx.secret("${secretName}") is only sent to ${secret.hosts.join(", ")}, not ${url.hostname}`);
+        }
+        const real = await secret.value();
+        used.set(real, whole);
+        out += value.slice(last, match.index) + real;
+        last = match.index! + whole.length;
+      }
+      headers.set(name, out + value.slice(last));
+    }
+    return headers;
   }
 
   get requests() {
@@ -97,12 +151,16 @@ export class Outbound extends RpcTarget {
     if (body !== null && typeof body !== "string") throw new Error("ctx.fetch: body must be a string");
     if (body !== null && READ_METHODS.has(method)) throw new Error(`ctx.fetch: a ${method} request has no body`);
     if (body !== null && new TextEncoder().encode(body).length > FETCH_LIMITS.requestBytes) throw new Error(`ctx.fetch: the body is larger than ${FETCH_LIMITS.requestBytes / 1024} KB`);
-    const headers = new Headers({ "user-agent": "AgentSpace-App/1.0", ...Object.fromEntries((init.headers ?? []).filter(([name]) => !REFUSED_HEADER.test(name))) });
+    if (hasPlaceholder(address) || (body !== null && hasPlaceholder(body))) throw new Error("ctx.fetch: ctx.secret can only be used in a request header");
+    // Placeholders stay in the template; each hop swaps them anew for its own host.
+    const template = new Headers({ "user-agent": "AgentSpace-App/1.0", ...Object.fromEntries((init.headers ?? []).filter(([name]) => !REFUSED_HEADER.test(name))) });
+    const used = new Map<string, string>();
 
     const signal = AbortSignal.any([this.#ended.signal, AbortSignal.timeout(FETCH_LIMITS.timeoutMs)]);
     for (let hop = 0; ; hop++) {
       if (this.#ended.signal.aborted) throw new Error("ctx.fetch: this action has already ended");
       if (this.#requests >= FETCH_LIMITS.perCall) throw new Error(`ctx.fetch: one action may make at most ${FETCH_LIMITS.perCall} requests; split the work over several calls`);
+      const headers = await this.#withSecrets(template, url, used);
       this.#count();
       this.#requests++;
       let response: Response;
@@ -112,12 +170,19 @@ export class Outbound extends RpcTarget {
         throw new Error(`ctx.fetch: ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`);
       }
       const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
-      if (!location || !READ_METHODS.has(method)) return { status: response.status, headers: [...response.headers], body: await readText(response, url) };
+      if (!location || !READ_METHODS.has(method)) {
+        const reply = { status: response.status, headers: [...response.headers], body: await readText(response, url) };
+        return used.size ? scrub(reply, used) : reply;
+      }
       await response.body?.cancel();
       if (hop >= FETCH_LIMITS.redirects) throw new Error(`ctx.fetch: too many redirects from ${url.hostname}`);
       const next = this.#allowed(location, url);
       // Meant for the first host only.
-      if (next.hostname !== url.hostname) for (const name of ["authorization", "cookie"]) headers.delete(name);
+      if (next.hostname !== url.hostname) {
+        for (const name of ["authorization", "cookie"]) template.delete(name);
+        // A secret goes to the host the code addressed, never on to wherever that host points.
+        for (const [name, value] of [...template]) if (hasPlaceholder(value)) template.delete(name);
+      }
       url = next;
     }
   }

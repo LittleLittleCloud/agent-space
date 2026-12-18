@@ -55,6 +55,11 @@ const en = {
   iconChoose: "Choose image",
   iconChange: "Change",
   iconRemove: "Remove",
+  servicesTitle: "Connections",
+  servicesHint: "Which of your connections this app's code may use with ctx.secret. Anyone who may run an action uses them through it.",
+  servicesNone: "You have no connections yet. Add one under Settings.",
+  servicesManage: "Manage connections",
+  servicesSaved: "Saved.",
 };
 
 const zh: typeof en = {
@@ -93,6 +98,11 @@ const zh: typeof en = {
   iconChoose: "选择图片",
   iconChange: "更换",
   iconRemove: "移除",
+  servicesTitle: "外部服务连接",
+  servicesHint: "这个应用的代码可以通过 ctx.secret 使用你的哪些连接。能运行某个操作的人，都会经由它用到这些连接。",
+  servicesNone: "你还没有连接，可以在设置里添加。",
+  servicesManage: "管理连接",
+  servicesSaved: "已保存。",
 };
 
 export const appUiMessages: Localized<Record<string, string>> = { en, "zh-CN": zh };

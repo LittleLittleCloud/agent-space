@@ -15,6 +15,14 @@ import { executeTool } from "../platform/executor";
 import { spaceIcon } from "../platform/icon";
 import { hasRole, ROLES } from "../platform/roles";
 import {
+  createApiKeyConnection,
+  deleteUserConnection,
+  listUserConnections,
+  replaceApiKey,
+  setSpaceConnections,
+  spaceConnectionSettings,
+} from "../platform/service-connections";
+import {
   acceptInvitation,
   changeMemberRole,
   createInvitation,
@@ -350,6 +358,33 @@ api.get("/connections", async (c) => c.json({ connections: await listConnections
 api.delete("/connections/:connectionId", async (c) => {
   await revokeConnection(c.env, c.get("user").id, c.req.param("connectionId"));
   return c.json({ ok: true });
+});
+
+// Outside services (#129) -------------------------------------------------------
+// A user's own accounts; secrets go in and never come back out.
+
+api.get("/service-connections", async (c) => c.json({ connections: await listUserConnections(c.env, c.get("user").id) }));
+
+api.post("/service-connections", async (c) => c.json({ connection: await createApiKeyConnection(c.env, c.get("user").id, await body(c)) }, 201));
+
+api.put("/service-connections/:connectionId/secret", async (c) =>
+  c.json({ connection: await replaceApiKey(c.env, c.get("user").id, c.req.param("connectionId"), await body(c)) }),
+);
+
+api.delete("/service-connections/:connectionId", async (c) => {
+  await deleteUserConnection(c.env, c.get("user").id, c.req.param("connectionId"));
+  return c.json({ ok: true });
+});
+
+// Which of the owner's connections an app space may use.
+api.get("/spaces/:spaceId/service-connections", async (c) => {
+  const { actor } = await member(c);
+  return c.json(await spaceConnectionSettings(c.env, actor, c.req.param("spaceId")));
+});
+
+api.put("/spaces/:spaceId/service-connections", async (c) => {
+  const { actor } = await member(c);
+  return c.json(await setSpaceConnections(c.env, actor, c.req.param("spaceId"), await body(c)));
 });
 
 // Web Push ---------------------------------------------------------------------

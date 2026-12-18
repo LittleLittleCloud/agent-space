@@ -604,6 +604,23 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: Space
           </div>
           <p class="status" id="push-status" role="status"></p>
         </section>
+        <h2 class="group-title">{m.services}</h2>
+        <p class="small muted" style="margin:0">{m.servicesIntro}</p>
+        <section class="card flush">
+          <div id="service-connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>
+        </section>
+        <form data-form="add-service" class="card stack-sm" autocomplete="off">
+          <strong>{m.addKey}</strong>
+          <div class="form-grid two">
+            <label class="field">{m.keyName}<input name="name" required maxlength={40} pattern="[a-z0-9][a-z0-9\-]{0,39}" placeholder="cloudflare-main" /></label>
+            <label class="field">{m.keyHosts}<input name="hosts" required placeholder="api.cloudflare.com" /></label>
+            <label class="field">{m.keyAccount}<input name="account" maxlength={200} placeholder={m.keyAccountPlaceholder} /></label>
+            <label class="field">{m.keySecret}<input name="secret" type="password" required maxlength={8192} autocomplete="new-password" /></label>
+          </div>
+          <p class="small muted" style="margin:0">{m.keyHint}</p>
+          <div class="form-actions"><button type="submit" class="btn">{m.add}</button></div>
+          <p class="status" role="status"></p>
+        </form>
         <p class="small"><a href="/agents">{m.agentsLink}</a></p>
       </div>
     </Layout>

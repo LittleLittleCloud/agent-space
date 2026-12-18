@@ -84,7 +84,7 @@ describe("app space", () => {
     const admin = await addMember(owner, spaceId, "admin", "Ada");
     expect((await publish(admin, spaceId, CODE)).status).toBe(403);
     expect((await run(admin, spaceId, "read_app_file", { path: "actions.js" })).status).toBe(403);
-    expect((await run(owner, spaceId, "read_app_file", { path: "actions.js" })).body.result).toEqual({ path: "actions.js", version: 1, content: CODE });
+    expect((await run(owner, spaceId, "read_app_file", { path: "actions.js" })).body.result).toEqual({ path: "actions.js", version: 1, content: CODE, connections: [] });
   });
 
   it("refuses bad arguments and unknown actions without running anything", async () => {

@@ -5,7 +5,7 @@ import type { BlobKind } from "../db/schema";
 import type { Env } from "../env";
 import { sha256 } from "../lib/crypto";
 import { SpaceError } from "./errors";
-import { FETCH_LIMITS, hostProblem, Outbound } from "./outbound";
+import { FETCH_LIMITS, hostProblem, Outbound, type OutboundSecrets, secretPlaceholder } from "./outbound";
 import { ROLES, type Role } from "./roles";
 import { SCHEDULE_LIMITS, type Schedule, scheduleInput } from "./schedule";
 
@@ -33,7 +33,7 @@ export const CODE_LIMITS = {
 } as const;
 
 /** Part of the Worker id: bump it whenever HARNESS or the options in load() change. */
-const RUNNER_VERSION = "3";
+const RUNNER_VERSION = "4";
 const COMPATIBILITY_DATE = "2026-10-09";
 
 /** The main module of every Dynamic Worker. Values cross as JSON text, so nothing but data gets in or out. */
@@ -78,7 +78,15 @@ export default class extends WorkerEntrypoint {
       release: (id) => fileHost.release(id),
       get: (id) => fileHost.get(id),
     };
-    const { viewer, timezone, scheduledFor } = parse(about);
+    const { viewer, timezone, scheduledFor, secrets, secretPlaceholders } = parse(about);
+    // A placeholder, never the secret: Outbound swaps it in a request header, for the connection's hosts only.
+    const secret = (name) => {
+      const placeholder = secretPlaceholders[String(name)];
+      if (!placeholder || !secrets.includes(String(name))) {
+        throw new Error(\`ctx.secret: "\${String(name).slice(0, 60)}" is not a connection this app may use\${secrets.length ? \` (it may use: \${secrets.join(", ")})\` : ""}. The owner allows connections in the space's settings.\`);
+      }
+      return placeholder;
+    };
     let notice = null;
     const notify = (message) => {
       if (notice) throw new Error("ctx.notify: one run may send one notification");
@@ -92,7 +100,7 @@ export default class extends WorkerEntrypoint {
     };
     try {
       const result = await handlers[name].run(parse(input), {
-        viewer, timezone, scheduledFor: scheduledFor === null ? null : new Date(scheduledFor), state, files, fetch, notify,
+        viewer, timezone, scheduledFor: scheduledFor === null ? null : new Date(scheduledFor), state, files, fetch, secret, notify,
       });
       return { ok: true, json: stringify(result) ?? "null", notice: notice && stringify(notice) };
     } catch (error) {
@@ -293,6 +301,8 @@ export async function runCode(
   files: FilesHost,
   /** Runs before each request the code makes; throws to refuse it. */
   countFetch: () => void,
+  /** The connections this app may use; null when it may use none. */
+  secrets: OutboundSecrets | null = null,
 ): Promise<{ result: unknown; notice: CodeNotice | null }> {
   const { handler, spaceId, code } = target;
   let args: unknown = input;
@@ -304,10 +314,12 @@ export async function runCode(
   const json = JSON.stringify(args);
   if (json.length > CODE_LIMITS.inputChars) throw new SpaceError("payload_too_large", `The arguments are larger than ${CODE_LIMITS.inputChars / 1024} KB.`);
   const harness = await load(env, spaceId, code);
-  const outbound = new Outbound(handler.hosts, countFetch);
+  const outbound = new Outbound(handler.hosts, countFetch, secrets);
+  const names = secrets ? [...secrets.byName.keys()] : [];
+  const about = JSON.stringify({ ...run, secrets: names, secretPlaceholders: Object.fromEntries(names.map((n) => [n, secretPlaceholder(n, secrets!.nonce)])) });
   const wallMs = handler.hosts.length ? CODE_LIMITS.networkWallMs : CODE_LIMITS.wallMs;
   const scheduled = run.scheduledFor !== null;
-  const reply = await call(env, spaceId, () => harness.run(handler.name, json, JSON.stringify(run), state, files, outbound), { outbound, wallMs, scheduled });
+  const reply = await call(env, spaceId, () => harness.run(handler.name, json, about, state, files, outbound), { outbound, wallMs, scheduled });
   let notice: CodeNotice | null = null;
   if (reply.notice) {
     // Checked on every run, so a mistake shows when the author tries the action by hand.
