@@ -9,7 +9,7 @@ import { brandOf } from "..";
  * views as tabs, a prompt line that says where you are (and switches spaces), then the page. Phones keep
  * the bottom tab bar. Looks: public/machine/machine.css. Pages inside use the shared components.
  */
-export const MachineLayout: FC<LayoutProps> = ({ locale, title, user, page, nav, narrow, data, children }) => {
+export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, user, page, nav, narrow, data, children }) => {
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   const brand = (
@@ -21,7 +21,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, user, page, nav,
   if (!user) {
     return (
       <html lang={locale}>
-        <Head locale={locale} title={title} />
+        <Head locale={locale} title={title} description={description} />
         <body data-page={page ?? ""} class="site-machine plain" {...dataAttrs}>
           <header class="term-bar">
             {brand}
@@ -44,7 +44,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, user, page, nav,
   const here = items.find((item) => item.id === shell.current && item.id !== "home");
   return (
     <html lang={locale}>
-      <Head locale={locale} title={title} />
+      <Head locale={locale} title={title} description={description} />
       <body data-page={page ?? ""} class={`site-machine${hasTabs ? " has-tabbar" : ""}`} {...dataAttrs}>
         <div class="term">
           <header class="term-bar">

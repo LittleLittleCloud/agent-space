@@ -5,6 +5,7 @@ import type { Env } from "../../env";
 import type { Locale } from "../../i18n";
 import { installCommands } from "../../spaces/machine/routes";
 import { Layout } from "../../ui";
+import { Faq } from "../faq";
 import { PoweredBy } from "../powered-by";
 import { machineSiteMessages } from "./messages";
 
@@ -20,7 +21,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
     { label: m.windows, command: install.windows },
   ];
   return (
-    <Layout locale={locale} title={m.title}>
+    <Layout locale={locale} title={m.title} description={m.description}>
       <section class="m-hero">
         <div>
           <h1>{m.heading}</h1>
@@ -65,6 +66,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
+      <Faq title={m.faqTitle} items={m.faq} />
       <PoweredBy />
     </Layout>
   );
