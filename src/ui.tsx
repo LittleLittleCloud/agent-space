@@ -604,8 +604,9 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: Space
           </div>
           <p class="status" id="push-status" role="status"></p>
         </section>
-        <h2 class="group-title">{m.services}</h2>
+        <h2 class="group-title" id="connections">{m.services}</h2>
         <p class="small muted" style="margin:0">{m.servicesIntro}</p>
+        <div id="service-connectors" class="row wrap gap-sm"></div>
         <section class="card flush">
           <div id="service-connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>
         </section>

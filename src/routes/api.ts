@@ -22,6 +22,8 @@ import {
   setSpaceConnections,
   spaceConnectionSettings,
 } from "../platform/service-connections";
+import { startOAuth } from "../platform/service-oauth";
+import { availableConnectors } from "../connectors";
 import {
   acceptInvitation,
   changeMemberRole,
@@ -362,6 +364,13 @@ api.delete("/connections/:connectionId", async (c) => {
 
 // Outside services (#129) -------------------------------------------------------
 // A user's own accounts; secrets go in and never come back out.
+
+api.get("/service-connections/connectors", (c) =>
+  c.json({ connectors: availableConnectors(c.env).map((k) => ({ id: k.id, name: k.name, hosts: k.hosts, scopes: k.scopes })) }),
+);
+
+// Sign in to a service: the browser goes to the returned URL and comes back to /connections/oauth/callback.
+api.post("/service-connections/oauth/start", async (c) => c.json(await startOAuth(c.env, c.get("user").id, await body(c))));
 
 api.get("/service-connections", async (c) => c.json({ connections: await listUserConnections(c.env, c.get("user").id) }));
 

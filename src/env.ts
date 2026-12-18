@@ -43,6 +43,11 @@ export type Env = {
   BETTER_AUTH_SECRET: string;
   /** At least 32 characters; encrypts connection secrets (src/platform/service-connections.ts). Without it, connections are off. */
   CONNECTIONS_SECRET?: string;
+  /** OAuth clients for src/connectors (secrets). A connector without both is not offered. */
+  CLOUDFLARE_OAUTH_CLIENT_ID?: string;
+  CLOUDFLARE_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
   VAPID_SUBJECT: string;
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;

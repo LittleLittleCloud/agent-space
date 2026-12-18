@@ -10,6 +10,7 @@ import { createOAuthProvider } from "./oauth";
 import { sweepBlobs } from "./platform/blobs";
 import { SpaceError } from "./platform/errors";
 import { purgeSpace, sweepPurges } from "./platform/purge";
+import { finishOAuth } from "./platform/service-oauth";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { monthBill, rollupUsage, spaceBills } from "./platform/billing";
 import { usageForUser } from "./platform/usage";
@@ -140,6 +141,19 @@ app.get("/settings", async (c) => {
   const user = await getSessionUser(c.env, c.req.raw.headers);
   if (!user) return c.redirect("/login?next=/settings");
   return c.html(<SettingsPage locale={localeOf(c)} user={user} spaces={await listSpacesForUser(c.env, user.id)} />);
+});
+
+// The service sends the browser back here after a connection's sign-in (src/platform/service-oauth.ts).
+app.get("/connections/oauth/callback", async (c) => {
+  const user = await getSessionUser(c.env, c.req.raw.headers);
+  if (!user) return c.redirect("/login?next=/settings");
+  try {
+    const { name } = await finishOAuth(c.env, user.id, { code: c.req.query("code"), state: c.req.query("state"), error: c.req.query("error") });
+    return c.redirect(`/settings?connected=${encodeURIComponent(name)}#connections`);
+  } catch (error) {
+    if (!(error instanceof SpaceError)) throw error;
+    return c.redirect(`/settings?connect_error=${encodeURIComponent(error.message.slice(0, 300))}#connections`);
+  }
 });
 
 app.get("/agents", async (c) => {

@@ -157,6 +157,7 @@ export async function createApiKeyConnection(env: Env, userId: string, input: un
     secret: await encryptSecret(env, id, data.secret),
     secretVersion: 1,
     expiresAt: null,
+    refreshUntil: null,
     status: "ok",
     createdAt: now,
     updatedAt: now,
@@ -264,6 +265,8 @@ export async function connectionsForCode(env: Env, spaceId: string) {
 export async function secretsForRun(env: Env, spaceId: string, nonce: string): Promise<OutboundSecrets | null> {
   const rows = await allowedConnections(env, spaceId);
   if (!rows.length) return null;
+  const spaceRow = await createDb(env).select({ locale: space.locale }).from(space).where(eq(space.id, spaceId)).get();
+  const locale = spaceRow?.locale ?? "en";
   const byName = new Map(
     rows.map((row) => {
       let plain: Promise<string> | undefined;
@@ -271,9 +274,14 @@ export async function secretsForRun(env: Env, spaceId: string, nonce: string): P
         if (row.status !== "ok") {
           return Promise.reject(new Error(`ctx.secret("${row.name}"): the connection needs to be connected again; its owner can do it under Settings → Connections`));
         }
-        plain ??= decryptSecret(env, row.id, row.secret).catch(() => {
-          throw new Error(`ctx.secret("${row.name}"): the secret could not be read; its owner can paste it again under Settings → Connections`);
-        });
+        plain ??=
+          row.auth === "oauth"
+            ? import("./service-oauth").then((m) => m.oauthAccessToken(env, row.id, locale)).catch((error: unknown) => {
+                throw new Error(`ctx.secret("${row.name}"): ${error instanceof Error ? error.message : String(error)}`);
+              })
+            : decryptSecret(env, row.id, row.secret).catch(() => {
+                throw new Error(`ctx.secret("${row.name}"): the secret could not be read; its owner can paste it again under Settings → Connections`);
+              });
         return plain;
       };
       return [row.name, { name: row.name, hosts: JSON.parse(row.hosts) as string[], value }];

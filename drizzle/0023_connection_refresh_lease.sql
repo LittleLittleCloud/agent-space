@@ -1,0 +1,1 @@
+ALTER TABLE `user_connection` ADD `refresh_until` integer;
