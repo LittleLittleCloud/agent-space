@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.24.1",
+    date: "2026-12-17",
+    notes: {
+      en: [
+        "Videos uploaded from an iPhone now get a cover. A video in the album that still has none gets one the first time someone plays it.",
+        "Agents can set a video's cover with set_video_poster.",
+      ],
+      "zh-CN": [
+        "从 iPhone 上传的视频现在也有封面了。相册里还没有封面的视频，有人第一次播放时会自动补上。",
+        "agent 可以用 set_video_poster 设置视频封面。",
+      ],
+    },
+  },
+  {
     version: "v0.24.0",
     date: "2026-12-17",
     notes: {
