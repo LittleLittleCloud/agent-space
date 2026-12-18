@@ -37,6 +37,8 @@ const MAX_CAPTION = 500;
 export const PHOTO_BATCH_ENTITY = "feeding_photos";
 /** Edits and deletes of a single photo. */
 export const PHOTO_ENTITY = "feeding_photo";
+/** A cover added to a video. Not something undo_last reverts. */
+export const POSTER_ENTITY = "feeding_video_poster";
 
 export const photoRef = (photoId: string): BlobRefTarget => ({ type: "feeding.photo", id: photoId });
 
@@ -52,6 +54,7 @@ const text = {
     added: (who: string, photos: number, videos: number) =>
       `${who} 上传了 ${[photos ? `${photos} 张照片` : "", videos ? `${videos} 段视频` : ""].filter(Boolean).join("和 ")}`,
     updated: (who: string, media: Media) => `${who} 修改了一${media === "video" ? "段视频" : "张照片"}`,
+    poster: (who: string) => `${who} 给一段视频加了封面`,
     deleted: (who: string, media: Media) => `${who} 删除了一${media === "video" ? "段视频" : "张照片"}`,
     undone: (who: string, what: string) => `${who} 撤销了：${what}`,
   },
@@ -59,6 +62,7 @@ const text = {
     added: (who: string, photos: number, videos: number) =>
       `${who} added ${[photos ? `${photos} ${photos === 1 ? "photo" : "photos"}` : "", videos ? `${videos} ${videos === 1 ? "video" : "videos"}` : ""].filter(Boolean).join(" and ")}`,
     updated: (who: string, media: Media) => `${who} edited a ${media}`,
+    poster: (who: string) => `${who} added a cover to a video`,
     deleted: (who: string, media: Media) => `${who} deleted a ${media}`,
     undone: (who: string, what: string) => `${who} undid: ${what}`,
   },
@@ -370,7 +374,54 @@ const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
   },
 };
 
-export const photoWriteTools = [addPhoto, addVideo, addPhotos, updatePhoto, deletePhoto];
+const setVideoPosterShape = {
+  photoId: z.string().describe("A video's id from list_photos"),
+  posterBlobId: z.string().optional().describe("An uploaded image (the web app's upload)"),
+  poster: blobInput({ kinds: ["image"] }).optional().describe("Or the image passed inline"),
+};
+
+const setVideoPoster: WriteTool<typeof setVideoPosterShape> = {
+  kind: "write",
+  name: "set_video_poster",
+  title: "Set a video's cover",
+  description:
+    "Give an album video the image its tile, the home page and get_photo show. Any member may add one to a video without a cover (the album does it by itself when a video without one is played); replacing a cover needs the uploader or an admin. Pass posterBlobId or poster.",
+  minRole: "member",
+  input: setVideoPosterShape,
+  async plan(ctx, input) {
+    const posterId = input.posterBlobId ?? input.poster;
+    if (!posterId || (input.posterBlobId && input.poster)) throw new SpaceError("invalid_input", "Pass posterBlobId or poster, not both.");
+    const before = await loadPhoto(ctx, input.photoId);
+    if (before.media !== "video") throw new SpaceError("invalid_input", "That is a photo; only videos have a cover.");
+    if (before.deletedAt) throw new SpaceError("conflict", "That video was deleted.");
+    if (before.posterBlobId) assertCanEdit(ctx, before);
+    await claimBlobs(ctx, [posterId], { kinds: ["image"], max: 1 });
+    const after: Photo = { ...before, posterBlobId: posterId, updatedAt: ctx.now };
+    const statements = [
+      ctx.env.DB.prepare("UPDATE feeding_photo SET poster_blob_id = ?, updated_at = ? WHERE id = ? AND space_id = ?").bind(posterId, ctx.now.getTime(), before.id, ctx.space.id),
+      ...attachBlobs(ctx, [posterId], photoRef(before.id)),
+    ];
+    // The old cover is let go on its own; the video stays attached.
+    if (before.posterBlobId) {
+      statements.push(
+        ctx.env.DB.prepare("UPDATE blob_ref SET released_at = ? WHERE blob_id = ? AND space_id = ? AND released_at IS NULL").bind(ctx.now.getTime(), before.posterBlobId, ctx.space.id),
+      );
+    }
+    return {
+      statements,
+      result: { photo: presentPhoto(ctx, after) },
+      activity: {
+        entityType: POSTER_ENTITY,
+        entityId: before.id,
+        action: "update",
+        summary: t(ctx).poster(ctx.actor.displayName),
+        data: { before: { posterBlobId: before.posterBlobId }, after: { posterBlobId: posterId } },
+      },
+    };
+  },
+};
+
+export const photoWriteTools = [addPhoto, addVideo, addPhotos, updatePhoto, deletePhoto, setVideoPoster];
 
 // ---------------------------------------------------------------------------
 // Reading

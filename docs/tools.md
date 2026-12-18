@@ -38,9 +38,10 @@ Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_
 | `list_photos` | viewer | album photos and videos newest first (metadata, no images; `media` is `photo` or `video`, videos have `durationMs`), by date range, milestone or `media`, paged |
 | `get_photo` | viewer | up to 4 album items as images (display size) plus their metadata; a video comes as its cover, if it has one |
 | `get_upload_page` | member | link to the album upload page, for photos and videos (≤ 500 MB) too large to pass inline |
+| `set_video_poster` | member (no cover yet) / own or admin (replace) | a video's cover, an uploaded image (`posterBlobId`) or one inline; the old cover is released. Its own activity type, which `undo_last` skips |
 | `update_photo` / `delete_photo` | member (own) / admin | change a photo's or video's caption, time or milestone (`first_*` guide items); soft delete releases its files (a video and its cover), `undo_last` restores them within 30 days |
 
-The album page uploads a video in parts (see Files in `docs/architecture.md`) and takes its cover itself: a frame near the start, drawn to a canvas in the browser, uploaded as an image. A video's time comes from its MP4/MOV creation time, else the file's date. Members play it in the album and can download any photo or video.
+The album page uploads a video in parts (see Files in `docs/architecture.md`) and takes its cover itself: a frame near the start, drawn to a canvas in the browser, uploaded as an image (on phones the video plays muted for a moment out of sight, since iOS Safari loads no frames otherwise). A video still without a cover gets one the first time a member's browser shows a frame of it in the album (`set_video_poster`). A video's time comes from its MP4/MOV creation time, else the file's date. Members play it in the album and can download any photo or video.
 
 ### Growth guide and reminders
 

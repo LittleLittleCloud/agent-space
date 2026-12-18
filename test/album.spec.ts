@@ -417,6 +417,38 @@ describe("album videos", () => {
     expect(JSON.parse(data).push).toEqual({ imageBlobId: video.posterBlobId, path: `/spaces/${spaceId}/album` });
   });
 
+  it("gives a video without a cover one from any member; replacing it needs the uploader or an admin", async () => {
+    const { mom, spaceId } = await setup();
+    const dad = await addMember(mom, spaceId, "member", "爸爸");
+    const bare = await upload(mom, spaceId, mp4({ mdatBytes: 700 }));
+    const [v] = (await tool(mom, spaceId, "add_photos", { photos: [{ blobId: bare }] })).body.result!.photos;
+
+    // Dad plays it in the album: his browser takes the frame.
+    const cover = await upload(dad, spaceId, variant(50));
+    const set = await tool(dad, spaceId, "set_video_poster", { photoId: v.id, posterBlobId: cover });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body.result!.photo).toMatchObject({ posterBlobId: cover, urls: { thumb: `/api/spaces/${spaceId}/blobs/${cover}/thumb` } });
+    expect(await refOf(cover)).toMatchObject({ ref_type: "feeding.photo", ref_id: v.id, released_at: null });
+    // Every member now sees the cover.
+    expect((await request(`/api/spaces/${spaceId}/blobs/${cover}/thumb`, { headers: { cookie: mom.cookie } })).status).toBe(200);
+
+    // A cover is there: Dad can't replace Mom's video's cover, Mom can; the old one is let go, the video stays.
+    const other = await upload(dad, spaceId, variant(51));
+    expect((await tool(dad, spaceId, "set_video_poster", { photoId: v.id, posterBlobId: other })).body.error?.code).toBe("forbidden");
+    const mine = await upload(mom, spaceId, variant(52));
+    expect((await tool(mom, spaceId, "set_video_poster", { photoId: v.id, posterBlobId: mine })).status).toBe(200);
+    expect((await refOf(cover))!.released_at).toEqual(expect.any(Number));
+    expect((await refOf(mine))!.released_at).toBeNull();
+    expect((await refOf(bare))!.released_at).toBeNull();
+
+    // Photos have no cover; a cover is not something undo_last takes back.
+    const [photo] = await addTwo(mom, spaceId);
+    expect((await tool(mom, spaceId, "set_video_poster", { photoId: photo!.id, posterBlobId: await upload(mom, spaceId, variant(53)) })).body.error?.code).toBe("invalid_input");
+    expect((await tool(mom, spaceId, "undo_last")).body.result!.undid).toBe("妈妈 上传了 2 张照片");
+    const { summary } = (await appEnv.DB.prepare("SELECT summary FROM activity WHERE space_id = ? AND tool = 'set_video_poster' ORDER BY seq LIMIT 1").bind(spaceId).first<{ summary: string }>())!;
+    expect(summary).toBe("爸爸 给一段视频加了封面");
+  });
+
   it("lets an agent add a short video inline with add_video", async () => {
     const { mom, spaceId } = await setup();
     const agent = await connectAgent(mom, spaceId);
