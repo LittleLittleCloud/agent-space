@@ -146,7 +146,7 @@ export const summary = {
 - `ctx.notify({ title, body })` pushes to every member once the run succeeded (80 and 300 characters, one per run; mute, quiet hours and the reminder switch apply). It does nothing when a member runs the action.
 - After 5 failures in a row the schedule pauses and members are told once; publishing `actions.js` starts it again. The Actions tab shows the schedule, the next and last run and the error.
 
-`ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET or POST, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
+`ctx.fetch(url, { method, headers, body })` returns a normal `Response`. It reaches only the hosts the action lists, e.g. `hosts: ["api.example.com"]` next to `description`: https, GET, HEAD, POST, PUT, PATCH or DELETE, 60 requests and 20 s per call, 2 MB per response, 10,000 requests a day. `list_actions` and the space's Actions tab show each action's hosts.
 
 Limits: 256 KB of code, 512 KB of page, 64 KB per value, 10 MB of state, 50,000 changed values per UTC day. Runs (action calls and publishes) have no daily limit: they are paid from the space owner's credit, and the app pauses while that is used up. Input schemas may not use `pattern` or `$ref`: they are evaluated outside the sandbox.
 
