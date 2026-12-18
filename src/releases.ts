@@ -14,6 +14,24 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.24.0",
+    date: "2026-12-17",
+    notes: {
+      en: [
+        "The family album takes videos too: pick photos and videos together on the album page (MP4, MOV or WebM, up to 500 MB each). Big videos upload in pieces and show their progress.",
+        "Videos play right in the album, with a cover taken from their first moments and their length on the tile. A Videos filter shows only them.",
+        "Every photo and video in the album now has a Download button.",
+        "Agents see videos too: list_photos tells photos and videos apart and can list only videos, get_photo shows a video's cover, add_video adds a short video, and update_photo, delete_photo and undo_last work on videos as well.",
+      ],
+      "zh-CN": [
+        "家庭相册支持视频了：在相册页可以同时选照片和视频（MP4、MOV 或 WebM，每个最大 500 MB），大视频会分段上传并显示进度。",
+        "视频可以直接在相册里播放，封面取自视频开头，格子上显示时长；用「视频」筛选可以只看视频。",
+        "相册里的每张照片和每段视频都有「下载」按钮。",
+        "agent 也能看到视频：list_photos 会区分照片和视频，也可以只列视频；get_photo 显示视频封面；add_video 可以添加短视频；update_photo、delete_photo 和 undo_last 对视频同样有效。",
+      ],
+    },
+  },
+  {
     version: "v0.23.1",
     date: "2026-12-17",
     notes: {
