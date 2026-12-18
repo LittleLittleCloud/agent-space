@@ -589,6 +589,9 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: Space
 };
 
 /** How to connect an agent (all spaces or one) and the agents already connected. */
+/** Agent Space's listing in Claude's plugin directory. */
+const CLAUDE_PLUGIN_URL = "https://claude.ai/plugins/id/00ad3ce7-441a-4cfb-9052-5656e4570302%40anthropic-plugin-directory";
+
 export const AgentsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string; spaces: SpaceSummary[] }> = ({ locale, user, mcpUrl, spaces }) => {
   const m = messagesFor(locale).agents;
   const copy = messagesFor(locale).spaces.copy;
@@ -614,6 +617,16 @@ export const AgentsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string;
           ) : null}
         </div>
         <div class="chips">{m.clients.map((c) => <span class="pill">{c}</span>)}</div>
+        {/* The plugin connects to Agent Space's App spaces, not to feed.* or machine.*. */}
+        {SITE === "agentspace" ? (
+          <section class="card row" style="gap:16px;flex-wrap:wrap;justify-content:space-between">
+            <div class="stack-sm" style="flex:1 1 320px">
+              <strong>{m.plugin.title}</strong>
+              <span class="small muted">{m.plugin.body}</span>
+            </div>
+            <a class="btn sm secondary" href={CLAUDE_PLUGIN_URL} target="_blank" rel="noopener">{m.plugin.link} ↗</a>
+          </section>
+        ) : null}
         <h2 class="group-title">{m.connected}</h2>
         <section class="card flush">
           <div id="connections" class="list"><div class="list-empty">{messagesFor(locale).space.loading}</div></div>

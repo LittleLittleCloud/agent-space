@@ -104,6 +104,11 @@ const en = {
     oneSpace: "One space",
     spaceLabel: "Space",
     clients: ["Claude", "ChatGPT", "Any MCP client"],
+    plugin: {
+      title: "Using Claude?",
+      body: "Add the Agent Space plugin from Claude's plugin directory instead of pasting the address above.",
+      link: "Open in the plugin directory",
+    },
     connected: "Connected",
   },
   consent: {
@@ -300,6 +305,11 @@ const zh: AppMessages = {
     oneSpace: "单个空间",
     spaceLabel: "空间",
     clients: ["Claude", "ChatGPT", "任意 MCP 客户端"],
+    plugin: {
+      title: "用 Claude？",
+      body: "可以直接从 Claude 的插件目录添加 Agent Space 插件，不用手动粘贴上面的地址。",
+      link: "在插件目录中打开",
+    },
     connected: "已连接",
   },
   consent: {
