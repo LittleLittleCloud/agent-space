@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.23.1",
+    date: "2026-12-17",
+    notes: {
+      en: [
+        "Agent Space is in Claude's plugin directory. The Agents page links to it.",
+        "machine.littlelittlecloud.com is now called Machine Space.",
+        "The front pages of Agent Space, Baby Log and Machine Space have a list of common questions and link to each other.",
+      ],
+      "zh-CN": [
+        "Agent Space 已上架 Claude 插件目录，Agent 页面有它的链接。",
+        "machine.littlelittlecloud.com 现在叫 Machine Space。",
+        "Agent Space、宝宝日志和 Machine Space 的首页加上了常见问题，并互相链接。",
+      ],
+    },
+  },
+  {
     version: "v0.23.0",
     date: "2026-12-17",
     notes: {
