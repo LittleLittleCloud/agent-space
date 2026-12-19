@@ -235,6 +235,7 @@ body.plain { min-height: 100vh; display: flex; flex-direction: column; }
 .choices { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; }
 .choice-btn { min-height: 44px; padding: 6px 8px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: 14px; cursor: pointer; }
 .choice-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.choice-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Kind colours ----------------------------------------------------------------- */
 .dot { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 13px; font-weight: 700; background: var(--sunken); color: var(--ink-2); }
