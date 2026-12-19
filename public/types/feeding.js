@@ -181,8 +181,35 @@ function renderHome(ctx) {
     refresh();
   };
   const quick = (name, input, message) => write(name, input, message).catch(toastError);
-  const toggleSleep = () =>
-    state?.s.sleep.sleepingNow ? quick("log_sleep", { action: "end" }, f("loggedWoke")) : quick("log_sleep", { action: "start" }, f("loggedAsleep"));
+  // Fell asleep / woke up: now by default, or a moment ago, or any time picked (a wake-up after the sleep began).
+  const sleepSheet = () => {
+    const open = state?.s.sleep.sleepingNow ?? null;
+    const waking = Boolean(open);
+    openSheet({
+      title: f(waking ? "wokeUp" : "fellAsleep"),
+      submitLabel: f("save"),
+      body: `${waking ? `<p class="small muted">${fh("asleepAt", { time: clock(open.since) })}</p>` : ""}${whenField(tz, fh(waking ? "wokeUpWhen" : "fellAsleepWhen"))}`,
+      onMount: (dialog, form) => {
+        const getWhen = wireWhen(form, tz);
+        const sinceMs = waking ? localMs(open.since) : null;
+        if (waking) {
+          form.elements.customAt.min = toLocalInput(sinceMs + MINUTE);
+          const nowMs = localMs(spaceNow(tz));
+          for (const b of $$('[data-group="when"] [data-value]', form)) {
+            const minutes = Number(b.dataset.value);
+            if (minutes > 0 && nowMs - minutes * MINUTE <= sinceMs) b.disabled = true;
+          }
+        }
+        form.submitHandler = async () => {
+          const at = getWhen();
+          if (waking && at && localMs(at) <= sinceMs) throw new Error(f("wakeBeforeSleep", { time: clock(open.since) }));
+          const message = at ? f(waking ? "loggedWokeAt" : "loggedAsleepAt", { time: clock(at.replace("T", " ")) }) : f(waking ? "loggedWoke" : "loggedAsleep");
+          await write("log_sleep", { action: waking ? "end" : "start", ...(at ? { at } : {}) }, message);
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+  };
 
   const bottleSheet = () => {
     const lastBottle = state?.events.find((e) => e.kind === "feed" && e.method?.startsWith("bottle") && e.amount);
@@ -383,7 +410,7 @@ function renderHome(ctx) {
       else if (action === "nurse-right") quick("log_feed", { method: "breast_right" }, f("loggedNurse", { side: f("sideR") }));
       else if (action === "bottle") bottleSheet();
       else if (action === "diaper") diaperSheet();
-      else if (action === "sleep") toggleSleep();
+      else if (action === "sleep") sleepSheet();
       else if (action === "more") moreSheet();
     });
   }
