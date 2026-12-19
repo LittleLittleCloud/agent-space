@@ -90,6 +90,16 @@ function title(e) {
 }
 const meta = (e) => f("recordedBy", { who: e.recordedBy ?? "—", via: e.recordedVia });
 
+/** The number in a value the tools return ("120 ml", "3.2 kg", "7 lb 3.5 oz" → 7.22). */
+function numberIn(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  const lb = text.match(/([\d.]+)\s*lb(?:\s*([\d.]+)\s*oz)?/);
+  if (lb) return Math.round((Number(lb[1]) + Number(lb[2] ?? 0) / 16) * 100) / 100;
+  const n = parseFloat(text);
+  return Number.isFinite(n) ? n : null;
+}
+
 // Time choice used by every sheet ---------------------------------------------------
 
 function whenField(tz, label = fh("when")) {
@@ -181,6 +191,129 @@ function renderHome(ctx) {
     refresh();
   };
   const quick = (name, input, message) => write(name, input, message).catch(toastError);
+
+  // Edit a recent entry: the same fields it was logged with, filled in, and only what changed is sent.
+  const editSheet = (e) => {
+    const units = {
+      volume: unit,
+      weight: settings.weightUnit ?? "g",
+      length: settings.lengthUnit ?? "cm",
+      bilirubin: settings.bilirubinUnit ?? "mg/dL",
+    };
+    const bilirubinLabel = units.bilirubin === "umol/L" ? "μmol/L" : "mg/dL";
+    const input = (v) => (v ? String(v).replace(" ", "T") : "");
+    const now = spaceNow(tz).replace(" ", "T");
+    const hasEnd = e.kind === "sleep" || e.kind === "bath" || e.kind === "outdoor" || (e.kind === "feed" && e.endedAt);
+    const seg = (group, options, current) =>
+      `<div class="choices" style="--n:${options.length}" data-group="${group}">${options
+        .map(([value, label]) => `<button type="button" class="choice-btn" data-value="${value}" aria-pressed="${value === current}">${esc(label)}</button>`)
+        .join("")}</div>`;
+    const field = (label, html) => `<div class="stack-sm"><span class="field-label">${label}</span>${html}</div>`;
+    const numberField = (label, value) =>
+      `<label class="field">${label}<input name="value" type="number" inputmode="decimal" min="0" step="any" value="${value ?? ""}" /></label>`;
+    let fields = "";
+    if (e.kind === "feed") {
+      fields += field(
+        fh("feedKind"),
+        seg(
+          "method",
+          [
+            ["breast_left", f("nurseLeft")],
+            ["breast_right", f("nurseRight")],
+            ["bottle_formula", f("formula")],
+            ["bottle_breastmilk", f("breastMilk")],
+            ["solid", f("solidTitle")],
+          ],
+          e.method,
+        ),
+      );
+      fields += `<label class="field" data-amount>${fh("amount")} (${esc(units.volume)})<input name="amount" type="number" inputmode="decimal" min="0" step="any" value="${numberIn(e.amount) ?? ""}" /></label>`;
+    } else if (e.kind === "diaper") {
+      fields += field(fh("diaperKind"), seg("diaper", ["wet", "dirty", "both"].map((k) => [k, f(`diaper.${k}`)]), e.diaper));
+      fields += field(fh("diaperAmount"), seg("amount", ["small", "normal", "large"].map((k) => [k, f(`amount.${k}`)]), e.wetAmount ?? e.dirtyAmount));
+    } else if (e.kind === "weight") {
+      fields += numberField(fh("weightValue", { unit: units.weight }), numberIn(e.weight));
+    } else if (e.kind === "height") {
+      fields += numberField(fh("heightValue", { unit: units.length }), numberIn(e.length));
+    } else if (e.kind === "jaundice") {
+      fields += field(fh("bilirubinMethod"), seg("bmethod", ["transcutaneous", "serum"].map((k) => [k, f(`bilirubin.${k}`)]), e.bilirubinMethod ?? "transcutaneous"));
+      fields += numberField(fh("bilirubinValue", { unit: bilirubinLabel }), numberIn(e.bilirubin));
+    }
+    const startLabel = e.kind === "sleep" ? fh("fellAsleepWhen") : hasEnd ? fh("startTime") : fh("when");
+    fields += `<label class="field">${startLabel}<input class="input" type="datetime-local" name="start" value="${input(e.occurredAt)}" max="${now}" required /></label>`;
+    if (hasEnd) {
+      fields += `<label class="field">${e.kind === "sleep" ? fh("wokeUpWhen") : fh("endTime")}<input class="input" type="datetime-local" name="end" value="${input(e.endedAt)}" max="${now}" ${e.kind === "outdoor" ? "required" : ""} /></label>`;
+      if (e.kind === "sleep" && !e.endedAt) fields += `<p class="small muted">${fh("stillAsleepHint")}</p>`;
+    }
+    fields += `<label class="field">${fh("note")}<input class="input" name="note" type="text" maxlength="500" value="${esc(e.note ?? "")}" /></label>`;
+
+    openSheet({
+      title: f("editTitle", { what: title(e) }),
+      submitLabel: f("saveEdit"),
+      body: fields,
+      onMount: (dialog, form) => {
+        const group = (name) => {
+          const root = $(`[data-group="${name}"]`, form);
+          return root ? choiceGroup(root, name === "method" ? { onChange: (m) => syncAmount(m) } : {}) : () => null;
+        };
+        const amountField = $("[data-amount]", form);
+        const syncAmount = (m) => amountField && (amountField.hidden = m === "breast_left" || m === "breast_right");
+        const getMethod = group("method");
+        const getDiaper = group("diaper");
+        const getAmount = group("amount");
+        const getBmethod = group("bmethod");
+        syncAmount(e.method);
+        form.submitHandler = async () => {
+          const els = form.elements;
+          const patch = {};
+          const start = els.start.value;
+          if (!start) throw new Error(f("startRequired"));
+          if (start !== input(e.occurredAt)) patch.occurredAt = start;
+          if (els.end) {
+            const end = els.end.value;
+            if (end && end !== input(e.endedAt)) patch.endedAt = end;
+            if (!end && e.endedAt && e.kind !== "outdoor") patch.endedAt = null;
+            if (end && end <= start) throw new Error(f("endBeforeStart"));
+          }
+          const note = els.note.value.trim();
+          if (note !== (e.note ?? "")) patch.note = note || null;
+          if (e.kind === "feed") {
+            const m = getMethod();
+            if (m && m !== e.method) patch.method = m;
+            const breast = m === "breast_left" || m === "breast_right";
+            const raw = els.amount.value.trim();
+            const amount = breast || raw === "" ? null : Number(raw);
+            if (amount !== null && !(amount > 0)) throw new Error(f("amountRequired"));
+            if (amount !== numberIn(e.amount)) {
+              patch.amount = amount;
+              if (amount !== null) patch.unit = units.volume;
+            }
+          } else if (e.kind === "diaper") {
+            const kind = getDiaper();
+            const amount = getAmount();
+            if (kind !== e.diaper) patch.diaper = kind;
+            const wet = kind === "dirty" ? null : amount;
+            const dirty = kind === "wet" ? null : amount;
+            if (wet !== (e.wetAmount ?? null)) patch.wetAmount = wet;
+            if (dirty !== (e.dirtyAmount ?? null)) patch.dirtyAmount = dirty;
+          } else if (e.kind === "weight" || e.kind === "height" || e.kind === "jaundice") {
+            const value = Number(els.value.value);
+            if (!(value > 0)) throw new Error(f("valueRequired"));
+            const before = numberIn(e.kind === "weight" ? e.weight : e.kind === "height" ? e.length : e.bilirubin);
+            if (value !== before) {
+              if (e.kind === "weight") Object.assign(patch, { weight: value, weightUnit: units.weight });
+              if (e.kind === "height") Object.assign(patch, { length: value, lengthUnit: units.length });
+              if (e.kind === "jaundice") Object.assign(patch, { bilirubin: value, bilirubinUnit: units.bilirubin });
+            }
+            if (e.kind === "jaundice" && getBmethod() !== (e.bilirubinMethod ?? "transcutaneous")) patch.bilirubinMethod = getBmethod();
+          }
+          if (!Object.keys(patch).length) return;
+          await write("update_event", { eventId: e.id, ...patch }, f("edited"));
+        };
+      },
+      onSubmit: (form) => form.submitHandler(),
+    });
+  };
   // Fell asleep / woke up: now by default, or a moment ago, or any time picked (a wake-up after the sleep began).
   const sleepSheet = () => {
     const open = state?.s.sleep.sleepingNow ?? null;
@@ -414,6 +547,13 @@ function renderHome(ctx) {
       else if (action === "more") moreSheet();
     });
   }
+  root.addEventListener("click", (event) => {
+    const id = event.target.closest("[data-edit]")?.dataset.edit;
+    if (!id) return;
+    event.target.closest("details")?.removeAttribute("open");
+    const entry = state?.events.find((e) => e.id === id);
+    if (entry) editSheet(entry);
+  });
   root.addEventListener("click", async (event) => {
     const id = event.target.closest("[data-delete]")?.dataset.delete;
     if (!id) return;
@@ -553,7 +693,7 @@ function renderHome(ctx) {
         ${
           canWrite
             ? `<details class="menu row-menu"><summary class="icon-btn plain" aria-label="${fh("entryMenu")}">${icon("more", 18)}</summary>
-                <div class="menu-pop right" style="min-width:160px"><button type="button" class="danger" data-delete="${esc(e.id)}">${icon("trash", 18)}${th("common.delete")}</button></div></details>`
+                <div class="menu-pop right" style="min-width:160px"><button type="button" data-edit="${esc(e.id)}">${icon("pencil", 18)}${fh("edit")}</button><button type="button" class="danger" data-delete="${esc(e.id)}">${icon("trash", 18)}${th("common.delete")}</button></div></details>`
             : ""
         }</div>`);
     }
