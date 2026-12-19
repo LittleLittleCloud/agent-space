@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.24.3",
+    date: "2026-12-18",
+    notes: {
+      en: ["Entries in Recent can be edited, not only deleted: the amount, the kind, the time, a wake-up, a note."],
+      "zh-CN": ["最近记录除了删除，也可以修改了：奶量、类型、时间、醒来时间、备注都能改。"],
+    },
+  },
+  {
     version: "v0.24.2",
     date: "2026-12-18",
     notes: {
