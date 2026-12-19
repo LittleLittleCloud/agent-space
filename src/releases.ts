@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.24.2",
+    date: "2026-12-18",
+    notes: {
+      en: ["Fell asleep and Woke up can be logged for an earlier time: now, 15 or 30 minutes ago, or any time you pick."],
+      "zh-CN": ["“睡着了”和“醒了”可以补记时间：现在、15 或 30 分钟前，或者自己选一个时间。"],
+    },
+  },
+  {
     version: "v0.24.1",
     date: "2026-12-17",
     notes: {
