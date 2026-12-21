@@ -76,11 +76,14 @@
 .chart.weight .pt { fill: var(--weight-mark); }
 .chart.height .line { stroke: var(--height-mark); }
 .chart.height .pt { fill: var(--height-mark); }
+.chart.head .line { stroke: var(--head-mark); }
+.chart.head .pt { fill: var(--head-mark); }
 .chart.jaundice .line { stroke: var(--jaundice-mark); }
 .chart.jaundice .pt { fill: var(--jaundice-mark); }
 .chart .pt.last { fill: var(--surface); stroke-width: 2.5; }
 .chart.weight .pt.last { stroke: var(--weight-mark); }
 .chart.height .pt.last { stroke: var(--height-mark); }
+.chart.head .pt.last { stroke: var(--head-mark); }
 .chart.jaundice .pt.last { stroke: var(--jaundice-mark); }
 .chart.bars rect { fill: var(--feed-mark); }
 .chart.bars rect.current { fill: var(--feed-soft); stroke: var(--feed-mark); stroke-width: 1.5; }

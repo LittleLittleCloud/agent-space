@@ -68,6 +68,7 @@ const text = {
     minutes: (n: number) => `${n} 分钟`,
     weightLog: (who: string, what: string, at: string) => `${who} 记录体重：${what}（${at}）`,
     heightLog: (who: string, what: string, at: string) => `${who} 记录身高：${what}（${at}）`,
+    headLog: (who: string, what: string, at: string) => `${who} 记录头围：${what}（${at}）`,
     length: (v: string) => `身长 ${v}`,
     head: (v: string) => `头围 ${v}`,
     birthInfo: (who: string) => `${who} 更新了出生信息`,
@@ -96,6 +97,7 @@ const text = {
     minutes: (n: number) => `${n} min`,
     weightLog: (who: string, what: string, at: string) => `${who} logged a weight: ${what} at ${at}`,
     heightLog: (who: string, what: string, at: string) => `${who} logged a height: ${what} at ${at}`,
+    headLog: (who: string, what: string, at: string) => `${who} logged a head circumference: ${what} at ${at}`,
     length: (v: string) => `length ${v}`,
     head: (v: string) => `head ${v}`,
     birthInfo: (who: string) => `${who} updated the birth details`,
@@ -210,7 +212,7 @@ function describeGrowth(ctx: ToolContext, event: Event): string {
   const { weightUnit, lengthUnit } = settingsOf(ctx);
   const parts = [event.weightG !== null ? formatWeight(event.weightG, weightUnit) : ""];
   if (event.lengthCm !== null) parts.push(event.kind === "height" ? formatLength(event.lengthCm, lengthUnit) : tx.length(formatLength(event.lengthCm, lengthUnit)));
-  if (event.headCm !== null) parts.push(tx.head(formatLength(event.headCm, lengthUnit)));
+  if (event.headCm !== null) parts.push(event.kind === "head" ? formatLength(event.headCm, lengthUnit) : tx.head(formatLength(event.headCm, lengthUnit)));
   return parts.filter(Boolean).join(", ");
 }
 
@@ -219,6 +221,7 @@ function describeEvent(ctx: ToolContext, event: Event): string {
   const at = formatSpaceClock(event.occurredAt, ctx.space.timezone);
   if (event.kind === "weight") return tx.weightLog(ctx.actor.displayName, describeGrowth(ctx, event), at);
   if (event.kind === "height") return tx.heightLog(ctx.actor.displayName, describeGrowth(ctx, event), at);
+  if (event.kind === "head") return tx.headLog(ctx.actor.displayName, describeGrowth(ctx, event), at);
   if (event.kind === "feed") {
     const parts = [event.method ? tx.method[event.method] : ""];
     if (event.amountMl) parts.push(formatAmount(event.amountMl, settingsOf(ctx).volumeUnit));
@@ -652,6 +655,37 @@ const logHeight: WriteTool<{
   },
 };
 
+const logHead: WriteTool<{
+  headCircumference: z.ZodNumber;
+  unit: typeof lengthUnit;
+  occurredAt: ReturnType<typeof time>;
+  note: typeof note;
+}> = {
+  kind: "write",
+  name: "log_head",
+  title: "Log a head circumference",
+  description:
+    "Record the baby's head circumference on its own. If weight or height was measured at the same time, use log_weight or log_height with headCircumference instead, so it is one entry. Read the stored entry back to the user.",
+  minRole: "member",
+  input: {
+    headCircumference: z.number().positive().describe("Head circumference in `unit`"),
+    unit: lengthUnit,
+    occurredAt: time("When the baby was measured"),
+    note,
+  },
+  async plan(ctx, input) {
+    return createPlan(
+      ctx,
+      newEvent(ctx, {
+        kind: "head",
+        occurredAt: parseTime(ctx, input.occurredAt, "occurredAt"),
+        headCm: lengthCm(ctx, input.headCircumference, input.unit, HEAD_RANGE_CM, "Head circumference"),
+        note: input.note ?? null,
+      }),
+    );
+  },
+};
+
 const setBirthInfo: WriteTool<{
   birthDate: z.ZodOptional<z.ZodISODate>;
   birthTime: z.ZodOptional<z.ZodNullable<z.ZodISOTime>>;
@@ -792,7 +826,7 @@ const updateEvent: WriteTool<{
     weight: z.number().positive().optional().describe("Weight entries only, in `weightUnit`"),
     weightUnit,
     length: z.number().positive().nullable().optional().describe("Weight and height entries only, in `lengthUnit`; cannot be cleared on a height entry"),
-    headCircumference: z.number().positive().nullable().optional().describe("Weight and height entries only, in `lengthUnit`"),
+    headCircumference: z.number().positive().nullable().optional().describe("Weight, height and head entries only, in `lengthUnit`; cannot be cleared on a head entry"),
     lengthUnit,
     wetAmount: z.enum(DIAPER_AMOUNTS).nullable().optional().describe("Diaper changes only"),
     dirtyAmount: z.enum(DIAPER_AMOUNTS).nullable().optional().describe("Diaper changes only"),
@@ -814,14 +848,18 @@ const updateEvent: WriteTool<{
       throw new SpaceError("invalid_input", "amount and endedAt do not apply to jaundice entries.");
     }
     onlyFor("weight", [input.weight], "weight");
-    const isGrowth = before.kind === "weight" || before.kind === "height";
-    if (!isGrowth && (input.length !== undefined || input.headCircumference !== undefined)) {
-      throw new SpaceError("invalid_input", "length and headCircumference apply to weight and height entries only.");
+    const isGrowth = before.kind === "weight" || before.kind === "height" || before.kind === "head";
+    if (input.length !== undefined && (!isGrowth || before.kind === "head")) {
+      throw new SpaceError("invalid_input", "length applies to weight and height entries only.");
+    }
+    if (!isGrowth && input.headCircumference !== undefined) {
+      throw new SpaceError("invalid_input", "headCircumference applies to weight, height and head entries only.");
     }
     if (isGrowth && (input.amount !== undefined || input.endedAt !== undefined)) {
       throw new SpaceError("invalid_input", `amount and endedAt do not apply to ${before.kind} entries.`);
     }
     if (before.kind === "height" && input.length === null) throw new SpaceError("invalid_input", "A height entry needs its length; delete the entry instead.");
+    if (before.kind === "head" && input.headCircumference === null) throw new SpaceError("invalid_input", "A head entry needs its headCircumference; delete the entry instead.");
     if (before.kind === "bath" && input.amount !== undefined) throw new SpaceError("invalid_input", "amount does not apply to baths.");
     if (before.kind === "outdoor" && input.amount !== undefined) throw new SpaceError("invalid_input", "amount does not apply to time outdoors.");
     if (before.kind === "outdoor" && input.endedAt === null) throw new SpaceError("invalid_input", "Time outdoors needs an end time.");
@@ -1016,6 +1054,13 @@ const importRow = z.discriminatedUnion("kind", [
     occurredAt: importTime("When the baby was measured"),
     note,
   }),
+  z.strictObject({
+    kind: z.literal("head"),
+    headCircumference: z.number().positive(),
+    unit: lengthUnit,
+    occurredAt: importTime("When the baby was measured"),
+    note,
+  }),
 ]);
 type ImportRow = z.infer<typeof importRow>;
 
@@ -1059,6 +1104,8 @@ function importedEvent(ctx: ToolContext, row: ImportRow): Event {
         lengthCm: lengthCm(ctx, row.height, row.unit, LENGTH_RANGE_CM, "Height"),
         headCm: row.headCircumference === undefined ? null : lengthCm(ctx, row.headCircumference, row.unit, HEAD_RANGE_CM, "Head circumference"),
       });
+    case "head":
+      return newEvent(ctx, { ...common, kind: "head", headCm: lengthCm(ctx, row.headCircumference, row.unit, HEAD_RANGE_CM, "Head circumference") });
   }
 }
 
@@ -1067,7 +1114,8 @@ function fingerprint(e: Event): string {
   const r = (v: number | null) => (v === null ? "" : String(Math.round(v)));
   const bili = e.bilirubinMgdl === null ? "" : String(Math.round(e.bilirubinMgdl * 10));
   const height = e.kind === "height" && e.lengthCm !== null ? String(Math.round(e.lengthCm * 10)) : "";
-  return [e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? "", e.method ?? "", r(e.amountMl), e.diaper ?? "", r(e.weightG), bili, height].join("|");
+  const head = e.kind === "head" && e.headCm !== null ? String(Math.round(e.headCm * 10)) : "";
+  return [e.kind, e.occurredAt.getTime(), e.endedAt?.getTime() ?? "", e.method ?? "", r(e.amountMl), e.diaper ?? "", r(e.weightG), bili, height, head].join("|");
 }
 
 /** Inserts any number of events in one statement (D1 counts statements, not rows). */
@@ -1087,7 +1135,7 @@ const importShape = {
     .array(importRow)
     .min(1)
     .max(MAX_IMPORT_ROWS)
-    .describe("Past entries, each { kind: feed | diaper | sleep | weight | height | jaundice | bath | outdoor, ...the same fields as log_feed / log_diaper / log_weight / log_height / log_jaundice / log_bath / log_outdoor }. occurredAt is required; sleeps need endedAt."),
+    .describe("Past entries, each { kind: feed | diaper | sleep | weight | height | head | jaundice | bath | outdoor, ...the same fields as log_feed / log_diaper / log_weight / log_height / log_head / log_jaundice / log_bath / log_outdoor }. occurredAt is required; sleeps need endedAt."),
   atomic: z.boolean().default(true).describe("true (default): if any row is invalid, nothing is imported. false: import the valid rows and report the invalid ones."),
   dryRun: z.boolean().default(false).describe("Validate and return what would be stored without writing anything."),
 };
@@ -1197,7 +1245,7 @@ function undoImport(ctx: ToolContext, target: { seq: number; entityId: string; s
 }
 
 const listEvents: ReadTool<{
-  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight"; height: "height"; jaundice: "jaundice"; bath: "bath"; outdoor: "outdoor" }>>;
+  kind: z.ZodOptional<z.ZodEnum<{ feed: "feed"; diaper: "diaper"; sleep: "sleep"; weight: "weight"; height: "height"; head: "head"; jaundice: "jaundice"; bath: "bath"; outdoor: "outdoor" }>>;
   from: z.ZodOptional<z.ZodString>;
   to: z.ZodOptional<z.ZodString>;
   limit: z.ZodDefault<z.ZodNumber>;
@@ -1244,7 +1292,7 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
   name: "summarize",
   title: "Summarize feeds, diapers, sleep, baths, time outdoors, growth and jaundice",
   description:
-    "Totals for a local calendar day (date, default today) or the last N hours, time outdoors, plus time since the last feed, diaper and bath, growth (latest weight, latest height and change since birth weight), jaundice (latest bilirubin, change since the previous reading, age in hours) and album photos added in the last 7 days (newest ids for get_photo). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+    "Totals for a local calendar day (date, default today) or the last N hours, time outdoors, plus time since the last feed, diaper and bath, growth (latest weight, latest height, latest head circumference and change since birth weight), jaundice (latest bilirubin, change since the previous reading, age in hours) and album photos added in the last 7 days (newest ids for get_photo). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -1295,7 +1343,14 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       .where(and(eq(feedingEvent.spaceId, ctx.space.id), inArray(feedingEvent.kind, ["weight", "height"]), isNotNull(feedingEvent.lengthCm), isNull(feedingEvent.deletedAt), lte(feedingEvent.occurredAt, ctx.now)))
       .orderBy(desc(feedingEvent.occurredAt))
       .get();
-    const [lastFeed, lastDiaper, open, lastWeight, lastBath, lastHeight] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight"), latest("bath"), latestHeight]);
+    // Head circumference comes from head entries and from any weigh-in or height that recorded it.
+    const latestHead = ctx.db
+      .select()
+      .from(feedingEvent)
+      .where(and(eq(feedingEvent.spaceId, ctx.space.id), inArray(feedingEvent.kind, ["weight", "height", "head"]), isNotNull(feedingEvent.headCm), isNull(feedingEvent.deletedAt), lte(feedingEvent.occurredAt, ctx.now)))
+      .orderBy(desc(feedingEvent.occurredAt))
+      .get();
+    const [lastFeed, lastDiaper, open, lastWeight, lastBath, lastHeight, lastHead] = await Promise.all([latest("feed"), latest("diaper"), openSleep(ctx), latest("weight"), latest("bath"), latestHeight, latestHead]);
     const since = (e: Event | undefined) =>
       e
         ? {
@@ -1323,7 +1378,7 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
       lastFeed: since(lastFeed),
       lastDiaper: since(lastDiaper),
       lastBath: since(lastBath),
-      growth: growthSummary(ctx, lastWeight, lastHeight),
+      growth: growthSummary(ctx, lastWeight, lastHeight, lastHead),
       jaundice: await jaundiceSummary(ctx),
       photos: await recentPhotos(ctx),
     };
@@ -1357,8 +1412,8 @@ async function jaundiceSummary(ctx: ToolContext) {
   return { latest: reading(latest), previous: previous && previous.bilirubinMgdl !== null ? reading(previous) : null, change };
 }
 
-/** Latest growth measurement, latest height, and the weight's change since birth weight (when birth weight is set). */
-function growthSummary(ctx: ToolContext, last: Event | undefined, lastHeight: Event | undefined) {
+/** Latest growth measurement, latest height, latest head circumference, and the weight's change since birth weight (when birth weight is set). */
+function growthSummary(ctx: ToolContext, last: Event | undefined, lastHeight: Event | undefined, lastHead: Event | undefined) {
   const settings = settingsOf(ctx);
   const tz = ctx.space.timezone;
   const birthWeight = settings.birthWeightG ?? null;
@@ -1387,6 +1442,7 @@ function growthSummary(ctx: ToolContext, last: Event | undefined, lastHeight: Ev
         }
       : null,
     latestHeight: lastHeight ? { at: formatSpaceTime(lastHeight.occurredAt, tz), height: formatLength(lastHeight.lengthCm!, settings.lengthUnit) } : null,
+    latestHead: lastHead ? { at: formatSpaceTime(lastHead.occurredAt, tz), headCircumference: formatLength(lastHead.headCm!, settings.lengthUnit) } : null,
     birthWeight: birthWeight === null ? null : formatWeight(birthWeight, settings.weightUnit),
     sinceBirth,
     ageDays,
@@ -1413,6 +1469,7 @@ export const feedingSpace = defineSpaceType({
     "Jaundice: 'TcB 12.5' or '黄疸 210' → log_jaundice (value + unit mg/dL or umol/L; method transcutaneous for skin meters, serum for blood tests). Never judge a reading as safe or dangerous; summarize gives the trend and age in hours, the doctor interprets it.",
     "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
     "Height: 'she is 60 cm' / '身高 60' → log_height (height + unit cm or in); measured together with weight → log_weight with length instead.",
+    "Head circumference: 'her head is 38 cm' / '头围 38' → log_head (headCircumference + unit cm or in); measured together with weight or height → pass headCircumference to log_weight / log_height instead. Never judge a reading as normal or not.",
     "To answer 'how is it going', 'when did she last eat' or 'is she back to birth weight', call summarize instead of listing everything.",
     "Growth guide: 'what should we work on this month', 'is it normal that…' → get_milestones (milestones, activities, warning signs, each with sources). Never judge whether development is normal; relay the sources and suggest asking the doctor. Due date for preemies → set_birth_info dueDate. Which sources to show → set_guide_settings (admins).",
     "Growth to-dos: 'what should we do today' → get_agenda; 'we did tummy time', 'she smiled for the first time' → check_agenda_item (key from get_agenda; happenedOn for first_* items). Repeat back what you checked off.",
@@ -1421,7 +1478,7 @@ export const feedingSpace = defineSpaceType({
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,
-  tools: [logFeed, logDiaper, logSleep, logWeight, logHeight, logJaundice, logBath, logOutdoor, setBirthInfo, setDisplaySettings, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools, ...customTools, ...photoWriteTools, ...photoReadTools],
+  tools: [logFeed, logDiaper, logSleep, logWeight, logHeight, logHead, logJaundice, logBath, logOutdoor, setBirthInfo, setDisplaySettings, importEvents, updateEvent, deleteEvent, undoLast, listEvents, summarize, ...guideTools, ...agendaTools, ...customTools, ...photoWriteTools, ...photoReadTools],
   reminders: feedingReminders,
   reminderKinds: FEEDING_REMINDER_KINDS,
   deleteSpaceData: (env, spaceId) => [
