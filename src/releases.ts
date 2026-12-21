@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.25.0",
+    date: "2026-12-21",
+    notes: {
+      en: [
+        "Head circumference log: record it on its own from More → Head circumference or by telling your agent (\"her head is 38 cm\"). Trends shows a chart and a Head column, including values already saved with a weigh-in or height. New agent tool: log_head; summarize reports the latest head circumference.",
+      ],
+      "zh-CN": [
+        "头围记录：点「更多 → 头围」，或者告诉 agent「头围 38 厘米」，就能单独记录。趋势页新增头围曲线和表格列，之前称体重、量身高时一起记的头围也会显示。新增 agent 工具 log_head；summarize 会返回最近一次头围。",
+      ],
+    },
+  },
+  {
     version: "v0.24.3",
     date: "2026-12-18",
     notes: {
