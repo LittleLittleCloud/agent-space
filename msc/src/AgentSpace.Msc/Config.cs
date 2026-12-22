@@ -71,7 +71,7 @@ public sealed class MachineSettings
     [JsonPropertyName("gpu")] public bool Gpu { get; set; }
     /// <summary>Where commands run (see Backends); null means docker.</summary>
     [JsonPropertyName("backend")] public string? Backend { get; set; }
-    /// <summary>A desktop in the work container (Xvfb, jwm, x11vnc), for computer use and the remote desktop. Docker backend only.</summary>
+    /// <summary>A desktop in the work container (Xvnc, jwm, x11vnc, PulseAudio), for computer use and the remote desktop. Docker backend only.</summary>
     [JsonPropertyName("desktop")] public bool Desktop { get; set; }
 
     public string BackendId => Backend ?? Backends.Default;

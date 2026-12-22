@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace AgentSpace.Msc.Tests;
@@ -127,8 +131,10 @@ public class RealDockerTests
                 Assert.Equal("RFB 003.008", greeting.Stdout.Trim());
             }
 
+            await RelaysVncAndSound(config, name);
+
             // A stopped desktop is started again on the next action.
-            await Docker.Run(["exec", name, "sh", "-c", "kill $(cat /tmp/desktop/xvfb.pid)"]);
+            await Docker.Run(["exec", name, "sh", "-c", "kill $(cat /tmp/desktop/xvnc.pid)"]);
             await Task.Delay(500);
             Assert.Equal((1280, 800), await computer.ScreenSize());
         }
@@ -138,5 +144,96 @@ public class RealDockerTests
             await Docker.Run(["volume", "rm", "-f", $"{name}-home"]);
             try { Directory.Delete(Paths.WorkspaceDir(config.Name), recursive: true); } catch { /* best effort */ }
         }
+    }
+
+    /// <summary>
+    /// A remote desktop session against a stand-in relay: the session dials it, VNC arrives on channel 0, and once
+    /// the viewer turns the sound on (channel 2) a tone played in the container arrives on channel 1; off stops it.
+    /// </summary>
+    private static async Task RelaysVncAndSound(ConnectorConfig config, string container)
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        var accepted = Task.Run(async () =>
+        {
+            var context = await listener.GetContextAsync();
+            Assert.Equal($"/machines/{config.MachineId}/desktop/test-session-0001/connect", context.Request.Url!.AbsolutePath);
+            Assert.Equal("Bearer s", context.Request.Headers["Authorization"]);
+            return (await context.AcceptWebSocketAsync(null)).WebSocket;
+        });
+        var relay = new ConnectorConfig { MachineId = config.MachineId, Name = config.Name, Secret = "s", Server = $"http://127.0.0.1:{port}" };
+        await ContainerDesktop.Open(relay, new JsonObject { ["sid"] = "test-session-0001", ["mode"] = "control" });
+        using var viewer = await accepted.WaitAsync(TimeSpan.FromSeconds(15));
+        // One reader for the whole session (a cancelled ReceiveAsync aborts a WebSocket), timeouts on the queue.
+        var inbox = System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
+        _ = Task.Run(async () =>
+        {
+            var message = new MemoryStream();
+            var buffer = new byte[64 * 1024];
+            try
+            {
+                while (true)
+                {
+                    var received = await viewer.ReceiveAsync(buffer, CancellationToken.None);
+                    if (received.MessageType == WebSocketMessageType.Close) break;
+                    message.Write(buffer, 0, received.Count);
+                    if (!received.EndOfMessage) continue;
+                    inbox.Writer.TryWrite(message.ToArray());
+                    message.SetLength(0);
+                }
+            }
+            catch (WebSocketException) { /* closed */ }
+            inbox.Writer.TryComplete();
+        });
+        async Task<byte[]?> Receive(TimeSpan within)
+        {
+            if (within <= TimeSpan.Zero) return null;
+            using var timeout = new CancellationTokenSource(within);
+            try { return await inbox.Reader.ReadAsync(timeout.Token); }
+            catch (Exception) { return null; }
+        }
+
+        var greeting = await Receive(TimeSpan.FromSeconds(10));
+        Assert.Equal(ContainerDesktop.Channel.Vnc, greeting![0]);
+        Assert.Equal("RFB 003.008\n", Encoding.ASCII.GetString(greeting, 1, 12));
+
+        var tone = "python3 -c 'import math,struct,sys; sys.stdout.buffer.write(b\"\".join(struct.pack(\"<h\", int(8000*math.sin(2*math.pi*440*i/24000))) for i in range(48000)))' | pacat --format=s16le --rate=24000 --channels=1";
+        async Task<int> LoudChunks(TimeSpan within)
+        {
+            var playing = Docker.Run(["exec", container, "sh", "-c", tone], TimeSpan.FromSeconds(20));
+            var loud = 0;
+            var until = DateTime.UtcNow + within;
+            while (DateTime.UtcNow < until)
+            {
+                var message = await Receive(until - DateTime.UtcNow);
+                if (message is null) break;
+                if (message[0] != ContainerDesktop.Channel.Audio) continue;
+                Assert.Equal(0, (message.Length - 1) % 2);
+                var peak = 0;
+                for (var i = 1; i + 1 < message.Length; i += 2) peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(message, i)));
+                if (peak > 4000) loud++;
+            }
+            await playing;
+            return loud;
+        }
+        async Task Control(string json) =>
+            await viewer.SendAsync((byte[])[ContainerDesktop.Channel.Control, .. Encoding.UTF8.GetBytes(json)], WebSocketMessageType.Binary, true, CancellationToken.None);
+
+        await Control("""{"audio":true}""");
+        await Task.Delay(1000);
+        Assert.True(await LoudChunks(TimeSpan.FromSeconds(4)) >= 10, "the tone played in the container reaches the viewer");
+        await Control("""{"audio":false}""");
+        await Task.Delay(500);
+        Assert.Equal(0, await LoudChunks(TimeSpan.FromSeconds(3)));
+
+        await viewer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        for (var i = 0; i < 50 && ContainerDesktop.Sessions > 0; i++) await Task.Delay(100);
+        Assert.Equal(0, ContainerDesktop.Sessions);
+        Assert.False((await Docker.Run(["exec", container, "pgrep", "-x", "parec"])).Ok, "the recording stops with the sound");
     }
 }

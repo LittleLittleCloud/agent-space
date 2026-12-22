@@ -217,8 +217,79 @@ function renderHome(ctx) {
 }
 
 /**
+ * A remote desktop session's socket, shaped like the WebSocket noVNC expects. Every message starts with one byte
+ * naming its channel (msc's ContainerDesktop.Channel; the relay passes bytes through): 0 VNC both ways, 1 audio
+ * from the computer (PCM s16le mono, DESK_AUDIO_RATE Hz), 2 control to the computer (JSON).
+ */
+const DESK_AUDIO_RATE = 24000;
+class DeskChannel {
+  constructor(url, protocols, onAudio) {
+    this.binaryType = "arraybuffer";
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this.onerror = null;
+    this._ws = new WebSocket(url, protocols);
+    this._ws.binaryType = "arraybuffer";
+    this._ws.onopen = (e) => this.onopen?.(e);
+    this._ws.onclose = (e) => this.onclose?.(e);
+    this._ws.onerror = (e) => this.onerror?.(e);
+    this._ws.onmessage = (e) => {
+      if (!(e.data instanceof ArrayBuffer) || e.data.byteLength < 1) return;
+      const bytes = new Uint8Array(e.data);
+      if (bytes[0] === 0) this.onmessage?.({ data: e.data.slice(1) });
+      else if (bytes[0] === 1) onAudio(e.data.slice(1));
+    };
+  }
+  get protocol() { return this._ws.protocol; }
+  get readyState() { return this._ws.readyState; }
+  send(data) { this._sendOn(0, data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)); }
+  close(code, reason) { this._ws.close(code, reason); }
+  control(message) { this._sendOn(2, new TextEncoder().encode(JSON.stringify(message))); }
+  _sendOn(channel, bytes) {
+    if (this._ws.readyState !== WebSocket.OPEN) return;
+    const message = new Uint8Array(bytes.length + 1);
+    message[0] = channel;
+    message.set(bytes, 1);
+    this._ws.send(message);
+  }
+}
+
+/** Plays the audio channel: each chunk is scheduled right after the previous one, a little ahead, without letting the delay grow. */
+function deskSpeaker() {
+  let context = null;
+  let next = 0;
+  return {
+    start() {
+      context ??= new AudioContext();
+      return context.resume();
+    },
+    stop() {
+      context?.suspend();
+      next = 0;
+    },
+    play(buffer) {
+      if (!context || context.state !== "running") return;
+      const samples = new Int16Array(buffer, 0, buffer.byteLength >> 1);
+      if (!samples.length) return;
+      const audio = context.createBuffer(1, samples.length, DESK_AUDIO_RATE);
+      const channel = audio.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+      const now = context.currentTime;
+      if (next < now + 0.04 || next > now + 0.5) next = now + 0.08;
+      const source = context.createBufferSource();
+      source.buffer = audio;
+      source.connect(context.destination);
+      source.start(next);
+      next += audio.duration;
+    },
+  };
+}
+
+/**
  * The remote desktop of one computer (/spaces/:id/desktop?machine=…): noVNC over the machine's Durable Object.
  * Everyone watches; owners and admins can take over the mouse and keyboard (the agent's computer tool waits).
+ * The clipboard syncs with the person who has taken over; the sound plays once a viewer turns it on.
  */
 function renderDesktop(ctx) {
   const { spaceId, you, root } = ctx;
@@ -229,22 +300,64 @@ function renderDesktop(ctx) {
       <div class="row" style="flex:none;gap:8px">
         <span class="small muted" id="d-state" role="status">${mh("desktopConnecting")}</span>
         ${canControl ? `<button type="button" class="btn sm" id="d-control" hidden>${mh("desktopTakeOver")}</button>` : ""}
+        <button type="button" class="btn sm secondary" id="d-sound" aria-pressed="false">${mh("desktopSoundOn")}</button>
+        <button type="button" class="btn sm secondary" id="d-clip-toggle" aria-expanded="false" aria-controls="d-clip-panel">${mh("desktopClipboard")}</button>
         <button type="button" class="btn sm secondary" id="d-full">${mh("desktopFullscreen")}</button>
         <button type="button" class="btn sm secondary" id="d-again" hidden>${mh("desktopReconnect")}</button>
       </div></div>
     <section class="card flush" style="overflow:hidden"><div id="d-screen" style="width:100%;aspect-ratio:16/10;background:#111"></div></section>
+    <section class="card stack" id="d-clip-panel" hidden>
+      <label class="small muted" for="d-clip">${mh("desktopClipboardHint")}</label>
+      <textarea id="d-clip" rows="4" style="width:100%;font-family:var(--mono, monospace)"></textarea>
+      ${canControl ? `<div class="row"><button type="button" class="btn sm" id="d-clip-send" disabled>${mh("desktopClipboardSend")}</button></div>` : ""}
+    </section>
     ${canControl ? "" : `<p class="small muted" style="margin:0 4px">${mh("desktopViewOnly")}</p>`}
   </div>`;
   const state = $("#d-state");
   const controlButton = $("#d-control");
   let rfb = null;
+  let channel = null;
   let session = null;
   let controlling = false;
+  let soundOn = false;
+  const speaker = deskSpeaker();
+  const clip = $("#d-clip");
+  const clipSend = $("#d-clip-send");
+  const soundButton = $("#d-sound");
+  // The last text sent to or copied from the remote desktop, so the same text doesn't go back and forth.
+  let lastClip = "";
+
+  const setSound = async (on) => {
+    soundOn = on;
+    soundButton.textContent = on ? m("desktopSoundOff") : m("desktopSoundOn");
+    soundButton.setAttribute("aria-pressed", String(on));
+    if (on) await speaker.start().catch(() => {});
+    else speaker.stop();
+    channel?.control({ audio: on });
+  };
+
+  // While you have the mouse and keyboard, what you copied on this computer goes along when you click the screen
+  // (if the browser already allows reading the clipboard; otherwise, use the panel).
+  const offerClipboard = async () => {
+    if (!controlling || !rfb || !navigator.clipboard?.readText) return;
+    try {
+      const allowed = await navigator.permissions?.query({ name: "clipboard-read" });
+      if (allowed?.state !== "granted") return;
+      const text = await navigator.clipboard.readText();
+      if (text && text !== lastClip) {
+        lastClip = text;
+        rfb.clipboardPasteFrom(text);
+      }
+    } catch {
+      /* not allowed here: the panel still works */
+    }
+  };
 
   const setControl = (on) => {
     controlling = on;
     if (rfb) rfb.viewOnly = !on;
     if (controlButton) controlButton.textContent = on ? m("desktopHandBack") : m("desktopTakeOver");
+    if (clipSend) clipSend.disabled = !on;
     state.textContent = on ? m("desktopControlling") : m("desktopWatching");
     // Without scrolling the page: the canvas fills it.
     if (on) rfb?.focus({ preventScroll: true });
@@ -263,17 +376,28 @@ function renderDesktop(ctx) {
       const { default: RFB } = await import("/machine/novnc/core/rfb.js");
       const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${session.socket}`;
       // The ticket travels as a subprotocol, not in the URL.
-      rfb = new RFB($("#d-screen"), url, { wsProtocols: ["binary", session.token] });
+      channel = new DeskChannel(url, ["binary", session.token], (pcm) => speaker.play(pcm));
+      rfb = new RFB($("#d-screen"), channel);
       rfb.viewOnly = true;
       rfb.scaleViewport = true;
       rfb.background = "#111";
       rfb.addEventListener("connect", () => {
         state.textContent = m("desktopWatching");
         if (controlButton) controlButton.hidden = session.mode !== "control";
+        if (soundOn) channel.control({ audio: true });
+      });
+      rfb.addEventListener("clipboard", (event) => {
+        const text = event.detail.text ?? "";
+        if (!text || text === lastClip) return;
+        lastClip = text;
+        clip.value = text;
+        navigator.clipboard?.writeText(text).then(() => toast(m("desktopClipboardCopied")), () => {});
       });
       rfb.addEventListener("disconnect", () => {
         rfb = null;
+        channel = null;
         controlling = false;
+        if (clipSend) clipSend.disabled = true;
         if (controlButton) {
           controlButton.hidden = true;
           controlButton.textContent = m("desktopTakeOver");
@@ -298,6 +422,20 @@ function renderDesktop(ctx) {
       toastError(error);
     }
   });
+  soundButton.addEventListener("click", () => setSound(!soundOn));
+  $("#d-clip-toggle").addEventListener("click", (event) => {
+    const panel = $("#d-clip-panel");
+    panel.hidden = !panel.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  clipSend?.addEventListener("click", () => {
+    if (!controlling || !rfb) return;
+    lastClip = clip.value;
+    rfb.clipboardPasteFrom(clip.value);
+    toast(m("desktopClipboardSent"));
+    rfb.focus({ preventScroll: true });
+  });
+  $("#d-screen").addEventListener("pointerdown", () => offerClipboard());
   $("#d-full").addEventListener("click", () => $("#d-screen").requestFullscreen?.().catch(() => {}));
   $("#d-again").addEventListener("click", () => connect());
   // Leaving the page closes the session (and hands back the mouse and keyboard).

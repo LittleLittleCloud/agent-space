@@ -169,7 +169,7 @@ public static class Docker
         args.AddRange(["--pids-limit", "1024", "--memory", $"{memoryMb}m", "--cpus", cpus.ToString()]);
         if (!settings.Network) args.AddRange(["--network", "none"]);
         if (settings.Gpu) args.AddRange(["--gpus", "all", "--shm-size", "8g"]);
-        // The desktop: Xvfb's socket and the VNC servers live in /tmp (a tmpfs), so --read-only stays.
+        // The desktop: the X socket, the VNC servers and the sound server live in /tmp (a tmpfs), so --read-only stays.
         else if (settings.Desktop) args.AddRange(["--shm-size", "512m"]);
         args.AddRange(["--label", $"agentspace.machine={config.MachineId}", "--label", $"agentspace.config={ConfigHash(config, settings, tag)}", tag]);
         return args;

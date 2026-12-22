@@ -161,10 +161,10 @@ public sealed class DockerBackend : IExecutionBackend
                 : Check.Fail("container-exec", "Run a command", probe.Stderr.Length > 0 ? probe.Stderr : $"exit code {probe.Code}", "Restart the service; if it persists, run: msc uninstall, then pair again."));
             if (settings.Desktop)
             {
-                var desktop = await Docker.Run(["exec", name, "sh", "-c", "test -S /tmp/.X11-unix/X1 && socat -u OPEN:/dev/null TCP:127.0.0.1:5900 && socat -u OPEN:/dev/null TCP:127.0.0.1:5901"], TimeSpan.FromSeconds(15));
+                var desktop = await Docker.Run(["exec", name, "sh", "-c", "test -S /tmp/.X11-unix/X1 && socat -u OPEN:/dev/null TCP:127.0.0.1:5900 && socat -u OPEN:/dev/null TCP:127.0.0.1:5901 && test -S /tmp/pulse/native"], TimeSpan.FromSeconds(15));
                 checks.Add(desktop.Ok
-                    ? Check.Ok("desktop", "Desktop", "The container's display and both VNC servers (control, view only) are up")
-                    : Check.Warn("desktop", "Desktop", "The desktop is on, but the container's display or VNC server isn't running.", "It starts again on the next computer action or remote desktop session; logs are in the container's /tmp/desktop."));
+                    ? Check.Ok("desktop", "Desktop", "The container's display, both VNC servers (control, view only) and the sound server are up")
+                    : Check.Warn("desktop", "Desktop", "The desktop is on, but the container's display, a VNC server or the sound server isn't running.", "It starts again on the next computer action or remote desktop session; logs are in the container's /tmp/desktop."));
             }
             if (settings.Network)
             {

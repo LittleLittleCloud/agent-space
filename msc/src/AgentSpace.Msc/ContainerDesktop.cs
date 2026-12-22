@@ -1,6 +1,7 @@
 // The desktop in the work container (msc set desktop on): computer use through `msc desktop` inside it, and the
-// remote desktop's VNC stream through `docker exec -i … socat` to x11vnc on the container's loopback, relayed
-// by the machine's Durable Object to the viewer's browser (see src/spaces/machine/desktop-relay.ts).
+// remote desktop's stream, relayed by the machine's Durable Object to the viewer's browser (see
+// src/spaces/machine/desktop-relay.ts): VNC through `docker exec -i … socat` to the container's loopback, and,
+// while the viewer has the sound on, audio recorded with `docker exec … parec` from the desktop's sound server.
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
@@ -21,7 +22,7 @@ public sealed class ContainerComputer(string machineId) : IComputerUse
         try { answer = JsonNode.Parse(result.Stdout) as JsonObject; } catch { /* below */ }
         if (answer?["error"] is { } error)
         {
-            // The desktop stopped (Xvfb died): start it again, once.
+            // The desktop stopped (Xvnc died): start it again, once.
             if (!retried && ((string?)error ?? "").Contains("display", StringComparison.OrdinalIgnoreCase))
             {
                 await ContainerDesktop.Start(machineId);
@@ -101,9 +102,27 @@ public sealed class ContainerComputer(string machineId) : IComputerUse
     public Task Stop() => Task.CompletedTask;
 }
 
-/// <summary>The remote desktop's stream: desktop_open { sid, mode } dials a WebSocket for the session and pipes VNC through it.</summary>
+/// <summary>
+/// The remote desktop's stream: desktop_open { sid, mode } dials a WebSocket for the session and pipes VNC through
+/// it. Every message on that socket starts with one byte naming its channel (see <see cref="Channel"/>): the
+/// relay passes the bytes through untouched, and the viewer page splits them again.
+/// </summary>
 public static class ContainerDesktop
 {
+    /// <summary>The first byte of each message on a session's socket.</summary>
+    public static class Channel
+    {
+        /// <summary>VNC (RFB) bytes, both ways.</summary>
+        public const byte Vnc = 0;
+        /// <summary>Audio to the viewer: PCM, signed 16-bit little-endian, mono, <see cref="AudioRate"/> Hz.</summary>
+        public const byte Audio = 1;
+        /// <summary>From the viewer: a JSON object, { "audio": true|false } turns the sound on or off.</summary>
+        public const byte Control = 2;
+    }
+
+    /// <summary>The sample rate of the audio channel: enough for speech and alerts, at 384 kbit/s while sound plays.</summary>
+    public const int AudioRate = 24000;
+
     /// <summary>Starts whatever part of the desktop stopped (desktop.sh is idempotent).</summary>
     public static async Task Start(string machineId)
     {
@@ -141,69 +160,183 @@ public static class ContainerDesktop
             }
         }
 
+        var container = Docker.ContainerName(config.MachineId);
+        var socat = Exec(container, ["socat", "-", $"TCP:127.0.0.1:{port}"], input: true) ?? throw new JobError("desktop", "Couldn't start docker exec for the remote desktop.");
+        Interlocked.Increment(ref open);
+        Log.Write($"remote desktop {sid[..8]} open ({(port == 5900 ? "control" : "view only")})");
+        _ = new Session(sid, container, socket, socat).Run();
+        return new JsonObject { ["ok"] = true };
+    }
+
+    private static Process? Exec(string container, string[] command, bool input)
+    {
         var info = new ProcessStartInfo(Proc.Which("docker") ?? "docker")
         {
-            RedirectStandardInput = true,
+            RedirectStandardInput = input,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var arg in new[] { "exec", "-i", Docker.ContainerName(config.MachineId), "socat", "-", $"TCP:127.0.0.1:{port}" }) info.ArgumentList.Add(arg);
-        var socat = Process.Start(info) ?? throw new JobError("desktop", "Couldn't start docker exec for the remote desktop.");
-        Interlocked.Increment(ref open);
-        Log.Write($"remote desktop {sid[..8]} open ({(port == 5900 ? "control" : "view only")})");
-        _ = Pump(sid, socket, socat);
-        return new JsonObject { ["ok"] = true };
+        foreach (var arg in (string[])["exec", .. input ? ["-i"] : Array.Empty<string>(), container, .. command]) info.ArgumentList.Add(arg);
+        var process = Process.Start(info);
+        // Nothing reads stderr: drain it, so a chatty process never blocks on a full pipe.
+        if (process is not null) _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        return process;
     }
 
-    private static async Task Pump(string sid, ClientWebSocket socket, Process socat)
+    private static void Stop(Process? process)
     {
-        using var done = new CancellationTokenSource();
-        var toBrowser = Task.Run(async () =>
+        if (process is null) return;
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* gone */ }
+        process.Dispose();
+    }
+
+    /// <summary>One viewer's session: VNC both ways, the audio while it's on, and the viewer's control messages.</summary>
+    private sealed class Session(string sid, string container, ClientWebSocket socket, Process socat)
+    {
+        private readonly SemaphoreSlim sending = new(1, 1);
+        private readonly CancellationTokenSource done = new();
+        private Process? audio;
+        private readonly object audioLock = new();
+
+        private async Task Send(byte channel, ReadOnlyMemory<byte> data)
         {
-            var buffer = new byte[64 * 1024];
-            var output = socat.StandardOutput.BaseStream;
-            while (true)
+            var message = new byte[data.Length + 1];
+            message[0] = channel;
+            data.CopyTo(message.AsMemory(1));
+            await sending.WaitAsync(done.Token);
+            try { await socket.SendAsync(message, WebSocketMessageType.Binary, true, done.Token); }
+            finally { sending.Release(); }
+        }
+
+        public async Task Run()
+        {
+            var toBrowser = Task.Run(async () =>
             {
-                var n = await output.ReadAsync(buffer, done.Token);
-                if (n == 0) break;
-                await socket.SendAsync(buffer.AsMemory(0, n), WebSocketMessageType.Binary, true, done.Token);
+                var buffer = new byte[64 * 1024];
+                var output = socat.StandardOutput.BaseStream;
+                while (true)
+                {
+                    var n = await output.ReadAsync(buffer, done.Token);
+                    if (n == 0) break;
+                    await Send(Channel.Vnc, buffer.AsMemory(0, n));
+                }
+            });
+            var fromBrowser = Task.Run(Receive);
+            try
+            {
+                await Task.WhenAny(toBrowser, fromBrowser);
             }
-        });
-        var toDesktop = Task.Run(async () =>
+            finally
+            {
+                done.Cancel();
+                SetAudio(false);
+                Stop(socat);
+                try
+                {
+                    if (socket.State == WebSocketState.Open)
+                    {
+                        using var closing = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", closing.Token);
+                    }
+                }
+                catch { /* closed already */ }
+                socket.Dispose();
+                Interlocked.Decrement(ref open);
+                Log.Write($"remote desktop {sid[..8]} closed");
+            }
+        }
+
+        /// <summary>The viewer's messages: VNC goes to the desktop, control messages are read here, anything else is dropped.</summary>
+        private async Task Receive()
         {
             var buffer = new byte[64 * 1024];
             var input = socat.StandardInput.BaseStream;
+            var control = new MemoryStream();
+            int channel = -1;
             while (true)
             {
                 var received = await socket.ReceiveAsync(buffer.AsMemory(), done.Token);
                 if (received.MessageType == WebSocketMessageType.Close) break;
-                await input.WriteAsync(buffer.AsMemory(0, received.Count), done.Token);
-                if (received.EndOfMessage) await input.FlushAsync(done.Token);
+                var data = buffer.AsMemory(0, received.Count);
+                if (channel < 0 && data.Length > 0)
+                {
+                    channel = data.Span[0];
+                    data = data[1..];
+                }
+                if (channel == Channel.Vnc)
+                {
+                    await input.WriteAsync(data, done.Token);
+                    if (received.EndOfMessage) await input.FlushAsync(done.Token);
+                }
+                else if (channel == Channel.Control && control.Length + data.Length <= 4096)
+                {
+                    control.Write(data.Span);
+                }
+                if (!received.EndOfMessage) continue;
+                if (channel == Channel.Control) OnControl(control.ToArray());
+                control.SetLength(0);
+                channel = -1;
             }
-        });
-        try
-        {
-            await Task.WhenAny(toBrowser, toDesktop);
         }
-        finally
+
+        private void OnControl(byte[] json)
         {
-            done.Cancel();
-            try { if (!socat.HasExited) socat.Kill(entireProcessTree: true); } catch { /* gone */ }
             try
             {
-                if (socket.State == WebSocketState.Open)
+                if (JsonNode.Parse(json) is JsonObject o && o["audio"] is JsonValue on && on.TryGetValue(out bool value)) SetAudio(value);
+            }
+            catch (Exception) { /* not JSON: ignore it */ }
+        }
+
+        private void SetAudio(bool on)
+        {
+            lock (audioLock)
+            {
+                if (on && audio is null && !done.IsCancellationRequested)
                 {
-                    using var closing = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", closing.Token);
+                    // Stopping the docker exec doesn't stop what runs in the container: the shell ends the
+                    // recording itself once its stdin closes (when msc stops the exec, or exits).
+                    audio = Exec(container, ["sh", "-c", $"parec -d desk.monitor --format=s16le --rate={AudioRate} --channels=1 --latency-msec=40 & p=$!; cat >/dev/null; kill $p"], input: true);
+                    if (audio is not null)
+                    {
+                        _ = Pipe(audio);
+                        Log.Write($"remote desktop {sid[..8]} sound on");
+                    }
+                }
+                else if (!on && audio is not null)
+                {
+                    Stop(audio);
+                    audio = null;
+                    Log.Write($"remote desktop {sid[..8]} sound off");
                 }
             }
-            catch { /* closed already */ }
-            socket.Dispose();
-            socat.Dispose();
-            Interlocked.Decrement(ref open);
-            Log.Write($"remote desktop {sid[..8]} closed");
+        }
+
+        /// <summary>Sends the recording in chunks of about 50 ms, whole samples only, and skips silence (the virtual output gives exact zeros when nothing plays).</summary>
+        private async Task Pipe(Process recorder)
+        {
+            var chunk = new byte[AudioRate * 2 / 20];
+            var filled = 0;
+            try
+            {
+                var output = recorder.StandardOutput.BaseStream;
+                while (true)
+                {
+                    var n = await output.ReadAsync(chunk.AsMemory(filled), done.Token);
+                    if (n == 0) break;
+                    filled += n;
+                    if (filled < chunk.Length) continue;
+                    if (chunk.AsSpan().ContainsAnyExcept((byte)0)) await Send(Channel.Audio, chunk);
+                    filled = 0;
+                }
+            }
+            catch (Exception) when (done.IsCancellationRequested || recorder.HasExited) { /* the session or the sound ended */ }
+            catch (Exception error)
+            {
+                Log.Write($"remote desktop {sid[..8]} sound stopped: {error.Message}");
+            }
         }
     }
 }
