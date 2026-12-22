@@ -267,6 +267,14 @@ describe("machine space", () => {
     expect((await request("/connector/download/linux-x64")).status).toBe(503);
     expect((await request("/connector/download/plan9")).status).toBe(404);
 
+    // One release by version: what msc builds the Docker work image with.
+    await env.MSC.put("msc/0.19.0/msc-linux-arm64", "old linux binary");
+    const pinned = await request("/connector/download/linux-arm64?version=0.19.0");
+    expect(pinned.headers.get("x-msc-version")).toBe("0.19.0");
+    expect(await pinned.text()).toBe("old linux binary");
+    expect((await request("/connector/download/linux-x64?version=0.19.0")).status).toBe(404);
+    expect((await request("/connector/download/linux-arm64?version=../latest.json")).status).toBe(400);
+
     expect(await (await request("/connector/latest")).json()).toEqual({ version: "0.20.1" });
     const listed = await apiCall<{ connector: { latestVersion: string | null } }>(owner, "GET", `/spaces/${spaceId}/machines`);
     expect(listed.body.connector.latestVersion).toBe("0.20.1");

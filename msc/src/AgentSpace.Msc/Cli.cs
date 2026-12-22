@@ -146,7 +146,7 @@ public static class Cli
         if (docker)
         {
             Console.WriteLine("Building the work container (a few minutes the first time)…");
-            await Docker.EnsureImage();
+            await Docker.EnsureImage(config.Server);
         }
         else
         {

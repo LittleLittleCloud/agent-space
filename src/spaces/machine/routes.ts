@@ -406,12 +406,18 @@ connectorRoutes.get("/connector/latest", async (c) =>
   c.json({ version: await latestConnectorVersion(c.env) }, 200, { "cache-control": "no-cache" }),
 );
 
-/** The newest msc binary for one platform, from the MSC bucket. */
+/**
+ * The newest msc binary for one platform, from the MSC bucket; `?version=` asks for one release instead (msc puts
+ * the Linux build of its own version into the Docker work image, so jobs run with `msc jobrun` there too).
+ */
 connectorRoutes.get("/connector/download/:target", async (c) => {
   const target = CONNECTOR_TARGETS.find((t) => t.target === c.req.param("target"));
   if (!target) return c.json({ error: { code: "not_found", message: `Unknown platform. Use one of: ${CONNECTOR_TARGETS.map((t) => t.target).join(", ")}.` } }, 404);
-  const version = await latestConnectorVersion(c.env);
+  const wanted = c.req.query("version");
+  if (wanted !== undefined && !/^\d+\.\d+\.\d+$/.test(wanted)) return c.json({ error: { code: "invalid_input", message: "version must look like 1.2.3" } }, 400);
+  const version = wanted ?? (await latestConnectorVersion(c.env));
   const file = version ? await c.env.MSC.get(`${MSC_PREFIX}${version}/${assetName(target.target)}`) : null;
+  if (!file && wanted) return c.json({ error: { code: "not_found", message: `msc ${wanted} has no ${target.target} build.` } }, 404);
   if (!file) return c.json({ error: { code: "unavailable", message: "No msc release has been published yet. Try again later." } }, 503);
   return new Response(file.body, {
     headers: {

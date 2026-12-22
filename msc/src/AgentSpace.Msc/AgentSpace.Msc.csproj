@@ -35,7 +35,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\image\Dockerfile" LogicalName="image/Dockerfile" />
     <EmbeddedResource Include="..\..\image\setup.sh" LogicalName="image/setup.sh" />
-    <EmbeddedResource Include="..\..\image\jobrun.py" LogicalName="image/jobrun.py" />
   </ItemGroup>
 
   <ItemGroup>

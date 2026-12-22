@@ -14,7 +14,7 @@ public class CompatTests
         var repoImage = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "image");
         if (Directory.Exists(repoImage))
         {
-            foreach (var file in new[] { "Dockerfile", "setup.sh", "jobrun.py" })
+            foreach (var file in new[] { "Dockerfile", "setup.sh" })
                 Assert.Equal(File.ReadAllBytes(Path.Combine(repoImage, file)), Docker.ImageFile(file));
         }
     }
