@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.26.0",
+    date: "2026-12-22",
+    notes: {
+      en: [
+        "Machine Space: a remote desktop for the work container. On the computer, msc set desktop on gives the container a desktop that the agent's computer tool works on, and members watch it live from the machine card (Open remote desktop). Owners and admins can take over the mouse and keyboard; the clipboard syncs both ways, sound can be turned on, and phones get a keyboard button.",
+        "Machine Space: msc set browser on puts Chrome on that desktop, and the browser tool drives it there (sandboxed, with its own logins kept across restarts). When a site needs a person (a sign-in, a captcha), browser handoff gives the remote desktop link to step in.",
+        "msc 0.23: jobs in the container are run by msc itself; the connector no longer waits on a stuck Docker credential helper after rebuilding its image.",
+      ],
+      "zh-CN": [
+        "Machine Space：工作容器有了远程桌面。在电脑上执行 msc set desktop on，容器里就会有一个桌面，agent 的 computer 工具在上面操作；成员在机器卡片上点「打开远程桌面」就能实时观看。所有者和管理员可以接管键盘鼠标，剪贴板双向同步，可以打开声音，手机上有键盘按钮。",
+        "Machine Space：msc set browser on 会在这个桌面上装好 Chrome，browser 工具就在里面操作（沙箱隔离，登录状态单独保存，重启后保留）。遇到需要人来处理的情况（登录、验证码），browser handoff 会给出远程桌面链接，由人接手。",
+        "msc 0.23：容器里的任务改由 msc 自己管理；重建镜像后，connector 不会再因为 Docker 的凭据助手卡住而一直连不上。",
+      ],
+    },
+  },
+  {
     version: "v0.25.0",
     date: "2026-12-21",
     notes: {
