@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.26.2",
+    date: "2026-12-22",
+    notes: {
+      en: ["Machine Space: computers connected since before v0.26 reconnect once on their own, so the remote desktop and the browser in the container show up for them (Open remote desktop on the machine card)."],
+      "zh-CN": ["Machine Space：v0.26 之前就连着的电脑会自动重连一次，这样远程桌面和容器里的浏览器就能正常显示（机器卡片上的「打开远程桌面」）。"],
+    },
+  },
+  {
     version: "v0.26.1",
     date: "2026-12-22",
     notes: {
