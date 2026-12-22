@@ -17,7 +17,7 @@ start() { name=$1; shift; "$@" >"$LOGS/$name.log" 2>&1 & echo $! >"$LOGS/$name.p
 if ! alive xvnc; then
   rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
   # The size stays fixed (the agent's screenshots keep one size). The clipboard syncs both ways.
-  start xvnc Xvnc :1 -geometry "$SIZE" -depth 24 -nolisten tcp -localhost=1 -rfbport 5900 -SecurityTypes None \
+  start xvnc Xvnc :1 -geometry "$SIZE" -depth 24 -nolisten tcp -localhost=1 -rfbport 5900 -FrameRate 30 -SecurityTypes None \
     -AlwaysShared -AcceptSetDesktopSize=0
   for _ in $(seq 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
 fi

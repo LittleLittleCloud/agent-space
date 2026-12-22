@@ -276,7 +276,9 @@ function deskSpeaker() {
       const channel = audio.getChannelData(0);
       for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
       const now = context.currentTime;
-      if (next < now + 0.04 || next > now + 0.5) next = now + 0.08;
+      // Keep about 150 ms queued, so a chunk that arrives late (measured: 1 in 100 over 230 ms) doesn't cut out;
+      // starting over after a dropout, or past 0.6 s behind, catches up.
+      if (next < now + 0.02 || next > now + 0.6) next = now + 0.15;
       const source = context.createBufferSource();
       source.buffer = audio;
       source.connect(context.destination);
