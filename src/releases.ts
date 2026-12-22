@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.26.3",
+    date: "2026-12-22",
+    notes: {
+      en: ["Machine Space: the remote desktop shows its picture in Safari and in every browser on iPhone and iPad; before, the screen stayed black there."],
+      "zh-CN": ["Machine Space：远程桌面在 Safari 以及 iPhone、iPad 上的所有浏览器里都能正常显示画面了，之前在这些浏览器里是一片黑。"],
+    },
+  },
+  {
     version: "v0.26.2",
     date: "2026-12-22",
     notes: {
