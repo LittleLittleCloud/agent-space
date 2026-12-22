@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.28.0",
+    date: "2026-12-22",
+    notes: {
+      en: [
+        "Machine Space (msc 0.25): each computer's card says what the space's agents can use there, by mode: in container mode the work container's memory and CPUs (shared with anything else on that computer) and the disk it takes (image, home and shared folder); in host mode the whole computer and its free disk. The status tool reports the same, so an agent can check before installing something large. msc status and the terminal UI show it too.",
+        "The work container's memory and CPUs can be set at the computer: msc set memory 8g, msc set cpus 4, or auto (75% of the memory and all CPUs but one, as before).",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.25）：每台电脑的卡片按模式显示 space 的 agent 在那里能用多少：容器模式下是工作容器的内存和 CPU（与那台电脑上的其他东西共用），以及它占用的磁盘（镜像、home 和专属目录）；主机模式下是整台电脑和剩余磁盘。status 工具也返回这些，agent 装大东西之前可以先看够不够。msc status 和终端界面也会显示。",
+        "工作容器的内存和 CPU 可以在电脑上设置：msc set memory 8g、msc set cpus 4，或者 auto（和以前一样：内存的 75%，CPU 核数减 1）。",
+      ],
+    },
+  },
+  {
     version: "v0.27.0",
     date: "2026-12-22",
     notes: {

@@ -338,6 +338,21 @@ export class MachineDO extends DurableObject<Env> {
     if (info?.browser === "host" || info?.browser === "vm" || info?.browser === "container") clean.browser = info.browser;
     // The remote desktop: the desktop in the work container (container mode).
     if (info?.desktop === "container") clean.desktop = "container";
+    // What the agent can use and the disk the machine takes (msc 0.25+), by mode.
+    const count = (n: unknown, max: number) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), max) : undefined);
+    const limits = info?.limits;
+    if (limits && (limits.scope === "container" || limits.scope === "host")) {
+      const memoryMb = count(limits.memoryMb, 1 << 24), cpus = count(limits.cpus, 4096);
+      if (memoryMb !== undefined && cpus !== undefined) clean.limits = { scope: limits.scope, memoryMb, cpus, ...(limits.gpu === true ? { gpu: true } : {}) };
+    }
+    if (info?.disk && typeof info.disk === "object") {
+      const disk: NonNullable<HostInfo["disk"]> = {};
+      for (const key of ["imageMb", "homeMb", "folderMb", "freeMb"] as const) {
+        const value = count(info.disk[key], 1 << 30);
+        if (value !== undefined) disk[key] = value;
+      }
+      if (Object.keys(disk).length) clean.disk = disk;
+    }
     if (Array.isArray(info?.backends)) {
       clean.backends = info.backends.filter((b) => typeof b === "string" && /^[a-z0-9-]{1,20}$/.test(b)).slice(0, 10);
     }
