@@ -38,10 +38,12 @@ public static class Cli
                                  Without --for it stays on until: msc deny <kind>
           msc deny computer|browser|shell
                                  Turn it off again.
-          msc set network|gpu|desktop on|off
-                                 The work container's network access (default on), GPU (default off) and
+          msc set network|gpu|desktop|browser on|off
+                                 The work container's network access (default on), GPU (default off),
                                  desktop (default off: a desktop in the container for computer use, which
-                                 members can watch from the space as a remote desktop; Docker backend only).
+                                 members can watch from the space as a remote desktop; Docker backend only)
+                                 and browser (default off: Chrome on that desktop for the browser tool;
+                                 needs the desktop; downloads Chrome for Testing, about 460 MB more).
                                  These settings are chosen only here; the space page shows them.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
@@ -93,6 +95,7 @@ public static class Cli
                 case "test": return await TestComputer(args);
                 case "jobrun": return await HostJob.Run(args);
                 case "desktop": return X11Desktop.Run(args); // inside the desktop container (msc set desktop on)
+                case "browser": return await CdpBrowser.Run(args); // inside the desktop container with Chrome (msc set browser on)
                 case "permissions": // for doctor: what macOS allows this process (run through launchd)
                     Console.WriteLine(Native.MacPermissions() is var (screen, ax) ? $"{screen} {ax}" : "unknown");
                     return 0;
@@ -253,12 +256,19 @@ public static class Cli
         var config = ConfigStore.RequirePaired();
         var name = args.ElementAtOrDefault(0);
         bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
-        if (name is not ("network" or "gpu" or "desktop") || value is null) throw new UserError("Usage: msc set network on|off, msc set gpu on|off, or msc set desktop on|off");
+        if (name is not ("network" or "gpu" or "desktop" or "browser") || value is null) throw new UserError("Usage: msc set network|gpu|desktop|browser on|off");
         Settings.Set(config, name, value.Value);
-        var label = name switch { "gpu" => "GPU", "desktop" => "The desktop", _ => "Network access" };
+        var label = name switch { "gpu" => "GPU", "desktop" => "The desktop", "browser" => "The browser (Chrome on the container's desktop)", _ => "Network access" };
         Console.WriteLine($"{label} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
         if (name == "desktop" && value.Value && MachineSettings.Chosen(config).BackendId != Backends.Default)
             Console.WriteLine("Note: commands on this computer run directly on it (msc allow shell), not in the container, so there is no desktop until you switch back (msc deny shell). For computer use on this computer's own screen: msc allow computer.");
+        var chosen = MachineSettings.Chosen(config);
+        if (name == "browser" && value.Value && !chosen.Desktop)
+            Console.WriteLine("Note: the browser runs on the container's desktop, which is off: turn it on too with msc set desktop on.");
+        if (name == "browser" && value.Value && chosen.Desktop && !chosen.Network)
+            Console.WriteLine("Note: the container's network is off, so the browser can only open local pages (msc set network on).");
+        if (name is "browser" or "desktop" && chosen.ContainerBrowser)
+            Console.WriteLine($"The first start downloads Chrome for Testing {Chrome.Version} (about 210 MB, from Google, under its terms) and rebuilds the image.");
     }
 
     private static void Deny(string[] args)

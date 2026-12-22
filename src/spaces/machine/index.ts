@@ -425,7 +425,7 @@ const browser: ActionTool<typeof browserInput> = {
   name: "browser",
   title: "Browse the web in the machine's browser",
   description:
-    "Drives a browser Space (ego lite) on a machine whose owner turned browser use on at the computer (status shows host.browser). On the host it is the owner's real browser with their logins. open starts or resumes the machine's Space; snapshot returns the page as structured text with element refs (@21) to click or fill; refs are only valid for the page state they came from, so snapshot again after the page changes. handoff leaves the Space to the person (sign-in, captcha); finish closes the agent's pages. Owner or admin only.",
+    "Drives a browser on a machine where it is on (status shows host.browser). \"host\": an ego lite Space in the owner's real browser, with their logins. \"container\": Chrome on the desktop in the machine's work container (sandboxed; its own logins, kept across restarts), which members watch on the remote desktop. open starts or resumes it; snapshot returns the page as structured text with element refs (@21) to click or fill; refs are only valid for the page state they came from, so snapshot again after the page changes. handoff leaves it to a person (sign-in, captcha): in the container it returns the remote desktop link to give the user, then wait for them. finish closes the agent's pages. Owner or admin only.",
   input: browserInput,
   minRole: "admin",
   destructive: true,
@@ -446,6 +446,15 @@ const browser: ActionTool<typeof browserInput> = {
     const timeout = input.action === "wait" ? (input.timeout_ms ?? 10_000) + 45_000 : 90_000;
     const result = await callMachine(ctx, target, "browser", params, timeout);
     const { rest, images } = splitScreenshot(result);
+    // In the container the person takes over on the remote desktop: hand out its link, and tell the members.
+    if (input.action === "handoff" && (rest as { where?: unknown }).where === "container") {
+      const summary = text(ctx).desktopHandoff(ctx.actor.displayName, target.name, text(ctx).browserHandoffReason);
+      return {
+        result: { machine: target.name, action: input.action, ...rest, desktop: desktopLink(ctx, target) },
+        activity: { entityType: "machine", entityId: target.id, action: "desktop_link", summary, notify: true },
+        images,
+      };
+    }
     return { result: { machine: target.name, action: input.action, ...rest }, activity: null, images };
   },
 };
@@ -467,7 +476,7 @@ export const machineSpace = defineSpaceType({
     "A machine's settings (network, gpu, backend) are chosen at that computer and only shown here: if the user wants one changed, tell them the person at the computer runs msc set network on|off, msc set gpu on|off, or msc allow shell / msc deny shell (commands directly on the computer, or back in the container).",
     "A machine whose settings say backend host has no container: commands run directly on that computer (usually a VM or a dedicated computer) as its user, starting in its shared folder, with the host's own tools and paths. When host.os is Windows, commands are PowerShell 7 (pwsh) scripts, not bash: use PowerShell syntax and Windows paths. It works only while the person at that computer allows it (msc allow shell); otherwise exec says so.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
-    "A machine with desktop: \"container\" in status has a desktop inside its work container (msc set desktop on): computer acts on it (host.computer is \"container\"), and members can watch it live from the link the desktop tool returns. When a step needs a person (signing in, a captcha), call desktop with a reason, give the user the link and wait for them; while they have taken over, computer refuses mouse and keyboard actions.",
+    "A machine with desktop: \"container\" in status has a desktop inside its work container (msc set desktop on): computer acts on it (host.computer is \"container\"), and members can watch it live from the link the desktop tool returns. When a step needs a person (signing in, a captcha), call desktop with a reason, give the user the link and wait for them; while they have taken over, computer refuses mouse and keyboard actions. With host.browser \"container\" too, browser drives Chrome on that same desktop: prefer it to computer for web pages, and use browser handoff (it returns the same link) when a person must step in.",
     "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM, \"container\" = the work container's desktop). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",
   ].join("\n"),
   settingsSchema: z.object({}),

@@ -57,6 +57,7 @@ public static class Settings
         {
             case "gpu": settings.Gpu = value; break;
             case "desktop": settings.Desktop = value; break;
+            case "browser": settings.Browser = value; break;
             default: settings.Network = value; break;
         }
         settings.Backend = null; // where commands run follows msc allow shell, not this file
@@ -73,11 +74,16 @@ public sealed class MachineSettings
     [JsonPropertyName("backend")] public string? Backend { get; set; }
     /// <summary>A desktop in the work container (Xvnc, jwm, x11vnc, PulseAudio), for computer use and the remote desktop. Docker backend only.</summary>
     [JsonPropertyName("desktop")] public bool Desktop { get; set; }
+    /// <summary>Chrome on the container's desktop, for the browser tool (msc set browser on). Needs the desktop.</summary>
+    [JsonPropertyName("browser")] public bool Browser { get; set; }
+
+    /// <summary>Whether the container runs Chrome: the browser setting counts only with the desktop on.</summary>
+    [JsonIgnore] public bool ContainerBrowser => Desktop && Browser;
 
     public string BackendId => Backend ?? Backends.Default;
-    public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend, Desktop = Desktop };
-    public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId && Desktop == other.Desktop;
-    public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}{(Desktop ? ", desktop" : "")}";
+    public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend, Desktop = Desktop, Browser = Browser };
+    public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId && Desktop == other.Desktop && ContainerBrowser == other.ContainerBrowser;
+    public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}{(Desktop ? ", desktop" : "")}{(ContainerBrowser ? ", browser" : "")}";
 
     /// <summary>
     /// What this computer runs with, chosen only here: network and GPU from config.json (msc set), and where
@@ -92,6 +98,7 @@ public sealed class MachineSettings
             Network = saved.Network,
             Gpu = saved.Gpu,
             Desktop = saved.Desktop,
+            Browser = saved.Browser,
             Backend = Grants.Active(Grants.Shell, config.MachineId) is null ? null : HostBackend.Name,
         };
     }

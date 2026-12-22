@@ -32,9 +32,12 @@ export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "p
 export const MACHINE_BACKENDS = ["docker", "host"] as const;
 export type MachineBackend = (typeof MACHINE_BACKENDS)[number];
 
-/** desktop: a desktop in the work container (msc set desktop on), for computer use and the remote desktop; docker backend only. */
-export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend; desktop: boolean };
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker", desktop: false };
+/**
+ * desktop: a desktop in the work container (msc set desktop on), for computer use and the remote desktop; docker backend only.
+ * browser: Chrome on that desktop for the browser tool (msc set browser on; reported only while the desktop is on too).
+ */
+export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend; desktop: boolean; browser: boolean };
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker", desktop: false, browser: false };
 
 /** Who asked for a job; the connector keeps it with the job and echoes it in job_finished. */
 export type JobActor = { userId: string; displayName: string; via: string; connectionId: string | null };
@@ -54,10 +57,10 @@ export type HostInfo = {
   /**
    * Set only while computer / browser use is available: "host" when it acts on the computer itself
    * (the person there turned it on with msc allow), "vm" when it acts inside the machine's VM,
-   * "container" for the desktop in the work container (msc set desktop on).
+   * "container" for the desktop in the work container (msc set desktop on; the browser: msc set browser on, msc 0.23+).
    */
   computer?: "host" | "vm" | "container";
-  browser?: "host" | "vm";
+  browser?: "host" | "vm" | "container";
   /** Set while a remote desktop can be opened: "container" = the desktop in the work container (msc 0.22+). */
   desktop?: "container";
   /** The settings chosen at the computer (msc 0.13+); also stored as the machine's settings, which the space only shows. */

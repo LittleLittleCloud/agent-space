@@ -318,7 +318,7 @@ export class MachineDO extends DurableObject<Env> {
     }
     // Computer and browser use, while the person at the computer has them on (msc sends hello again on each change).
     if (info?.computer === "host" || info?.computer === "vm" || info?.computer === "container") clean.computer = info.computer;
-    if (info?.browser === "host" || info?.browser === "vm") clean.browser = info.browser;
+    if (info?.browser === "host" || info?.browser === "vm" || info?.browser === "container") clean.browser = info.browser;
     // The remote desktop: the desktop in the work container (msc set desktop on).
     if (info?.desktop === "container") clean.desktop = "container";
     if (Array.isArray(info?.backends)) {

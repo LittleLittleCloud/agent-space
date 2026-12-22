@@ -83,11 +83,14 @@ public sealed class DockerBackend : IExecutionBackend
     public string Workspace => "/workspace";
     public string JobPath(string jobId) => $"/jobs/{jobId}";
 
-    /// <summary>The machine and whether its container has the desktop, from the last Ensure.</summary>
-    private (string MachineId, bool Desktop)? applied;
+    /// <summary>The machine, and whether its container has the desktop and Chrome on it, from the last Ensure.</summary>
+    private (string MachineId, bool Desktop, bool Browser)? applied;
 
     public IComputerUse? Computer => applied is { Desktop: true } a ? computer ??= new ContainerComputer(a.MachineId) : null;
     private ContainerComputer? computer;
+
+    public IBrowserUse? Browser => applied is { Browser: true } a ? browser ??= new ContainerBrowser(a.MachineId) : null;
+    private ContainerBrowser? browser;
 
     public string? Desktop => applied is { Desktop: true } ? "container" : null;
 
@@ -95,8 +98,8 @@ public sealed class DockerBackend : IExecutionBackend
     {
         if (progress is not null) await Docker.EnsureImage(config.Server, settings, progress);
         var restarted = await Docker.EnsureContainer(config, settings);
-        if (applied?.MachineId != config.MachineId) computer = null;
-        applied = (config.MachineId, settings.Desktop);
+        if (applied?.MachineId != config.MachineId) { computer = null; browser = null; }
+        applied = (config.MachineId, settings.Desktop, settings.ContainerBrowser);
         return restarted;
     }
 
@@ -166,6 +169,8 @@ public sealed class DockerBackend : IExecutionBackend
                     ? Check.Ok("desktop", "Desktop", "The container's display, both VNC servers (control, view only) and the sound server are up")
                     : Check.Warn("desktop", "Desktop", "The desktop is on, but the container's display, a VNC server or the sound server isn't running.", "It starts again on the next computer action or remote desktop session; logs are in the container's /tmp/desktop."));
             }
+            else if (settings.Browser)
+                checks.Add(Check.Warn("browser", "Browser", "The browser is on, but it runs on the container's desktop, which is off.", "msc set desktop on"));
             if (settings.Network)
             {
                 var net = await Docker.Run(["exec", name, "sh", "-c", "curl -fsS -o /dev/null -m 8 https://pypi.org/simple/ && echo ok"], TimeSpan.FromSeconds(15));

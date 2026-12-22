@@ -37,7 +37,7 @@ Orange, dashed: the remote desktop, planned for phase 1 (see below). Everything 
 | --- | --- | --- |
 | `request` | object → msc | `id`, `method` (`status`, `exec`, `exec_output`, `exec_kill`, `power`, `diagnose`, `computer`, `browser`), `params` |
 | `response` | msc → object | `result`, or `error: { code, message }`; an unknown method is `unsupported` |
-| `hello` | msc → object | host facts, shares, backends, settings, and `computer` / `browser` (`"host"` or `"vm"`) while they are on; sent again on every change |
+| `hello` | msc → object | host facts, shares, backends, settings, and `computer` / `browser` (`"host"`, `"vm"` or `"container"`) and `desktop` while they are on; sent again on every change |
 | `job_finished` | msc → object | a background job's end, with who started it |
 | `config` | object → msc | stored settings on connect; only connectors before msc 0.13 read it |
 
@@ -45,7 +45,7 @@ The shapes are in `src/spaces/machine/protocol.ts`; msc mirrors them.
 
 ## Remote desktop
 
-Phase 1 (msc 0.22) adds a desktop **inside the work container**, which agents drive through the existing `computer` tool and every member can watch in the browser; owners and admins can take over its mouse and keyboard. Phase 2 adds browser use in the container and the host's own desktop.
+Phase 1 (msc 0.22) adds a desktop **inside the work container**, which agents drive through the existing `computer` tool and every member can watch in the browser; owners and admins can take over its mouse and keyboard. Phase 2 starts with browser use in the container (msc 0.23, below); the host's own desktop comes later.
 
 - **Protocol:** VNC (RFB) end to end; the browser runs noVNC 1.7 (MPL-2.0, vendored in `public/machine/novnc/`) on the page `/spaces/:id/desktop?machine=…` (a hidden web view, opened from the machine's card).
 - **Turned on at the computer**, like network and GPU (`msc set desktop on|off`, or the terminal UI); Docker backend only. `hello` reports `desktop: "container"` and `computer: "container"`. The container is recreated with the desktop image and keeps the desktop running as long as it runs (closing it would close the agent's windows).
@@ -93,6 +93,18 @@ What was evaluated:
 | Anthropic computer-use-demo | MIT | xdotool directly. |
 
 No maintained open-source daemon replaces cua-spacesd; the open projects all use xdotool (XTest) and a screenshot, which is what the desktop image already has.
+
+### Browser use in the container
+
+`msc set browser on` (with the desktop on; msc 0.23) puts Chrome on the container's desktop for the `browser` tool; `hello` then reports `browser: "container"`. The agent's page is on the remote desktop, so members watch it, and `browser handoff` returns the remote desktop's link (and notifies the members, like `desktop` with a reason) for a person to sign in or solve a captcha there.
+
+- **Which Chrome:** Google's Chrome for Testing, the build Playwright and Puppeteer download: free to use under Google's terms (not open source), x64 and arm64. msc downloads a pinned version (`Chrome.Version`, checked against a SHA-256 per architecture) on the computer when it builds the image, never ships it, keeps it in `~/.agent-space/cache` and trims it (only English and Chinese UI languages, no Widevine). Ubuntu's Chromium is a snap, which can't run in a container, and Google's regular Chrome has no Linux arm64 build. Most cloud browsers for agents (Browserbase, Steel, Browserless) run Chrome too; desktop demos usually ship Firefox because it is an apt package, but the browser tool's refs, clicks and `evaluate` fit Chrome's DevTools protocol.
+- **Size:** the desktop image with `CHROME=1` adds Chrome (367 MB) and the libraries it needs from apt (about 90 MB, and libgbm1 stays), about 460 MB on top of the desktop, only on computers that turn the browser on. It is a build argument of the desktop image (apt can't run on top of it after the trim), and Chrome is its own last layer.
+- **Driving it:** `msc browser` inside the container (`CdpBrowser.cs`, run by `ContainerBrowser` with `docker exec`, one action per call) talks to Chrome's DevTools port on the container's 127.0.0.1, so nothing listens outside the container. It starts Chrome on first use (`--no-sandbox`: the container is the sandbox; `--test-type` and `--hide-crash-restore-bubble` against bars about that and about the recreated container), sized to the 1280×800 desktop; Chrome keeps running with the desktop, and its profile lives in the home volume, so sign-ins survive a recreated container. The "Chrome for Testing" bar stays (Google offers no switch for it).
+- **Snapshot:** Chrome's accessibility tree (`Accessibility.getFullAXTree`), one line per role and name, with `@<backend node id>` on interactive elements, so refs stay valid across calls without msc keeping state. By default only what is in view (layout boxes from `DOMSnapshot.captureSnapshot` against the visual viewport), with a hint when the page continues below; `full: true` for all of it. Text is written as is (not `\u` escapes).
+- **Actions:** click moves and presses the real mouse at the element's centre after scrolling it into view (`Input.dispatchMouseEvent`); fill focuses, selects and inserts text (`Input.insertText`, any language), or picks a list option by value or text; wait polls a selector or `text=…`; screenshot is the page as PNG; evaluate runs in the page (awaiting promises); finish closes every page but a blank one.
+- **Measured** (local server, this Mac): open about 0.2–0.35 s, snapshot about 0.13 s, click 0.4 s, screenshot 0.16 s, handoff 0.13 s, through the space's tool API. Download and image build the first time: about 35 s on a fast connection.
+- **Tests:** `RealDockerTests.DrivesChromeInTheContainer` (CI, x64 and arm64, network off: the pages are `data:` URLs) checks the snapshot's refs and viewport, typing Chinese, a list, a real click, clearing a field, wait, errors for a missing element, evaluate, screenshot, handoff, finish, and that the profile is in the home volume.
 
 ### Reuse MachineDO or add a Durable Object
 

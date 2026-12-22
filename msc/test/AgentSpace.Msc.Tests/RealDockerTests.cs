@@ -146,6 +146,83 @@ public class RealDockerTests
         }
     }
 
+    [Fact]
+    public async Task DrivesChromeInTheContainer()
+    {
+        if (Environment.GetEnvironmentVariable("MSC_REAL_DOCKER") != "1") return;
+        var config = new ConnectorConfig
+        {
+            MachineId = "rb" + Guid.NewGuid().ToString("N")[..10],
+            Name = "msc-real-browser-" + Guid.NewGuid().ToString("N")[..6],
+            Secret = "s",
+            Server = Environment.GetEnvironmentVariable("MSC_REAL_DOCKER_SERVER") ?? "http://localhost",
+        };
+        var backend = DockerBackend.Instance;
+        var name = Docker.ContainerName(config.MachineId);
+        try
+        {
+            Directory.CreateDirectory(Paths.JobsDir);
+            Directory.CreateDirectory(Paths.WorkspaceDir(config.Name));
+            // Network off: the pages are data: URLs.
+            await backend.Ensure(config, new MachineSettings { Network = false, Desktop = true, Browser = true }, _ => { });
+            var browser = Assert.IsType<ContainerBrowser>(backend.Browser);
+            Assert.Equal("container", browser.Where);
+
+            const string form = """
+                <title>Form</title>
+                <label>Name <input id="name"></label>
+                <select id="color" aria-label="Color"><option>red</option><option value="b">blue</option></select>
+                <button onclick="document.title = 'sent:' + document.getElementById('name').value + ':' + document.getElementById('color').value">Send</button>
+                <p style="margin-top: 3000px">far below</p>
+                """;
+            var opened = await browser.Open("data:text/html;charset=utf-8," + Uri.EscapeDataString(form));
+            Assert.Equal("Form", (string?)opened["title"]);
+            Assert.Equal("container", (string?)opened["where"]);
+
+            // The snapshot: Chrome's accessibility tree with refs; by default only what is in view.
+            var view = (string?)(await browser.Snapshot(false))["snapshot"] ?? "";
+            var nameRef = System.Text.RegularExpressions.Regex.Match(view, "textbox \"Name\" (@\\d+)").Groups[1].Value;
+            var sendRef = System.Text.RegularExpressions.Regex.Match(view, "button \"Send\" (@\\d+)").Groups[1].Value;
+            Assert.True(nameRef.Length > 0 && sendRef.Length > 0, view);
+            Assert.DoesNotContain("far below", view);
+            Assert.Contains("far below", (string?)(await browser.Snapshot(true))["snapshot"] ?? "");
+
+            // Typing (CJK too), a list by its option text or value, and a real click.
+            await browser.Fill(nameRef, "Ada 你好");
+            await browser.Fill("#color", "blue");
+            await browser.Click(sendRef);
+            Assert.Equal("sent:Ada 你好:b", (string?)(await browser.Evaluate("document.title"))["value"]);
+            await browser.Fill(nameRef, "");
+            Assert.Equal("", (string?)(await browser.Evaluate("document.getElementById('name').value"))["value"]);
+
+            await browser.Wait("text=far below", 2000);
+            await Assert.ThrowsAsync<JobError>(() => browser.Wait("#missing", 500));
+            await Assert.ThrowsAsync<JobError>(() => browser.Click("@999999999"));
+            Assert.Equal(2, (int?)(await browser.Evaluate("Promise.resolve(1 + 1)"))["value"]);
+
+            var shot = await browser.Screenshot();
+            Assert.Equal("image/png", shot.MimeType);
+            Assert.True(shot.Width > 600 && shot.Height > 400, $"{shot.Width}x{shot.Height}");
+
+            // Chrome is on the desktop, so the person sees it there; the next call goes to the same page.
+            Assert.True((bool?)(await browser.HandOff())["handedOff"]);
+            await browser.Goto("data:text/html,<title>Second</title>");
+            Assert.Equal("Second", (string?)(await browser.Evaluate("document.title"))["value"]);
+            Assert.True((bool?)(await browser.Finish())["finished"]);
+            Assert.Equal("about:blank", (string?)(await browser.Open(null))["url"]);
+
+            // Its profile is in the home volume (sign-ins survive the container), and it runs on the desktop.
+            Assert.True((await Docker.Run(["exec", name, "sh", "-c", "test -d $HOME/.config/agentspace-chrome/Default"])).Ok);
+            Assert.All(await browser.Diagnose(), c => Assert.Equal(CheckStatus.Ok, c.Status));
+        }
+        finally
+        {
+            await backend.Remove(config.MachineId);
+            await Docker.Run(["volume", "rm", "-f", $"{name}-home"]);
+            try { Directory.Delete(Paths.WorkspaceDir(config.Name), recursive: true); } catch { /* best effort */ }
+        }
+    }
+
     /// <summary>
     /// A remote desktop session against a stand-in relay: the session dials it, VNC arrives on channel 0, and once
     /// the viewer turns the sound on (channel 2) a tone played in the container arrives on channel 1; off stops it.

@@ -47,7 +47,11 @@
             <Field Label="Desktop" Value="@(settings.Desktop ? "on" : "off")" />
             <Action Label="@(settings.Desktop ? "Turn off" : "Turn on")" OnClick="@(() => Flip("desktop", !settings.Desktop))" />
         </Columns>
-        <Markup Content="Chosen only here; the space page shows them. Desktop: a desktop in the container for computer use, which members can watch from the space (remote desktop). With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
+        <Columns>
+            <Field Label="Browser" Value="@(settings.Browser ? (settings.Desktop ? "on" : "on (needs the desktop)") : "off")" />
+            <Action Label="@(settings.Browser ? "Turn off" : "Turn on")" OnClick="@(() => Flip("browser", !settings.Browser))" />
+        </Columns>
+        <Markup Content="Chosen only here; the space page shows them. Desktop: a desktop in the container for computer use, which members can watch from the space (remote desktop). Browser: Chrome on that desktop for the browser tool (downloads Chrome for Testing, about 460 MB more). With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
     </Section>
     <Section Title="Computer, browser and shell">
         <Columns>
@@ -125,7 +129,7 @@
     private Task Flip(string name, bool value) => Act(() =>
     {
         Settings.Set(Model.Config!, name, value);
-        Model.Say($"{name switch { "gpu" => "GPU", "desktop" => "The desktop", _ => "Network access" }} is {(value ? "on" : "off")}; the service applies it within seconds{(name == "desktop" ? " (the container is recreated)" : "")}.");
+        Model.Say($"{name switch { "gpu" => "GPU", "desktop" => "The desktop", "browser" => "The browser", _ => "Network access" }} is {(value ? "on" : "off")}; the service applies it within seconds{(name is "desktop" or "browser" ? " (the container is recreated)" : "")}.");
         return Task.CompletedTask;
     });
 

@@ -35,4 +35,43 @@ public class SettingsTests
             File.Delete(Paths.ConfigFile);
         }
     }
+
+    [Fact]
+    public void TheBrowserCountsOnlyWithTheDesktop()
+    {
+        var plain = new MachineSettings();
+        var browserOnly = new MachineSettings { Browser = true };
+        var desktop = new MachineSettings { Desktop = true };
+        var both = new MachineSettings { Desktop = true, Browser = true };
+        Assert.False(browserOnly.ContainerBrowser);
+        Assert.True(both.ContainerBrowser);
+        // Turning the browser on without the desktop changes nothing that runs: the container isn't recreated.
+        Assert.True(plain.SameAs(browserOnly));
+        Assert.False(desktop.SameAs(both));
+        Assert.NotEqual(Docker.TagFor(desktop), Docker.TagFor(both));
+        Assert.Equal(Docker.ImageTag(), Docker.TagFor(browserOnly));
+        Assert.Contains("browser", both.ToString());
+    }
+
+    [Fact]
+    public void ChromeKeepsEnglishAndChineseOnly()
+    {
+        var dir = Directory.CreateTempSubdirectory("chrome-").FullName;
+        try
+        {
+            var locales = Directory.CreateDirectory(Path.Combine(dir, "locales")).FullName;
+            foreach (var name in new[] { "en-US.pak", "en-US_FEMININE.pak", "zh-CN.pak", "zh-TW.pak", "de.pak", "en-GB.pak", "fr_MASCULINE.pak" })
+                File.WriteAllText(Path.Combine(locales, name), "");
+            Directory.CreateDirectory(Path.Combine(dir, "WidevineCdm"));
+            File.WriteAllText(Path.Combine(dir, "chrome"), "");
+            Chrome.Trim(dir);
+            Assert.Equal(["en-US.pak", "en-US_FEMININE.pak", "zh-CN.pak", "zh-TW.pak"], Directory.GetFiles(locales).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.False(Directory.Exists(Path.Combine(dir, "WidevineCdm")));
+            Assert.True(File.Exists(Path.Combine(dir, "chrome")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }
