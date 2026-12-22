@@ -50,43 +50,31 @@ public static class Docker
         return $"{Repo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
-    /// <summary>
-    /// The desktop image (msc set desktop on): the work image plus the desktop layer, with Chrome when the browser is
-    /// on too (msc set browser on); changes with any of them.
-    /// </summary>
-    public static string DesktopTag(bool browser = false)
+    /// <summary>The image of container mode: the work image plus the desktop layer; changes with either.</summary>
+    public static string DesktopTag()
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(ImageTag()));
         foreach (var file in DesktopFiles) hash.AppendData(ImageFile(file));
-        // Only when on, so desktop images from before the browser keep their tag.
-        if (browser) hash.AppendData(Encoding.UTF8.GetBytes($"chrome {Chrome.Version}"));
         return $"{DesktopRepo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
-    /// <summary>The image the container runs for these settings.</summary>
-    public static string TagFor(MachineSettings settings) => settings.Desktop ? DesktopTag(settings.ContainerBrowser) : ImageTag();
+    /// <summary>The image the container runs.</summary>
+    public static string TagFor(MachineSettings settings) => DesktopTag();
 
     public static async Task<bool> ImageExists(string tag) => (await Run(["image", "inspect", tag], TimeSpan.FromSeconds(15))).Ok;
 
-    /// <summary>Builds the image for these settings when missing: the work image, and the desktop layer on top when on.</summary>
+    /// <summary>Builds the container's image when missing: the work image, then the desktop layer on top.</summary>
     public static async Task<string> EnsureImage(string server, MachineSettings settings, Action<string>? progress = null)
     {
         var work = await EnsureImage(server, progress);
-        if (!settings.Desktop) return work;
-        var browser = settings.ContainerBrowser;
-        var tag = DesktopTag(browser);
+        var tag = DesktopTag();
         if (await ImageExists(tag)) return tag;
-        Log.Write($"building {tag} (the desktop{(browser ? " with Chrome" : "")}: about a minute)");
+        Log.Write($"building {tag} (the desktop: about a minute)");
         var context = Path.Combine(Paths.ImageCacheDir, "desktop-" + tag.Split(':')[1]);
         Directory.CreateDirectory(context);
         foreach (var file in DesktopFiles) File.WriteAllBytes(Path.Combine(context, Path.GetFileName(file)), ImageFile(file));
-        // The Dockerfile always copies chrome/: Chrome when the browser is on, else nothing.
-        var chrome = Path.Combine(context, "chrome");
-        if (Directory.Exists(chrome)) Directory.Delete(chrome, recursive: true);
-        if (browser) CopyDirectory(await Chrome.Ensure(await Arch(), progress), chrome);
-        else Directory.CreateDirectory(chrome);
-        var built = await Run(["build", "--progress", "plain", "--build-arg", $"BASE={work}", "--build-arg", $"CHROME={(browser ? 1 : 0)}", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
+        var built = await Run(["build", "--progress", "plain", "--build-arg", $"BASE={work}", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
         if (!built.Ok)
         {
             var tail = built.Stderr.Length > 2000 ? built.Stderr[^2000..] : built.Stderr;
@@ -162,15 +150,6 @@ public static class Docker
         };
     }
 
-    private static void CopyDirectory(string from, string to)
-    {
-        Directory.CreateDirectory(to);
-        foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
-        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), overwrite: true);
-    }
-
     public static string ContainerName(string machineId) => $"agentspace-{machineId[..Math.Min(8, machineId.Length)]}";
 
     internal static List<string> RunArgs(ConnectorConfig config, MachineSettings settings, string tag)
@@ -191,12 +170,16 @@ public static class Docker
             "-v", $"{Paths.JobsDir}:/jobs",
             "-v", $"{name}-home:/home/agent",
         };
+        // Chrome for the browser, downloaded here on first use (Chrome.cs), read-only for the container.
+        Directory.CreateDirectory(Paths.ChromeDir);
+        args.AddRange(["-v", $"{Paths.ChromeDir}:{Chrome.MountPath}:ro"]);
         args.AddRange(Shares.Mounts(config.Shares));
         args.AddRange(["--pids-limit", "1024", "--memory", $"{memoryMb}m", "--cpus", cpus.ToString()]);
         if (!settings.Network) args.AddRange(["--network", "none"]);
         if (settings.Gpu) args.AddRange(["--gpus", "all", "--shm-size", "8g"]);
-        // The desktop: the X socket, the VNC servers and the sound server live in /tmp (a tmpfs), so --read-only stays.
-        else if (settings.Desktop) args.AddRange(["--shm-size", "512m"]);
+        // The desktop and Chrome: the X socket, the VNC servers and the sound server live in /tmp (a tmpfs), so
+        // --read-only stays.
+        else args.AddRange(["--shm-size", "512m"]);
         args.AddRange(["--label", $"agentspace.machine={config.MachineId}", "--label", $"agentspace.config={ConfigHash(config, settings, tag)}", tag]);
         return args;
     }
@@ -205,15 +188,16 @@ public static class Docker
     internal static string ConfigHash(ConnectorConfig config, MachineSettings settings, string tag) =>
         ConfigHash(tag, Paths.WorkspaceDir(config.Name), settings, config.Shares);
 
-    internal static string ConfigHash(string tag, string workspace, MachineSettings settings, IEnumerable<Share> shares)
+    /// <summary>desktop: false only to check the part that matches the npx connector (JSON.stringify).</summary>
+    internal static string ConfigHash(string tag, string workspace, MachineSettings settings, IEnumerable<Share> shares, bool desktop = true)
     {
         var json = new StringBuilder("[");
         json.Append(JsString(tag)).Append(',').Append(JsString(workspace)).Append(',')
             .Append(settings.Network ? "true" : "false").Append(',').Append(settings.Gpu ? "true" : "false").Append(",[");
         json.AppendJoin(',', shares.Select(s => $"{{\"name\":{JsString(s.Name)},\"path\":{JsString(s.Path)},\"write\":{(s.Write ? "true" : "false")}}}"));
         json.Append(']');
-        // Only when on, so containers from before the desktop keep their hash.
-        if (settings.Desktop) json.Append(",\"desktop\"");
+        // The desktop and the Chrome mount (container mode always has them since msc 0.24).
+        if (desktop) json.Append(",\"desktop\",\"chrome\"");
         json.Append(']');
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToString())))[..12];
     }

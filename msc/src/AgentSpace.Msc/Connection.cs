@@ -139,7 +139,7 @@ public sealed class Connection(ConnectorConfig initial)
                 return await Capabilities.HandleComputer(Backend, config, p);
             case "desktop_open":
                 if (Backend.Desktop is null)
-                    throw new JobError("unsupported", "This computer has no remote desktop. The person at the computer turns it on with: msc set desktop on (Docker backend).");
+                    throw new JobError("unsupported", settings.IsHost ? "This computer is in host mode, which has no remote desktop (yet): the remote desktop shows the work container's desktop, in container mode." : "This computer's work container isn't ready yet; status shows why.");
                 await Ready();
                 return await ContainerDesktop.Open(config, p);
             case "browser":
@@ -149,7 +149,20 @@ public sealed class Connection(ConnectorConfig initial)
         }
     }
 
-    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId, ["desktop"] = s.Desktop, ["browser"] = s.ContainerBrowser };
+    /// <summary>
+    /// What the space shows. backend stays docker or host (what servers before modes know); desktop and browser say
+    /// the container has them (always, in container mode); shell is whether host mode runs commands.
+    /// </summary>
+    private JsonObject SettingsJson(MachineSettings s) => new()
+    {
+        ["mode"] = s.IsHost ? Modes.Host : Modes.Container,
+        ["network"] = s.Network,
+        ["gpu"] = s.Gpu,
+        ["backend"] = s.BackendId,
+        ["desktop"] = !s.IsHost,
+        ["browser"] = !s.IsHost,
+        ["shell"] = s.IsHost ? Grants.Active(Grants.Shell, config.MachineId) is not null : true,
+    };
 
     private async Task<bool> Send(JsonNode frame)
     {
@@ -189,7 +202,7 @@ public sealed class Connection(ConnectorConfig initial)
     }
 
     /// <summary>
-    /// msc set, msc allow / deny shell and the TUI change the settings here (config.json, local.json); apply them
+    /// msc set and the TUI change the settings here (config.json, local.json); apply them
     /// (after the running jobs end) and tell the space, which only shows them.
     /// </summary>
     private async Task CheckSettings()
@@ -223,7 +236,7 @@ public sealed class Connection(ConnectorConfig initial)
 
     private string GrantsKey() => string.Join("|", Grants.Kinds.Select(k => Grants.Active(k, config.MachineId) is null ? "-" : k));
 
-    /// <summary>`msc allow` / `deny` and the TUI edit local.json; tell the space what it may call now.</summary>
+    /// <summary>`msc set shell|computer|browser` and the TUI edit local.json; tell the space what it may call now.</summary>
     private async Task CheckGrants()
     {
         if (GrantsKey() == grantsKey) return;

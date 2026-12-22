@@ -1,4 +1,4 @@
-// Browser use in the work container (msc set desktop on + msc set browser on): Chrome on the container's desktop,
+// Browser use in the work container (container mode): Chrome on the container's desktop,
 // driven by msc browser inside the container (CdpBrowser) through docker exec, like ContainerComputer. Nothing
 // listens outside the container; Chrome's DevTools port is on the container's own 127.0.0.1.
 using System.Text.Json.Nodes;
@@ -13,6 +13,8 @@ public sealed class ContainerBrowser(string machineId) : IBrowserUse
 
     private async Task<JsonObject> Call(JsonObject action, int timeoutMs = 75_000, bool retried = false)
     {
+        // Downloaded on this computer the first time (about 210 MB); until then the agent hears to try again.
+        await Chrome.Ready(Docker.Arch, TimeSpan.FromSeconds(40));
         var result = await Proc.Run("docker", ["exec", "-i", Container, "/opt/agentspace/msc", "browser"], TimeSpan.FromMilliseconds(timeoutMs), stdin: action.ToJsonString());
         JsonObject? answer = null;
         try { answer = JsonNode.Parse(result.Stdout) as JsonObject; } catch { /* below */ }
@@ -65,16 +67,19 @@ public sealed class ContainerBrowser(string machineId) : IBrowserUse
 
     public async Task<List<Check>> Diagnose()
     {
+        // Doctor doesn't start the download: computers that never use the browser never get Chrome.
+        if (!Chrome.Downloaded(await Docker.Arch()))
+            return [Check.Ok("browser", "Browser use", $"Chrome for Testing {Chrome.Version} downloads to this computer on the first browser action (about 210 MB)")];
         try
         {
             var status = await Call(Act("status"), 20_000);
             if ((bool?)status["installed"] != true)
-                return [Check.Fail("browser", "Browser", "The browser is on, but the container has no Chrome.", "Restart the connector (msc restart) so it rebuilds the container's image with Chrome.")];
-            return [Check.Ok("browser", "Browser", (bool?)status["running"] == true ? $"Chrome {Chrome.Version} is running on the container's desktop" : $"Chrome {Chrome.Version} is in the container; it starts on first use")];
+                return [Check.Fail("browser", "Browser use", "Chrome is downloaded, but the container doesn't see it.", "Restart the service (msc restart) so the container is recreated with Chrome's folder mounted.")];
+            return [Check.Ok("browser", "Browser use", (bool?)status["running"] == true ? $"Chrome {Chrome.Version} is running on the container's desktop" : $"Chrome {Chrome.Version} is in the container; it starts on first use")];
         }
         catch (Exception e)
         {
-            return [Check.Warn("browser", "Browser", $"The container's browser didn't answer: {e.Message}", "It starts again on the next browser action; Chrome's log is in the container's /tmp/chrome.log.")];
+            return [Check.Warn("browser", "Browser use", $"The container's browser didn't answer: {e.Message}", "It starts again on the next browser action; Chrome's log is in the container's /tmp/chrome.log.")];
         }
     }
 }

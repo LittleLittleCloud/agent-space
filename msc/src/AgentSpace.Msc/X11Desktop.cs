@@ -1,5 +1,5 @@
 // `msc desktop <action json>`: mouse, keyboard and screenshots on the X display inside the work container
-// (msc set desktop on), through libX11 and XTest. ContainerComputer runs it with docker exec, one action per
+// (container mode), through libX11 and XTest. ContainerComputer runs it with docker exec, one action per
 // call, and reads one JSON line back. Linux only; nothing here loads on macOS or Windows.
 //
 // What it covers follows cua's ComputerService (pointer, keyboard, screenshot), for what msc's computer

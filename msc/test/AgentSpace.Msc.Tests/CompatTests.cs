@@ -24,7 +24,7 @@ public class CompatTests
     {
         // node: sha256(JSON.stringify([tag, workspace, network, gpu, shares])).slice(0, 12)
         var hash = Docker.ConfigHash("agentspace-work:0123456789ab", "/home/me/AgentSpace/Studio PC", new MachineSettings { Network = true, Gpu = false },
-            [new Share { Name = "data", Path = "/srv/数据 & <x>", Write = false }, new Share { Name = "out", Path = @"C:\Users\me\out", Write = true }]);
+            [new Share { Name = "data", Path = "/srv/数据 & <x>", Write = false }, new Share { Name = "out", Path = @"C:\Users\me\out", Write = true }], desktop: false);
         Assert.Equal("4da5c4f7a9aa", hash);
     }
 

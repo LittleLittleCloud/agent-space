@@ -18,26 +18,74 @@ public class CapabilitiesTests
     }
 
     [Fact]
-    public async Task OffUntilAllowedHereForThisPairingAndUntilItExpires()
+    public async Task HostModeIsOffUntilAllowedHereForThisPairingAndUntilItExpires()
     {
         Reset();
-        Assert.Null(Capabilities.Computer(DockerBackend.Instance, Config));
-        var off = await Assert.ThrowsAsync<JobError>(() => Capabilities.HandleComputer(DockerBackend.Instance, Config, new JsonObject { ["action"] = "screenshot" }));
+        var host = HostBackend.Instance;
+        Assert.Null(Capabilities.Computer(host, Config));
+        var off = await Assert.ThrowsAsync<JobError>(() => Capabilities.HandleComputer(host, Config, new JsonObject { ["action"] = "screenshot" }));
         Assert.Equal("unsupported", off.Code);
-        Assert.Contains("msc allow computer", off.Message);
+        Assert.Contains("msc set computer on", off.Message);
 
         Grants.Set(Grants.Browser, new Grant("another-machine", Jobs.Now, null));
-        Assert.Null(Capabilities.Browser(DockerBackend.Instance, Config));
+        Assert.Null(Capabilities.Browser(host, Config));
         Grants.Set(Grants.Browser, new Grant(Config.MachineId, Jobs.Now, Jobs.Now - 1));
-        Assert.Null(Capabilities.Browser(DockerBackend.Instance, Config));
+        Assert.Null(Capabilities.Browser(host, Config));
         Grants.Set(Grants.Browser, new Grant(Config.MachineId, Jobs.Now, Jobs.Now + 60_000));
-        Assert.NotNull(Capabilities.Browser(DockerBackend.Instance, Config));
+        Assert.NotNull(Capabilities.Browser(host, Config));
 
         var info = new JsonObject();
-        Capabilities.Describe(info, DockerBackend.Instance, Config);
+        Capabilities.Describe(info, host, Config);
         Assert.Equal("host", (string?)info["browser"]);
         Assert.Null(info["computer"]);
         Reset();
+    }
+
+    [Fact]
+    public void ContainerModeNeverUsesTheHostsScreenOrBrowser()
+    {
+        Reset();
+        // Even with the host's grants on (from before modes, or set by hand), container mode uses only its container.
+        Grants.Set(Grants.Computer, new Grant(Config.MachineId, Jobs.Now, null));
+        Grants.Set(Grants.Browser, new Grant(Config.MachineId, Jobs.Now, null));
+        var fake = new FakeBackend();
+        Assert.Null(Capabilities.Computer(fake, Config));
+        Assert.Null(Capabilities.Browser(fake, Config));
+        Reset();
+    }
+
+    [Fact]
+    public async Task HostModesSwitchesCanOnlyBeTurnedOnInHostMode()
+    {
+        Reset();
+        var config = new ConnectorConfig { MachineId = Config.MachineId, Name = Config.Name, Secret = "s", Server = "http://localhost", Settings = new MachineSettings { Mode = Modes.Container } };
+        ConfigStore.Save(config);
+        try
+        {
+            var error = await Assert.ThrowsAsync<UserError>(() => Capabilities.Allow(Grants.Shell, config, null, _ => { }));
+            Assert.Contains("msc set mode host", error.Message);
+            Assert.Null(Grants.Get(Grants.Shell));
+        }
+        finally
+        {
+            File.Delete(Paths.ConfigFile);
+            Reset();
+        }
+    }
+
+    /// <summary>A container backend that isn't set up (no Ensure yet): no desktop or browser of its own.</summary>
+    private sealed class FakeBackend : IExecutionBackend
+    {
+        public string Id => "docker";
+        public string JobPath(string jobId) => "";
+        public string Workspace => "/workspace";
+        public Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null) => Task.FromResult(false);
+        public Task<bool> IsRunning(ConnectorConfig config) => Task.FromResult(false);
+        public Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command) => throw new NotSupportedException();
+        public Task Signal(ConnectorConfig config, long pid, string signal) => Task.CompletedTask;
+        public Task<BackendStatus> Status(ConnectorConfig config) => Task.FromResult(new BackendStatus("missing", false, new JsonObject()));
+        public Task Remove(string machineId) => Task.CompletedTask;
+        public Task<List<Check>> Diagnose(ConnectorConfig config, MachineSettings settings) => Task.FromResult(new List<Check>());
     }
 
     [Fact]
@@ -73,7 +121,7 @@ public class CapabilitiesTests
         try
         {
             Grants.Set(Grants.Computer, new Grant(Config.MachineId, Jobs.Now, null));
-            Task<JsonObject> Act(JsonObject p) => Capabilities.HandleComputer(DockerBackend.Instance, Config, p);
+            Task<JsonObject> Act(JsonObject p) => Capabilities.HandleComputer(HostBackend.Instance, Config, p);
 
             var shot = await Act(new JsonObject { ["action"] = "screenshot" });
             Assert.Equal("image/png", (string?)shot["image"]?["mimeType"]);

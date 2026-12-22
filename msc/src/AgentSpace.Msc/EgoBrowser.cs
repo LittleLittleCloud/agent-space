@@ -95,7 +95,7 @@ public sealed class EgoBrowser(string machineId, string machineName) : IBrowserU
 
     internal async Task<JsonObject> Run(string body, int timeoutMs = 60_000, bool takeOver = false)
     {
-        var cli = Cli ?? throw new JobError("browser", "ego lite's ego-browser command is not on this computer. Install ego lite (https://github.com/citrolabs/ego-lite) and run: msc allow browser");
+        var cli = Cli ?? throw new JobError("browser", "ego lite's ego-browser command is not on this computer. Install ego lite (https://github.com/citrolabs/ego-lite) and run: msc set browser on");
         var result = await Proc.Run(cli, ["nodejs"], TimeSpan.FromMilliseconds(timeoutMs), stdin: Script(body, takeOver));
         // ego-browser forwards the script's console.log to stderr (2.3.1); look at both streams.
         var line = (result.Stdout + "\n" + result.Stderr).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(Marker));

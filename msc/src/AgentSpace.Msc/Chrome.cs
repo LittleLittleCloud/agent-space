@@ -1,7 +1,9 @@
-// Chrome for the container's desktop (msc set browser on): Google's Chrome for Testing build (the one Playwright
-// uses; free to use under Google's terms, not open source), downloaded on this computer when the image is built,
-// never shipped by us. A pinned version, checked against the checksums below, kept in ~/.agent-space/cache and
-// trimmed to what the browser tool needs. Ubuntu's own Chromium is a snap, which can't run in a container, and
+// Chrome for the container's desktop (container mode): Google's Chrome for Testing build (the one Playwright
+// uses; free to use under Google's terms, not open source), downloaded on this computer the first time the browser
+// tool is used, never shipped by us. A pinned version, checked against the checksums below, kept in
+// ~/.agent-space/cache/chrome/<version>, trimmed to what the browser tool needs, and mounted read-only into the
+// container at /opt/chrome, so computers that never use the browser never download it and the container needn't be
+// recreated when it arrives. Ubuntu's own Chromium is a snap, which can't run in a container, and
 // Google's regular Chrome has no Linux arm64 build.
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -27,14 +29,60 @@ public static class Chrome
     /// <summary>Removed: the DRM module for paid video (20 MB).</summary>
     private static readonly string[] Dropped = ["WidevineCdm"];
 
+    /// <summary>Where the container sees Paths.ChromeDir.</summary>
+    public const string MountPath = "/opt/chrome";
+
+    /// <summary>The folder of this version. One architecture per computer: Docker runs containers of its own.</summary>
+    private static string Dir => Path.Combine(Paths.ChromeDir, Version);
+
+    public static bool Downloaded(string arch) => File.Exists(Path.Combine(Dir, "chrome")) && File.Exists(Path.Combine(Dir, $".linux-{arch}"));
+
+    private static readonly object gate = new();
+    private static Task<string>? download;
+
+    /// <summary>
+    /// Chrome for the container, started in the background the first time: waits up to `wait` for it, then says it is
+    /// still downloading (the browser tool answers and the agent tries again) while the download goes on.
+    /// </summary>
+    public static async Task Ready(Func<Task<string>> arch, TimeSpan wait)
+    {
+        Task<string> task;
+        lock (gate)
+        {
+            if (download is null || download.IsFaulted || download.IsCanceled) download = Task.Run(async () => await Ensure(await arch()));
+            task = download;
+        }
+        var done = await Task.WhenAny(task, Task.Delay(wait));
+        if (done != task)
+            throw new JobError("unavailable", $"Chrome for the container's browser is downloading on the computer (first use only, about 210 MB). Try again in a minute.");
+        try
+        {
+            await task;
+        }
+        catch (Exception error) when (error is not JobError)
+        {
+            throw new JobError("browser", $"Couldn't get Chrome for the container's browser: {error.Message}");
+        }
+    }
+
     /// <summary>The unpacked, trimmed Chrome for this architecture (x64 or arm64), downloading it the first time.</summary>
     public static async Task<string> Ensure(string arch, Action<string>? progress = null)
     {
         if (!Builds.TryGetValue(arch, out var build)) throw new UserError($"There is no Chrome for Linux {arch}.");
-        var dir = Path.Combine(Paths.CacheDir, $"chrome-{Version}-linux-{arch}");
-        if (File.Exists(Path.Combine(dir, "chrome"))) return dir;
+        var dir = Dir;
+        if (Downloaded(arch)) return dir;
 
-        Directory.CreateDirectory(Paths.CacheDir);
+        Directory.CreateDirectory(Paths.ChromeDir);
+        // msc 0.23 kept the same build for baking into the image: use it rather than downloading it again.
+        var earlier = Path.Combine(Paths.CacheDir, $"chrome-{Version}-linux-{arch}");
+        if (File.Exists(Path.Combine(earlier, "chrome")))
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            Directory.Move(earlier, dir);
+            Executable(dir);
+            File.WriteAllText(Path.Combine(dir, $".linux-{arch}"), "");
+            return dir;
+        }
         var zip = dir + ".zip";
         var unpacked = dir + ".unpacking";
         try
@@ -59,6 +107,10 @@ public static class Chrome
             // The zip holds one folder (chrome-linux64 or chrome-linux-arm64).
             var inner = Directory.GetDirectories(unpacked).Single();
             Trim(inner);
+            // The container runs it from a bind mount, so the files need their executable bits here (a zip unpacked
+            // on Windows has none; Docker Desktop shows such files as executable anyway).
+            Executable(inner);
+            File.WriteAllText(Path.Combine(inner, $".linux-{arch}"), "");
             if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
             Directory.Move(inner, dir);
         }
@@ -68,11 +120,18 @@ public static class Chrome
             try { if (Directory.Exists(unpacked)) Directory.Delete(unpacked, recursive: true); } catch { /* cache only */ }
         }
 
-        // Older versions aren't used any more.
-        foreach (var old in Directory.GetDirectories(Paths.CacheDir, "chrome-*"))
+        // Older versions aren't used any more, nor the copies msc 0.23 kept for building images.
+        foreach (var old in Directory.GetDirectories(Paths.ChromeDir).Concat(Directory.GetDirectories(Paths.CacheDir, "chrome-*")))
             if (!string.Equals(old, dir, StringComparison.Ordinal))
                 try { Directory.Delete(old, recursive: true); } catch { /* in use or gone */ }
         return dir;
+    }
+
+    private static void Executable(string dir)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        foreach (var file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            File.SetUnixFileMode(file, (UnixFileMode)0b111_101_101);
     }
 
     internal static void Trim(string dir)

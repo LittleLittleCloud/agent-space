@@ -36,6 +36,8 @@ public static class Paths
     public static string ImageCacheDir => Path.Combine(Home, "image");
     /// <summary>Downloads kept between runs: the Linux msc that goes into the work image.</summary>
     public static string CacheDir => Path.Combine(Home, "cache");
+    /// <summary>Chrome for the container's browser (one folder per version), mounted read-only into the container.</summary>
+    public static string ChromeDir => Path.Combine(CacheDir, "chrome");
 
     /// <summary>The machine's shared folder, mounted at /workspace in the container.</summary>
     public static string WorkspaceDir(string name)
@@ -46,60 +48,122 @@ public static class Paths
     }
 }
 
-/// <summary>Changes to the computer's own settings (config.json); the connector picks them up.</summary>
+/// <summary>Where a computer's work happens: inside its work container (the default) or directly on the computer.</summary>
+public static class Modes
+{
+    /// <summary>Commands, the mouse, keyboard and screen, and the browser are all inside the work container (Docker).</summary>
+    public const string Container = "container";
+    /// <summary>Directly on the computer (for a VM or a dedicated computer): each of shell, computer and browser is turned on separately.</summary>
+    public const string Host = "host";
+
+    /// <summary>The mode a name means ("docker" is accepted for container), or null.</summary>
+    public static string? Parse(string? name) => name?.ToLowerInvariant() switch
+    {
+        "container" or "docker" => Container,
+        "host" => Host,
+        _ => null,
+    };
+}
+
+/// <summary>Changes to the computer's own settings (config.json, and local.json for host mode's switches); the connector picks them up.</summary>
 public static class Settings
 {
+    /// <summary>The container's network or GPU. Only in container mode.</summary>
     public static void Set(ConnectorConfig config, string name, bool value)
     {
+        if (MachineSettings.Chosen(config).Mode != Modes.Container)
+            throw new UserError($"{(name == "gpu" ? "GPU" : "Network")} is a setting of the work container, and this computer is in host mode. Switch with: msc set mode container");
         var saved = ConfigStore.Load() ?? config;
         var settings = (saved.Settings ?? new MachineSettings()).Clone();
-        switch (name)
-        {
-            case "gpu": settings.Gpu = value; break;
-            case "desktop": settings.Desktop = value; break;
-            case "browser": settings.Browser = value; break;
-            default: settings.Network = value; break;
-        }
-        settings.Backend = null; // where commands run follows msc allow shell, not this file
+        if (name == "gpu") settings.Gpu = value;
+        else settings.Network = value;
         saved.Settings = settings;
         ConfigStore.Save(saved);
+    }
+
+    /// <summary>
+    /// Switches between container and host mode. Every switch of host mode (shell, computer, browser) turns off, so
+    /// nothing allowed in one mode carries over to the other: host mode acts on the real computer.
+    /// </summary>
+    public static bool SetMode(ConnectorConfig config, string mode)
+    {
+        var saved = ConfigStore.Load() ?? config;
+        var current = MachineSettings.Chosen(saved).Mode;
+        foreach (var kind in Grants.Kinds) Grants.Set(kind, null);
+        if (current == mode) return false;
+        var settings = (saved.Settings ?? new MachineSettings()).Clone();
+        settings.Mode = mode;
+        saved.Settings = settings;
+        ConfigStore.Save(saved);
+        return true;
+    }
+
+    /// <summary>
+    /// Settings from before modes (msc 0.23 and earlier) get one once: host when commands ran directly (msc allow
+    /// shell, as it was), container otherwise. In container mode the host's computer and browser grants no longer apply (the
+    /// container has its own), so they are dropped rather than coming back if the computer switches to host mode.
+    /// </summary>
+    internal static string Migrate(ConnectorConfig config, MachineSettings saved)
+    {
+        var mode = Grants.Active(Grants.Shell, config.MachineId) is not null ? Modes.Host : Modes.Container;
+        if (mode == Modes.Container)
+        {
+            var dropped = new[] { Grants.Computer, Grants.Browser, Grants.Shell }.Where(k => Grants.Get(k) is not null).ToList();
+            foreach (var kind in dropped) Grants.Set(kind, null);
+            if (dropped.Count > 0)
+                Log.Write($"container mode: the container has its own desktop and browser now, so this computer's own {string.Join(" and ", dropped)} permission is off (msc set mode host to use this computer itself)");
+        }
+        var settings = saved.Clone();
+        settings.Mode = mode;
+        settings.LegacyDesktop = null;
+        settings.LegacyBrowser = null;
+        try
+        {
+            var file = ConfigStore.Load();
+            if (file is not null && file.Settings?.Mode is null)
+            {
+                file.Settings = settings;
+                ConfigStore.Save(file);
+            }
+        }
+        catch (Exception error)
+        {
+            Log.Write($"couldn't save the mode: {error.Message}");
+        }
+        return mode;
     }
 }
 
 public sealed class MachineSettings
 {
+    /// <summary>container or host (Modes); null in settings from before modes, until Chosen migrates them.</summary>
+    [JsonPropertyName("mode")] public string? Mode { get; set; }
     [JsonPropertyName("network")] public bool Network { get; set; } = true;
     [JsonPropertyName("gpu")] public bool Gpu { get; set; }
-    /// <summary>Where commands run (see Backends); null means docker.</summary>
-    [JsonPropertyName("backend")] public string? Backend { get; set; }
-    /// <summary>A desktop in the work container (Xvnc, jwm, x11vnc, PulseAudio), for computer use and the remote desktop. Docker backend only.</summary>
-    [JsonPropertyName("desktop")] public bool Desktop { get; set; }
-    /// <summary>Chrome on the container's desktop, for the browser tool (msc set browser on). Needs the desktop.</summary>
-    [JsonPropertyName("browser")] public bool Browser { get; set; }
+    /// <summary>From before modes (msc 0.23): read once by the migration, then dropped.</summary>
+    [JsonPropertyName("desktop")] public bool? LegacyDesktop { get; set; }
+    [JsonPropertyName("browser")] public bool? LegacyBrowser { get; set; }
 
-    /// <summary>Whether the container runs Chrome: the browser setting counts only with the desktop on.</summary>
-    [JsonIgnore] public bool ContainerBrowser => Desktop && Browser;
+    [JsonIgnore] public bool IsHost => Mode == Modes.Host;
+    /// <summary>The backend that runs commands: docker in container mode, host in host mode.</summary>
+    [JsonIgnore] public string BackendId => IsHost ? HostBackend.Name : Backends.Default;
 
-    public string BackendId => Backend ?? Backends.Default;
-    public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend, Desktop = Desktop, Browser = Browser };
-    public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId && Desktop == other.Desktop && ContainerBrowser == other.ContainerBrowser;
-    public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}{(Desktop ? ", desktop" : "")}{(ContainerBrowser ? ", browser" : "")}";
+    public MachineSettings Clone() => new() { Mode = Mode, Network = Network, Gpu = Gpu, LegacyDesktop = LegacyDesktop, LegacyBrowser = LegacyBrowser };
+    public bool SameAs(MachineSettings other) => BackendId == other.BackendId && (IsHost || (Network == other.Network && Gpu == other.Gpu));
+    public override string ToString() => IsHost ? "host" : $"container, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}";
 
     /// <summary>
-    /// What this computer runs with, chosen only here: network and GPU from config.json (msc set), and where
-    /// commands run from the shell grant (msc allow shell: directly on the computer; otherwise the container).
-    /// The space shows these and never changes them.
+    /// What this computer runs with, chosen only here: the mode, and in container mode the network and GPU
+    /// (config.json, msc set). The space shows these and never changes them.
     /// </summary>
     public static MachineSettings Chosen(ConnectorConfig config)
     {
         var saved = (ConfigStore.Load() ?? config).Settings ?? new MachineSettings();
         return new MachineSettings
         {
+            Mode = Modes.Parse(saved.Mode) ?? Settings.Migrate(config, saved),
             Network = saved.Network,
             Gpu = saved.Gpu,
-            Desktop = saved.Desktop,
-            Browser = saved.Browser,
-            Backend = Grants.Active(Grants.Shell, config.MachineId) is null ? null : HostBackend.Name,
         };
     }
 }

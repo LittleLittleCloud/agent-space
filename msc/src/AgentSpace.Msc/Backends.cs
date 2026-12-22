@@ -1,9 +1,9 @@
 // Execution backends: where a machine's commands run. The server only speaks exec / exec_kill /
 // power; the connector decides how. Every backend runs jobs with msc jobrun (job files
 // in a jobs folder: meta.json + out), so Jobs, the protocol and the server stay the same.
-// Today: "docker" (one hardened Linux container per machine, the default) and "host" (directly on the
-// computer, no container, only while the person at the computer allows it with msc allow shell; for a VM
-// or a dedicated computer). Planned (issue #78): "host-sandbox" (native, sandboxed on the host OS).
+// Today: "docker" (container mode: one hardened Linux container per machine, the default, with its own desktop
+// and browser) and "host" (host mode: directly on the computer, no container; commands only while the person at
+// the computer turns shell on with msc set shell on; for a VM or a dedicated computer). Planned (issue #78): "host-sandbox" (native, sandboxed on the host OS).
 using System.Text.Json.Nodes;
 
 namespace AgentSpace.Msc;
@@ -64,7 +64,7 @@ public static class Backends
     /// <summary>What this connector can run; reported to the server in hello.</summary>
     public static readonly string[] Supported = [Default, HostBackend.Name];
 
-    public static IExecutionBackend For(MachineSettings settings) => For(settings.Backend);
+    public static IExecutionBackend For(MachineSettings settings) => For(settings.BackendId);
 
     public static IExecutionBackend For(string? id) => (id ?? Default) switch
     {
@@ -74,7 +74,11 @@ public static class Backends
     };
 }
 
-/// <summary>One Linux container per machine, single image, hardened (see Docker.RunArgs).</summary>
+/// <summary>
+/// Container mode: one Linux container per machine, hardened (see Docker.RunArgs), with a desktop (computer use and
+/// the remote desktop) and Chrome on it (browser use) always there. The desktop starts on first use; Chrome is
+/// downloaded on this computer the first time the browser is used and mounted read-only (Chrome.cs).
+/// </summary>
 public sealed class DockerBackend : IExecutionBackend
 {
     public static readonly DockerBackend Instance = new();
@@ -83,23 +87,23 @@ public sealed class DockerBackend : IExecutionBackend
     public string Workspace => "/workspace";
     public string JobPath(string jobId) => $"/jobs/{jobId}";
 
-    /// <summary>The machine, and whether its container has the desktop and Chrome on it, from the last Ensure.</summary>
-    private (string MachineId, bool Desktop, bool Browser)? applied;
+    /// <summary>The machine whose container the last Ensure set up; null before that (or when it failed).</summary>
+    private string? applied;
 
-    public IComputerUse? Computer => applied is { Desktop: true } a ? computer ??= new ContainerComputer(a.MachineId) : null;
+    public IComputerUse? Computer => applied is { } id ? computer ??= new ContainerComputer(id) : null;
     private ContainerComputer? computer;
 
-    public IBrowserUse? Browser => applied is { Browser: true } a ? browser ??= new ContainerBrowser(a.MachineId) : null;
+    public IBrowserUse? Browser => applied is { } id ? browser ??= new ContainerBrowser(id) : null;
     private ContainerBrowser? browser;
 
-    public string? Desktop => applied is { Desktop: true } ? "container" : null;
+    public string? Desktop => applied is null ? null : "container";
 
     public async Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null)
     {
         if (progress is not null) await Docker.EnsureImage(config.Server, settings, progress);
         var restarted = await Docker.EnsureContainer(config, settings);
-        if (applied?.MachineId != config.MachineId) { computer = null; browser = null; }
-        applied = (config.MachineId, settings.Desktop, settings.ContainerBrowser);
+        if (applied != config.MachineId) { computer = null; browser = null; }
+        applied = config.MachineId;
         return restarted;
     }
 
@@ -162,15 +166,6 @@ public sealed class DockerBackend : IExecutionBackend
             checks.Add(probe.Ok
                 ? Check.Ok("container-exec", "Run a command", "echo works; /workspace and /jobs are writable")
                 : Check.Fail("container-exec", "Run a command", probe.Stderr.Length > 0 ? probe.Stderr : $"exit code {probe.Code}", "Restart the service; if it persists, run: msc uninstall, then pair again."));
-            if (settings.Desktop)
-            {
-                var desktop = await Docker.Run(["exec", name, "sh", "-c", "test -S /tmp/.X11-unix/X1 && socat -u OPEN:/dev/null TCP:127.0.0.1:5900 && socat -u OPEN:/dev/null TCP:127.0.0.1:5901 && test -S /tmp/pulse/native"], TimeSpan.FromSeconds(15));
-                checks.Add(desktop.Ok
-                    ? Check.Ok("desktop", "Desktop", "The container's display, both VNC servers (control, view only) and the sound server are up")
-                    : Check.Warn("desktop", "Desktop", "The desktop is on, but the container's display, a VNC server or the sound server isn't running.", "It starts again on the next computer action or remote desktop session; logs are in the container's /tmp/desktop."));
-            }
-            else if (settings.Browser)
-                checks.Add(Check.Warn("browser", "Browser", "The browser is on, but it runs on the container's desktop, which is off.", "msc set desktop on"));
             if (settings.Network)
             {
                 var net = await Docker.Run(["exec", name, "sh", "-c", "curl -fsS -o /dev/null -m 8 https://pypi.org/simple/ && echo ok"], TimeSpan.FromSeconds(15));
@@ -183,14 +178,14 @@ public sealed class DockerBackend : IExecutionBackend
         if (settings.Gpu)
         {
             if (OperatingSystem.IsMacOS())
-                checks.Add(Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker on macOS can't pass a GPU into containers; the container runs without it.", "Turn GPU off for this computer on the space page."));
+                checks.Add(Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker on macOS can't pass a GPU into containers; the container runs without it.", "Turn GPU off: msc set gpu off"));
             else if (OperatingSystem.IsWindows())
                 checks.Add(Check.Ok("gpu", "GPU", "Passed through by Docker Desktop (needs WSL 2 and an NVIDIA driver)"));
             else
                 checks.Add(await Docker.HasNvidiaRuntime() switch
                 {
                     true => Check.Ok("gpu", "GPU", "Docker has the NVIDIA runtime"),
-                    false => Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker has no NVIDIA runtime; the container runs without it.", "Install the NVIDIA Container Toolkit and restart the service, or turn GPU off on the space page."),
+                    false => Check.Warn("gpu", "GPU", "The GPU setting is on, but Docker has no NVIDIA runtime; the container runs without it.", "Install the NVIDIA Container Toolkit and restart the service, or turn GPU off: msc set gpu off"),
                     null => Check.Warn("gpu", "GPU", "Couldn't read Docker's runtimes."),
                 });
         }

@@ -28,23 +28,24 @@ public static class Cli
                                  seconds (after running jobs end).
           msc unshare <name>     Stop sharing a folder.
           msc shares             List the shared folders.
-          msc allow computer|browser|shell [--for <minutes>]
-                                 Let the space's agents use this computer's screen, mouse and keyboard
-                                 (computer: cua computer-server, installed with uv) or a browser Space in
-                                 ego lite (browser: your real logins). Only possible here, never from the
-                                 space. shell: commands from the space run directly on this computer, with
-                                 no container (bash; PowerShell 7 on Windows; for a VM or a dedicated computer;
-                                 the space must also choose "Run commands directly").
-                                 Without --for it stays on until: msc deny <kind>
-          msc deny computer|browser|shell
-                                 Turn it off again.
-          msc set network|gpu|desktop|browser on|off
-                                 The work container's network access (default on), GPU (default off),
-                                 desktop (default off: a desktop in the container for computer use, which
-                                 members can watch from the space as a remote desktop; Docker backend only)
-                                 and browser (default off: Chrome on that desktop for the browser tool;
-                                 needs the desktop; downloads Chrome for Testing, about 460 MB more).
-                                 These settings are chosen only here; the space page shows them.
+          msc set mode container|host
+                                 Where the space's work happens on this computer. container (the default,
+                                 needs Docker): commands, the mouse, keyboard and screen (a desktop that
+                                 members can watch from the space as a remote desktop) and a browser (Chrome,
+                                 downloaded the first time it is used, about 210 MB) are all inside the work
+                                 container. host: directly on this computer (for a VM or a dedicated
+                                 computer), each turned on separately below. Switching turns shell, computer
+                                 and browser off. (docker is accepted for container.)
+          msc set network|gpu on|off
+                                 Container mode: the work container's network access (default on) and GPU
+                                 (default off).
+          msc set shell|computer|browser on|off [--for <minutes>]
+                                 Host mode, all off by default. shell: the space's commands run on this
+                                 computer (bash; PowerShell 7 on Windows); while off it runs no commands.
+                                 computer: this computer's screen, mouse and keyboard (cua computer-server,
+                                 installed with uv). browser: a Space in ego lite, with your real logins.
+                                 Without --for it stays on until turned off.
+                                 All of these are chosen only here, never from the space.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
                                  macOS allows clicks and typing. macOS checks the app that starts msc.
@@ -89,13 +90,13 @@ public static class Cli
                 case "share": Share(args); return 0;
                 case "unshare": Unshare(args); return 0;
                 case "shares": ListShares(); return 0;
-                case "allow": await Allow(args); return 0;
+                case "allow": await Allow(args); return 0; // before msc 0.24: msc set <kind> on (and msc allow shell = host mode)
                 case "deny": Deny(args); return 0;
-                case "set": SetSetting(args); return 0;
+                case "set": await SetSetting(args); return 0;
                 case "test": return await TestComputer(args);
                 case "jobrun": return await HostJob.Run(args);
-                case "desktop": return X11Desktop.Run(args); // inside the desktop container (msc set desktop on)
-                case "browser": return await CdpBrowser.Run(args); // inside the desktop container with Chrome (msc set browser on)
+                case "desktop": return X11Desktop.Run(args); // inside the work container (container mode)
+                case "browser": return await CdpBrowser.Run(args); // inside the work container (container mode)
                 case "permissions": // for doctor: what macOS allows this process (run through launchd)
                     Console.WriteLine(Native.MacPermissions() is var (screen, ax) ? $"{screen} {ax}" : "unknown");
                     return 0;
@@ -117,8 +118,7 @@ public static class Cli
     {
         var code = Positional(args, "--server");
         var server = Pairing.NormalizeServer(Option(args, "--server") ?? ConfigStore.Load()?.Server ?? "");
-        // Docker is optional: a VM or dedicated computer can run commands directly (msc allow shell) or only
-        // offer computer and browser use.
+        // Docker is optional: a VM or dedicated computer can work in host mode instead (msc set mode host).
         var docker = await Docker.ServerVersion() is not null;
 
         Paired paired;
@@ -156,8 +156,8 @@ public static class Cli
         }
         else
         {
-            Console.WriteLine("Docker is not available, so there is no work container. To let the space run commands, either install Docker, or");
-            Console.WriteLine("(in a VM or on a dedicated computer) run: msc allow shell, and choose \"Run commands directly\" for this computer on the space page.");
+            Console.WriteLine("Docker is not available, so there is no work container. Either install Docker, or (in a VM or on a dedicated");
+            Console.WriteLine("computer) work directly on it: msc set mode host, then turn on what the space may use: msc set shell on (and computer, browser).");
         }
         if (args.Contains("--no-service"))
         {
@@ -172,25 +172,41 @@ public static class Cli
         ? kind
         : throw new UserError("Say which: computer, browser or shell.");
 
+    private static long? Until(string[] args)
+    {
+        if (Option(args, "--for") is not { } forText) return null;
+        if (!int.TryParse(forText, out var minutes) || minutes < 1) throw new UserError("--for takes a number of minutes.");
+        return Jobs.Now + minutes * 60_000L;
+    }
+
+    /// <summary>
+    /// msc allow, from before msc 0.24. allow shell meant "run commands directly", which is host mode now; computer
+    /// and browser are host mode's switches (in container mode they are always on, in the container).
+    /// </summary>
     private static async Task Allow(string[] args)
     {
         var config = ConfigStore.RequirePaired();
         var kind = Kind(args);
-        long? until = null;
-        if (Option(args, "--for") is { } forText)
+        if (kind == Grants.Shell && MachineSettings.Chosen(config).Mode != Modes.Host)
         {
-            if (!int.TryParse(forText, out var minutes) || minutes < 1) throw new UserError("--for takes a number of minutes.");
-            until = Jobs.Now + minutes * 60_000L;
+            Settings.SetMode(config, Modes.Host);
+            Console.WriteLine("This computer is in host mode now: the space's work happens directly on it, not in a container.");
         }
+        Console.WriteLine($"(msc allow is now: msc set {kind} on)");
+        await TurnOn(config, kind, Until(args));
+    }
+
+    private static async Task TurnOn(ConnectorConfig config, string kind, long? until)
+    {
         await Capabilities.Allow(kind, config, until, Console.WriteLine);
         var grant = Grants.Get(kind);
         Console.WriteLine(kind switch
         {
             Grants.Computer => $"Computer use is {Grants.Describe(grant)}. Admins of the space can now see the screen and use the mouse and keyboard of this computer.",
             Grants.Browser => $"Browser use is {Grants.Describe(grant)}. Admins of the space can now browse in an ego lite Space with this computer's logins.",
-            _ => $"Running commands directly is {Grants.Describe(grant)}. With \"Run commands directly\" chosen for this computer on the space page, members' commands run here as {Environment.UserName}, with no container: use it in a VM or on a dedicated computer.",
+            _ => $"Shell is {Grants.Describe(grant)}. Members' commands run here as {Environment.UserName}, with no container: use it in a VM or on a dedicated computer.",
         });
-        Console.WriteLine($"Turn it off with: msc deny {kind}");
+        Console.WriteLine($"Turn it off with: msc set {kind} off");
     }
 
     /// <summary>
@@ -201,7 +217,7 @@ public static class Cli
     {
         if (Positional(args) != "computer") throw new UserError("Usage: msc test computer");
         var config = ConfigStore.RequirePaired();
-        if (Grants.Active(Grants.Computer, config.MachineId) is null) throw new UserError("Computer use is off. Turn it on first: msc allow computer --for 5");
+        if (Grants.Active(Grants.Computer, config.MachineId) is null) throw new UserError(MachineSettings.Chosen(config).IsHost ? "Computer use is off. Turn it on first: msc set computer on --for 5" : "msc test computer checks this computer's own screen, which is used in host mode (msc set mode host, then msc set computer on --for 5). In container mode, computer use is the container's desktop: msc doctor checks it.");
         var computer = CuaComputer.Host;
         var failed = false;
         try
@@ -250,32 +266,65 @@ public static class Cli
         return failed ? 1 : 0;
     }
 
-    /// <summary>msc set network|gpu on|off: the computer's own settings (the space only shows them).</summary>
-    private static void SetSetting(string[] args)
+    /// <summary>msc set: the computer's own settings (the space only shows them).</summary>
+    private static async Task SetSetting(string[] args)
     {
         var config = ConfigStore.RequirePaired();
         var name = args.ElementAtOrDefault(0);
+        const string usage = "Usage: msc set mode container|host, msc set network|gpu on|off (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
+        if (name == "mode")
+        {
+            var mode = Modes.Parse(args.ElementAtOrDefault(1)) ?? throw new UserError("Usage: msc set mode container|host");
+            var changed = Settings.SetMode(config, mode);
+            Console.WriteLine(mode == Modes.Host
+                ? $"{(changed ? "This computer is in host mode now" : "This computer is in host mode")}: the space's work happens directly on it, with no container. Shell, computer and browser are off; turn on what the space may use: msc set shell|computer|browser on [--for <minutes>]."
+                : $"{(changed ? "This computer is in container mode now" : "This computer is in container mode")}: commands, the desktop and the browser are all inside the work container{(changed ? "; the running connector switches within seconds (after running jobs end)" : "")}.");
+            if (mode == Modes.Container && await Docker.ServerVersion() is null)
+                Console.WriteLine("Note: Docker isn't available on this computer, so there is no work container until it is installed and running.");
+            return;
+        }
         bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
-        if (name is not ("network" or "gpu" or "desktop" or "browser") || value is null) throw new UserError("Usage: msc set network|gpu|desktop|browser on|off");
-        Settings.Set(config, name, value.Value);
-        var label = name switch { "gpu" => "GPU", "desktop" => "The desktop", "browser" => "The browser (Chrome on the container's desktop)", _ => "Network access" };
-        Console.WriteLine($"{label} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
-        if (name == "desktop" && value.Value && MachineSettings.Chosen(config).BackendId != Backends.Default)
-            Console.WriteLine("Note: commands on this computer run directly on it (msc allow shell), not in the container, so there is no desktop until you switch back (msc deny shell). For computer use on this computer's own screen: msc allow computer.");
-        var chosen = MachineSettings.Chosen(config);
-        if (name == "browser" && value.Value && !chosen.Desktop)
-            Console.WriteLine("Note: the browser runs on the container's desktop, which is off: turn it on too with msc set desktop on.");
-        if (name == "browser" && value.Value && chosen.Desktop && !chosen.Network)
-            Console.WriteLine("Note: the container's network is off, so the browser can only open local pages (msc set network on).");
-        if (name is "browser" or "desktop" && chosen.ContainerBrowser)
-            Console.WriteLine($"The first start downloads Chrome for Testing {Chrome.Version} (about 210 MB, from Google, under its terms) and rebuilds the image.");
+        if (value is null) throw new UserError(usage);
+        switch (name)
+        {
+            case "network" or "gpu":
+                Settings.Set(config, name, value.Value);
+                Console.WriteLine($"{(name == "gpu" ? "GPU" : "Network access")} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
+                if (name == "network" && !value.Value) Console.WriteLine("Note: without the network, the container's browser can only open local pages.");
+                return;
+            case "shell" or "computer" or "browser":
+                if (value.Value) await TurnOn(config, name, Until(args));
+                else
+                {
+                    if (!MachineSettings.Chosen(config).IsHost) throw new UserError($"In container mode, {(name == "shell" ? "commands always run" : $"{name} use is always on,")} in the work container. To use this computer itself: msc set mode host.");
+                    Grants.Set(name, null);
+                    Console.WriteLine($"{Grants.Label(name)} is off. The running connector stops it within seconds.");
+                }
+                return;
+            case "desktop":
+                // From msc 0.23: the desktop was a container setting; container mode always has it now.
+                Console.WriteLine(MachineSettings.Chosen(config).IsHost
+                    ? "There's no desktop setting any more: the container's desktop is always there in container mode (msc set mode container). This computer is in host mode."
+                    : "There's no desktop setting any more: in container mode the container's desktop (computer use and the remote desktop) and browser are always there.");
+                return;
+            default:
+                throw new UserError(usage);
+        }
     }
 
+    /// <summary>msc deny, from before msc 0.24: msc set &lt;kind&gt; off; deny shell meant "back to the container".</summary>
     private static void Deny(string[] args)
     {
+        var config = ConfigStore.RequirePaired();
         var kind = Kind(args);
+        if (kind == Grants.Shell && MachineSettings.Chosen(config).IsHost)
+        {
+            Settings.SetMode(config, Modes.Container);
+            Console.WriteLine("This computer is in container mode now: commands, the desktop and the browser are inside the work container. (msc deny shell is now: msc set mode container)");
+            return;
+        }
         Grants.Set(kind, null);
-        Console.WriteLine($"{Grants.Label(kind)} is off. The running connector stops it within seconds.");
+        Console.WriteLine($"{Grants.Label(kind)} is off. (msc deny is now: msc set {kind} off)");
     }
 
     private static async Task Install()
