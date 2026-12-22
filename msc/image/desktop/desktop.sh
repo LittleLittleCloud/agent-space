@@ -26,7 +26,9 @@ if ! alive pulse; then
   mkdir -p /tmp/pulse
   rm -f /tmp/pulse/native
   # One virtual output; the remote desktop records its monitor while a viewer has the sound on.
-  start pulse env XDG_RUNTIME_DIR=/tmp/pulse pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
+  # Its own HOME: PulseAudio won't start in a home it doesn't own, and the image's belongs to uid 1000,
+  # while on Linux the container runs as the computer's own uid.
+  start pulse env HOME=/tmp/pulse XDG_RUNTIME_DIR=/tmp/pulse pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
     --load="module-null-sink sink_name=desk sink_properties=device.description=Desktop" \
     --load="module-native-protocol-unix socket=/tmp/pulse/native auth-anonymous=1"
 fi
