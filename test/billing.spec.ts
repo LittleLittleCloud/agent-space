@@ -69,12 +69,18 @@ describe("billing", () => {
     await addMeter(app, "2026-12-15", "state_writes", 40);
     await addMeter(app, "2026-12-15", "image_transforms", 2);
     await addMeter(app, "2026-12-15", "machine_calls", 3);
+    await addMeter(app, "2026-12-15", "desktop_seconds", 600);
+    await addMeter(app, "2026-12-15", "machine_do_seconds", 600);
+    await addMeter(app, "2026-12-15", "machine_do_messages", 9000);
     await addMeter(app, "2026-12-10", "state_bytes", 1000);
     await addMeter(app, "2026-12-16", "state_bytes", 9999);
     await addBlob(app, mom.id, 500);
 
     const day = await usageOn(appEnv, "2026-12-15");
-    expect(day.get(mom.id)).toEqual({ runs: 100, run_ms: 3000, app_days: 1, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3, storage_byte_days: 1500 });
+    expect(day.get(mom.id)).toEqual({
+      runs: 100, run_ms: 3000, app_days: 1, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3,
+      desktop_seconds: 600, machine_do_seconds: 600, machine_do_messages: 9000, storage_byte_days: 1500,
+    });
     expect(day.get(dad.id)).toMatchObject({ runs: 5, app_days: 1, storage_byte_days: 0 });
     expect((await usageOn(appEnv, "2026-12-15", dad.id)).has(mom.id)).toBe(false);
   });

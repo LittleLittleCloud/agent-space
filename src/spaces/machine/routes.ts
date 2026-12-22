@@ -13,6 +13,7 @@ import { SpaceError } from "../../platform/errors";
 import { commitActivity } from "../../platform/executor";
 import { loadMemberSpace } from "../../platform/spaces";
 import { listActiveMachines, machineStub, settingsOf } from ".";
+import { tokenFromProtocols } from "./desktop-relay";
 import type { HostInfo } from "./protocol";
 import { installPs1, installSh } from "./install-scripts";
 import { machine, machineRequest } from "./schema";
@@ -259,6 +260,59 @@ machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * A remote desktop session: every member may watch (viewers too); owners and admins may also take over the
+ * mouse and keyboard. Returns a single-use token for the viewer's WebSocket (GET /machines/:id/desktop/view).
+ */
+machineApi.post("/spaces/:spaceId/machines/:machineId/desktop", async (c) => {
+  const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
+  const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
+  const host = row.hostInfo ? (JSON.parse(row.hostInfo) as HostInfo) : null;
+  if (host?.desktop !== "container") {
+    throw new SpaceError("unavailable", "This computer has no remote desktop. The person at the computer turns it on with: msc set desktop on (Docker backend).");
+  }
+  const mode = hasRole(actor.role, "admin") ? "control" : "view";
+  const ticket = await machineStub(c.env, row.id).desktopTicket({ userId: actor.userId, displayName: actor.displayName, via: "Web", mode, spaceId: space.id, machineId: row.id });
+  if (!ticket.ok) throw new SpaceError("unavailable", ticket.error.message);
+  await commitActivity(
+    c.env,
+    space,
+    actor,
+    "desktop",
+    { entityType: "machine", entityId: row.id, action: "desktop_opened", summary: machineText[space.locale].desktopOpened(actor.displayName, row.name), data: { after: { machineId: row.id, sid: ticket.sid, mode } } },
+    new Date(),
+  );
+  return c.json({ sid: ticket.sid, token: ticket.token, mode, machine: { id: row.id, name: row.name }, socket: `/machines/${row.id}/desktop/view` }, 201);
+});
+
+/** Take over ({ on: true }) or hand back the desktop's mouse and keyboard; the computer tool waits meanwhile. */
+machineApi.post("/spaces/:spaceId/machines/:machineId/desktop/:sid/control", async (c) => {
+  const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
+  if (!hasRole(actor.role, "admin")) throw new SpaceError("forbidden", "Only the space owner or an admin can take over the desktop.");
+  const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
+  const parsed = z.object({ on: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) throw new SpaceError("invalid_input", "Send { on: true } to take over, { on: false } to hand back.");
+  const result = await machineStub(c.env, row.id).desktopControl(c.req.param("sid"), actor.userId, parsed.data.on);
+  if (!result.ok) throw new SpaceError("conflict", result.message);
+  if (result.changed) {
+    const text = machineText[space.locale];
+    await commitActivity(
+      c.env,
+      space,
+      actor,
+      "desktop",
+      {
+        entityType: "machine",
+        entityId: row.id,
+        action: parsed.data.on ? "desktop_takeover" : "desktop_handback",
+        summary: parsed.data.on ? text.desktopTakeover(actor.displayName, row.name) : text.desktopHandback(actor.displayName, row.name),
+      },
+      new Date(),
+    );
+  }
+  return c.json({ on: parsed.data.on });
+});
+
 machineApi.delete("/spaces/:spaceId/machines/:machineId", async (c) => {
   const { space, actor } = await machineSpaceOf(c.env, c.req.param("spaceId"), c.get("user").id);
   requireAdmin(actor.role);
@@ -438,23 +492,56 @@ connectorRoutes.get("/connector/install.ps1", (c) =>
   c.body(installPs1(base(c.env)), 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" }),
 );
 
-/** The connector's WebSocket, authenticated by the machine secret and handed to the machine's Durable Object. */
-connectorRoutes.get("/machines/:machineId/connect", async (c) => {
-  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error: { code: "invalid_input", message: "Expected a WebSocket upgrade" } }, 426);
+/** The machine whose secret the request carries (Authorization: Bearer), or undefined. */
+async function machineBySecret(c: Context<{ Bindings: Env }>) {
   const secret = c.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  const row = secret
+  return secret
     ? await createDb(c.env)
         .select()
         .from(machine)
-        .where(and(eq(machine.id, c.req.param("machineId")), eq(machine.secretHash, await sha256(secret)), isNull(machine.revokedAt)))
+        .where(and(eq(machine.id, c.req.param("machineId")!), eq(machine.secretHash, await sha256(secret)), isNull(machine.revokedAt)))
         .get()
     : undefined;
-  if (!row) return c.json({ error: { code: "unauthenticated", message: "Unknown machine or wrong secret. Pair again." } }, 401);
+}
+
+/** Hands an upgrade to the machine's Durable Object, with these headers added. */
+async function toMachine(c: Context<{ Bindings: Env }>, machineId: string, add: Record<string, string>) {
   const headers = new Headers(c.req.raw.headers);
-  headers.set("x-machine-id", row.id);
-  headers.set("x-space-id", row.spaceId);
-  headers.set("x-machine-settings", JSON.stringify(settingsOf(row)));
-  const upgraded = await machineStub(c.env, row.id).fetch(new Request(c.req.url, { headers }));
+  for (const [name, value] of Object.entries(add)) headers.set(name, value);
+  const upgraded = await machineStub(c.env, machineId).fetch(new Request(c.req.url, { headers }));
   // A fresh response: the DO's has immutable headers, and middleware adds security headers.
   return new Response(upgraded.body, { status: upgraded.status, headers: new Headers(upgraded.headers), webSocket: upgraded.webSocket });
+}
+
+const notUpgrade = (c: Context<{ Bindings: Env }>) =>
+  c.req.header("upgrade")?.toLowerCase() !== "websocket" ? c.json({ error: { code: "invalid_input", message: "Expected a WebSocket upgrade" } }, 426) : null;
+
+/** The connector's WebSocket, authenticated by the machine secret and handed to the machine's Durable Object. */
+connectorRoutes.get("/machines/:machineId/connect", async (c) => {
+  const refused = notUpgrade(c);
+  if (refused) return refused;
+  const row = await machineBySecret(c);
+  if (!row) return c.json({ error: { code: "unauthenticated", message: "Unknown machine or wrong secret. Pair again." } }, 401);
+  return toMachine(c, row.id, { "x-machine-id": row.id, "x-space-id": row.spaceId, "x-machine-settings": JSON.stringify(settingsOf(row)) });
+});
+
+/**
+ * A remote desktop viewer's WebSocket. No session: the single-use token from POST …/desktop comes as a
+ * subprotocol (Sec-WebSocket-Protocol: binary, <token>), so it stays out of URLs and logs.
+ */
+connectorRoutes.get("/machines/:machineId/desktop/view", async (c) => {
+  const refused = notUpgrade(c);
+  if (refused) return refused;
+  const token = tokenFromProtocols(c.req.header("sec-websocket-protocol") ?? null);
+  if (!token) return c.json({ error: { code: "unauthenticated", message: "Open the remote desktop from the space page." } }, 401);
+  return toMachine(c, c.req.param("machineId"), { "x-desk": "view", "x-desk-token": token });
+});
+
+/** msc's stream for one remote desktop session, authenticated by the machine secret. */
+connectorRoutes.get("/machines/:machineId/desktop/:sid/connect", async (c) => {
+  const refused = notUpgrade(c);
+  if (refused) return refused;
+  const row = await machineBySecret(c);
+  if (!row) return c.json({ error: { code: "unauthenticated", message: "Unknown machine or wrong secret. Pair again." } }, 401);
+  return toMachine(c, row.id, { "x-desk": "msc", "x-desk-sid": c.req.param("sid") });
 });

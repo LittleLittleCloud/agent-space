@@ -43,19 +43,28 @@ Orange, dashed: the remote desktop, planned for phase 1 (see below). Everything 
 
 The shapes are in `src/spaces/machine/protocol.ts`; msc mirrors them.
 
-## Remote desktop (planned)
+## Remote desktop
 
-Phase 1 adds a desktop **inside the work container**, which agents drive through the existing `computer` tool and owners and admins can watch and take over in the browser. Phase 2 adds browser use in the container and the host's own desktop.
+Phase 1 (msc 0.22) adds a desktop **inside the work container**, which agents drive through the existing `computer` tool and every member can watch in the browser; owners and admins can take over its mouse and keyboard. Phase 2 adds browser use in the container and the host's own desktop.
 
-- **Protocol:** VNC (RFB) end to end; the browser runs noVNC (MPL-2.0, served from `public/`).
-- **Turned on at the computer**, like network and GPU (`msc set desktop on|off`); `hello` reports `desktop: "container"` and `computer: "container"`.
-- **Nothing listens outside the container.** msc reaches x11vnc on `127.0.0.1:5900` with `docker exec -i <container> socat - TCP:127.0.0.1:5900`, and drives mouse, keyboard and screenshots through `docker exec` too (see below). This also works with the network off.
-- **msc does the VNC handshake itself** and offers the viewer no authentication: who may watch is decided by the space (role and a one-time token), and no password leaves the computer.
-- **Flow:** owner or admin opens the desktop → the Worker checks the role and `host_info.desktop`, makes a session id and a one-time viewer token → `desktop_open { sid }` goes to msc on the control socket → msc dials a second WebSocket for that session (machine secret) → bytes are relayed between the two until either side closes, the session's time runs out or no one watches.
+- **Protocol:** VNC (RFB) end to end; the browser runs noVNC 1.7 (MPL-2.0, vendored in `public/machine/novnc/`) on the page `/spaces/:id/desktop?machine=…` (a hidden web view, opened from the machine's card).
+- **Turned on at the computer**, like network and GPU (`msc set desktop on|off`, or the terminal UI); Docker backend only. `hello` reports `desktop: "container"` and `computer: "container"`. The container is recreated with the desktop image and keeps the desktop running as long as it runs (closing it would close the agent's windows).
+- **Nothing listens outside the container.** msc reaches VNC with `docker exec -i <container> socat - TCP:127.0.0.1:<port>`, records sound with `docker exec … parec` while a viewer has it on, and drives mouse, keyboard and screenshots with `docker exec … msc desktop`. This also works with the network off.
+- **View-only is enforced in the container**: two VNC servers run on loopback, 5900 for control (TigerVNC's Xvnc, which is also the X server) and 5901 view-only (x11vnc `-viewonly` on the same display). A viewer's session goes to 5901; an owner's or admin's to 5900, and the page sends input only after they press 接管 (take over), which the server records (`controlledBy`). Nothing parses RFB in msc or the relay, and no password exists or leaves the computer: who may watch is decided by the space.
+- **Channels:** every message on a session's socket starts with one byte naming its channel, 0 VNC (both ways), 1 audio (to the viewer: PCM s16le mono 24 kHz, chunks of 50 ms), 2 control (from the viewer: JSON, `{"audio": true|false}`). The relay passes bytes through; msc (`ContainerDesktop.Channel`) and the page (`DeskChannel`, handed to noVNC as its socket) split them.
+- **Clipboard:** Xvnc syncs it with the controlling session (RFB cut text, extended clipboard for UTF-8): what is copied on the desktop shows in the page's clipboard panel and, if the browser allows it, in the viewer's clipboard; text sent from the panel (or read from the viewer's clipboard on click, once the browser grants it) is pasted there with Ctrl+V. The view-only port neither takes nor sends it.
+- **Sound:** PulseAudio in the container with one virtual output (`desk`, `PULSE_SERVER=unix:/tmp/pulse/native`). Off until a viewer turns it on in the page; msc records the output's monitor only then, skips silent chunks (exact zeros), and the shell around `parec` ends it when its stdin closes (stopping a `docker exec` doesn't stop what runs in the container). About 384 kbit/s while something plays.
+- **Phones:** noVNC turns taps and swipes into the mouse (tap: click, two-finger tap: right click, two-finger swipe: scroll). A canvas never brings up a phone's keyboard, so on touch screens the page shows a Keyboard button that focuses a hidden input; each change of its text is sent as the difference (backspaces, then key presses by keysym; composed text once composition ends), the way noVNC's own client does.
+- **Measured** (preview site, viewer and computer on one Mac, 110 ms to the site): a key press shows on screen in 119 ms (median; 90% under 213 ms); Xvnc streams updates without waiting for a request, so a constantly changing screen runs at the 30 frames/s cap (`-FrameRate 30`; uncapped it was 53 frames/s at about 17 Mbit/s); an unchanging screen sends nothing; sound adds about 380 kbit/s while playing and the page keeps 150 ms queued, since 1 chunk in 100 arrived more than 230 ms late. Tool calls took as long with a viewer as without.
+- **Resolution:** fixed at 1280×800 (`DESKTOP_SIZE`), so the agent's screenshots keep one size; the page scales it to fit.
+- **Flow:** `POST /api/spaces/:id/machines/:mid/desktop` (any member; the role picks the mode) → `MachineDO` stores a single-use ticket (60 s) and returns it → the browser opens `/machines/:mid/desktop/view` with the ticket as a WebSocket subprotocol (`binary, <token>`, so it stays out of URLs and logs) → `MachineDO` sends `desktop_open { sid, mode }` on the control socket → msc dials `/machines/:mid/desktop/:sid/connect` with the machine secret and pipes VNC through it. VNC speaks first, so nothing is buffered while msc dials in. Either side closing closes the other; a session ends after 1 hour, or after 30 s if msc never dials in.
+- **Relay in `MachineDO`** (option A below): sockets carry tags (`control`, and `desk:<sid>` with `view` or `msc`), only the control socket is replaced on reconnect, and binary frames go to the peer before the JSON path. The relay is in `desktop-relay.ts`, wrapped so an error closes only that session.
+- **Takeover:** while someone has the mouse and keyboard, the `computer` tool refuses input actions (screenshots still work) and `status` shows `controlledBy`. The `desktop` tool returns the page's link and, with a reason, notifies the members, for steps an agent hands to a person (signing in, a captcha).
+- **Records:** opening, taking over, handing back and closing (with how long it was open) are activity entries. Each session is metered as `desktop_seconds` (billed) and `machine_do_seconds` / `machine_do_messages` (recorded; the control socket's messages are counted too). A 44-second session on a mostly still screen was 130 messages.
 
 ### Desktop image
 
-`msc/image/desktop/` builds on the local work image (`FROM ${BASE}`), so it is only built where the desktop is turned on. Measured on arm64 (work image 1.03 GB):
+`msc/image/desktop/` builds on the local work image (`FROM ${BASE}`, tag `agentspace-desktop:<hash of the work tag and these files>`), so it is only built where the desktop is turned on. Measured on arm64 (work image 1.03 GB):
 
 | Variant | Image | Added |
 | --- | --- | --- |
@@ -63,13 +72,15 @@ Phase 1 adds a desktop **inside the work container**, which agents drive through
 | cua in a builder stage without its optional Playwright, no scrot, dpkg path-exclude, CJK fallback font | 1.74 GB | +0.71 GB |
 | … and Mesa removed (Xvfb only links libGL; drops LLVM) | 1.49 GB | +0.46 GB |
 | … and jwm + xterm instead of openbox (imlib2 pulls in ghostscript) | 1.39 GB | +0.36 GB |
-| **xdotool + a Pillow-only screenshot helper instead of cua (chosen)** | **1.22 GB** | **+0.19 GB** |
+| xdotool + a Pillow-only screenshot helper instead of cua | 1.22 GB | +0.19 GB |
+| msc desktop (XTest and XGetImage in msc) instead of xdotool and Pillow | | +0.16 GB |
+| **Xvnc (clipboard) instead of Xvfb + x11vnc for control, PulseAudio with its ALSA plugins' video codecs, systemd and iso-codes removed (shipped)** | 1.25 GB | **+0.22 GB** |
 
-Findings that shaped it: cua's computer-server exits silently at import without `xrandr`/`xset` (PyMonCtl), and its `type_text` (pynput) does not reach xterm, while xdotool does (with `LANG=C.UTF-8`, Chinese included). The running desktop uses about 30 MB of memory; a screenshot takes about 0.16 s and is a 30–50 KB JPEG at 1280×800.
+Findings that shaped it: cua's computer-server exits silently at import without `xrandr`/`xset` (PyMonCtl), and its `type_text` (pynput) does not reach xterm, while XTest input does (Chinese included). x11vnc 0.9.16 receives a viewer's clipboard but never sets the X selection; Xvnc 1.13 syncs it both ways. PulseAudio's packaging pulls in libasound2-plugins and through it libavcodec and a dozen video codecs (~58 MB), plus systemd and iso-codes (~39 MB), none of which the daemon uses. The running desktop (Xvnc, jwm, x11vnc, PulseAudio) uses about 70 MB of memory; a screenshot through `docker exec` takes about 0.1 s and is a PNG of 10–50 KB at 1280×800 for a desktop like this one.
 
 ### Computer use in the container
 
-The container's `computer` tool is our own implementation, with its interface modeled on cua-spacesd's `ComputerService` for the parts we need: pointer (click with count and modifiers, move, down/up, drag, scroll), keyboard (type text, press a named key with modifiers, hotkey), screenshot (display or region, max size), every input answering how it was delivered, and coordinates that can be given in a screenshot's pixels. Input goes through XTest (xdotool in the prototype); since the image carries msc, it can become an msc subcommand run with `docker exec`, without a script of its own.
+The container's `computer` tool is our own implementation, `msc desktop` (`X11Desktop.cs`, run by `ContainerComputer` with `docker exec`, one action per call), with what it covers modeled on cua-spacesd's `ComputerService` for the parts msc's `computer` method sends: click (left, right, middle; 1–3 times), move, drag (in steps), scroll on both axes, type any Unicode text (characters missing from the key map go on spare keycodes for the call, as xdotool does), keys and combinations by the names agents use (`enter`, `pagedown`, `cmd+s`, `ctrl+shift+t`, F1–F24, one character), and screenshots as PNG (a small encoder of its own). It uses libX11 and libXtst directly, so the image needs no xdotool or Python packages. The display is 1280×800, so screenshot pixels are screen pixels. A stopped desktop is started again on the next action. `RealDockerTests` (CI, x64 and arm64) types ASCII symbols and Chinese into xterm and checks the file, and checks pointer, screenshot and both VNC ports.
 
 What was evaluated:
 
@@ -100,4 +111,4 @@ Both options use the same msc side (a second WebSocket per session) and the same
 | Cost | The object stays awake while someone watches, then hibernates again. | About the same: `MachineDO` can hibernate while the session object is awake. Duration and WebSocket messages are billed the same way. |
 | Later | Many viewers per machine, recording, or WebRTC signalling would keep growing `MachineDO`. | The natural place for them. |
 
-**Recommendation for phase 1: A**, with the relay in its own module (`src/spaces/machine/desktop-relay.ts`) that `MachineDO` calls, wrapped so an error in it closes only the desktop sockets. One or two viewers per machine is far from any limit, and it needs no new class or migration. Move to B (the module becomes the class) if measurements show tool calls slowed by a stream, or when a machine needs several viewers, recording or WebRTC.
+**Chosen for phase 1: A**, with the relay in its own module (`src/spaces/machine/desktop-relay.ts`) that `MachineDO` calls, wrapped so an error in it closes only the desktop sockets. One or two viewers per machine is far from any limit, and it needs no new class or migration. Move to B (the module becomes the class) if measurements show tool calls slowed by a stream, or when a machine needs several viewers, recording or WebRTC.

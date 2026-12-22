@@ -38,8 +38,10 @@ public static class Cli
                                  Without --for it stays on until: msc deny <kind>
           msc deny computer|browser|shell
                                  Turn it off again.
-          msc set network|gpu on|off
-                                 The work container's network access (default on) and GPU (default off).
+          msc set network|gpu|desktop on|off
+                                 The work container's network access (default on), GPU (default off) and
+                                 desktop (default off: a desktop in the container for computer use, which
+                                 members can watch from the space as a remote desktop; Docker backend only).
                                  These settings are chosen only here; the space page shows them.
           msc test computer      Check computer use end to end while it is allowed: one screenshot (saved
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
@@ -90,6 +92,7 @@ public static class Cli
                 case "set": SetSetting(args); return 0;
                 case "test": return await TestComputer(args);
                 case "jobrun": return await HostJob.Run(args);
+                case "desktop": return X11Desktop.Run(args); // inside the desktop container (msc set desktop on)
                 case "permissions": // for doctor: what macOS allows this process (run through launchd)
                     Console.WriteLine(Native.MacPermissions() is var (screen, ax) ? $"{screen} {ax}" : "unknown");
                     return 0;
@@ -250,9 +253,12 @@ public static class Cli
         var config = ConfigStore.RequirePaired();
         var name = args.ElementAtOrDefault(0);
         bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
-        if (name is not ("network" or "gpu") || value is null) throw new UserError("Usage: msc set network on|off, or msc set gpu on|off");
+        if (name is not ("network" or "gpu" or "desktop") || value is null) throw new UserError("Usage: msc set network on|off, msc set gpu on|off, or msc set desktop on|off");
         Settings.Set(config, name, value.Value);
-        Console.WriteLine($"{(name == "gpu" ? "GPU" : "Network access")} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end).");
+        var label = name switch { "gpu" => "GPU", "desktop" => "The desktop", _ => "Network access" };
+        Console.WriteLine($"{label} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
+        if (name == "desktop" && value.Value && MachineSettings.Chosen(config).BackendId != Backends.Default)
+            Console.WriteLine("Note: commands on this computer run directly on it (msc allow shell), not in the container, so there is no desktop until you switch back (msc deny shell). For computer use on this computer's own screen: msc allow computer.");
     }
 
     private static void Deny(string[] args)

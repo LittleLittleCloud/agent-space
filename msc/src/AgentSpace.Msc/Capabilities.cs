@@ -135,6 +135,7 @@ public static class Capabilities
     {
         if (Computer(backend, config) is { } computer) info["computer"] = computer.Where;
         if (Browser(backend, config) is { } browser) info["browser"] = browser.Where;
+        if (backend.Desktop is { } desktop) info["desktop"] = desktop;
     }
 
     public static long LastComputerUse => Interlocked.Read(ref lastComputerUse);

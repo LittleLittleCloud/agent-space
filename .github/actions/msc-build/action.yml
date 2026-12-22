@@ -1,0 +1,37 @@
+# Publishes msc for one target with Native AOT, smoke-tests it where it can run, and uploads it as the
+# artifact msc-<target>. Used by the build jobs of msc.yml (run after actions/checkout).
+name: Build msc
+inputs:
+  target: { required: true, description: "The runtime identifier, e.g. linux-x64" }
+  version: { required: true, description: "The version to stamp into the binary" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: "11.0.x"
+    - name: Publish
+      shell: bash
+      working-directory: msc
+      env: { TARGET: "${{ inputs.target }}", VERSION: "${{ inputs.version }}" }
+      run: |
+        dotnet publish src/AgentSpace.Msc -c Release -r "$TARGET" -o out -p:Version="$VERSION" 2>&1 | tee publish.log
+        if grep -E "warning IL[0-9]+" publish.log; then echo "::error::Native AOT/trimming warnings"; exit 1; fi
+        ext=""; case "$TARGET" in win-*) ext=".exe" ;; esac
+        mkdir -p ../dist
+        cp "out/msc$ext" "../dist/msc-$TARGET$ext"
+    - name: Smoke test
+      # osx-x64 is cross-compiled on an Apple silicon runner.
+      if: inputs.target != 'osx-x64'
+      shell: bash
+      env: { TARGET: "${{ inputs.target }}", VERSION: "${{ inputs.version }}" }
+      run: |
+        reported=$(./dist/msc-$TARGET* version | tr -d '\r')
+        [ "$reported" = "$VERSION" ] || { echo "::error::msc version says '$reported', expected $VERSION"; exit 1; }
+        ./dist/msc-$TARGET* --help | head -3
+    - uses: actions/upload-artifact@v4
+      with:
+        name: msc-${{ inputs.target }}
+        path: dist/*
+        if-no-files-found: error
+        retention-days: 14

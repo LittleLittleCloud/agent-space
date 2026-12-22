@@ -35,6 +35,8 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\image\Dockerfile" LogicalName="image/Dockerfile" />
     <EmbeddedResource Include="..\..\image\setup.sh" LogicalName="image/setup.sh" />
+    <EmbeddedResource Include="..\..\image\desktop\Dockerfile" LogicalName="image/desktop/Dockerfile" />
+    <EmbeddedResource Include="..\..\image\desktop\desktop.sh" LogicalName="image/desktop/desktop.sh" />
   </ItemGroup>
 
   <ItemGroup>

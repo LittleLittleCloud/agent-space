@@ -52,6 +52,9 @@ public interface IExecutionBackend
 
     /// <summary>A browser inside the environment (ego lite in a macOS or Windows VM). Null: none.</summary>
     IBrowserUse? Browser => null;
+
+    /// <summary>Where a remote desktop can be opened ("container"), for hello; null: none.</summary>
+    string? Desktop => null;
 }
 
 public static class Backends
@@ -80,10 +83,21 @@ public sealed class DockerBackend : IExecutionBackend
     public string Workspace => "/workspace";
     public string JobPath(string jobId) => $"/jobs/{jobId}";
 
+    /// <summary>The machine and whether its container has the desktop, from the last Ensure.</summary>
+    private (string MachineId, bool Desktop)? applied;
+
+    public IComputerUse? Computer => applied is { Desktop: true } a ? computer ??= new ContainerComputer(a.MachineId) : null;
+    private ContainerComputer? computer;
+
+    public string? Desktop => applied is { Desktop: true } ? "container" : null;
+
     public async Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null)
     {
-        if (progress is not null) await Docker.EnsureImage(config.Server, progress);
-        return await Docker.EnsureContainer(config, settings);
+        if (progress is not null) await Docker.EnsureImage(config.Server, settings, progress);
+        var restarted = await Docker.EnsureContainer(config, settings);
+        if (applied?.MachineId != config.MachineId) computer = null;
+        applied = (config.MachineId, settings.Desktop);
+        return restarted;
     }
 
     public async Task<bool> IsRunning(ConnectorConfig config) => (await Docker.Inspect(config.MachineId))?.Running == true;
@@ -119,7 +133,7 @@ public sealed class DockerBackend : IExecutionBackend
         }
         checks.Add(Check.Ok("docker", "Docker", $"Docker {version} ({dockerPath ?? "docker"})"));
 
-        var tag = Docker.ImageTag();
+        var tag = Docker.TagFor(settings);
         checks.Add(await Docker.ImageExists(tag)
             ? Check.Ok("image", "Work image", tag)
             : Check.Warn("image", "Work image", $"{tag} is not built yet.", "The connector builds it on start; or run: msc install"));
@@ -145,6 +159,13 @@ public sealed class DockerBackend : IExecutionBackend
             checks.Add(probe.Ok
                 ? Check.Ok("container-exec", "Run a command", "echo works; /workspace and /jobs are writable")
                 : Check.Fail("container-exec", "Run a command", probe.Stderr.Length > 0 ? probe.Stderr : $"exit code {probe.Code}", "Restart the service; if it persists, run: msc uninstall, then pair again."));
+            if (settings.Desktop)
+            {
+                var desktop = await Docker.Run(["exec", name, "sh", "-c", "test -S /tmp/.X11-unix/X1 && socat -u OPEN:/dev/null TCP:127.0.0.1:5900 && socat -u OPEN:/dev/null TCP:127.0.0.1:5901 && test -S /tmp/pulse/native"], TimeSpan.FromSeconds(15));
+                checks.Add(desktop.Ok
+                    ? Check.Ok("desktop", "Desktop", "The container's display, both VNC servers (control, view only) and the sound server are up")
+                    : Check.Warn("desktop", "Desktop", "The desktop is on, but the container's display, a VNC server or the sound server isn't running.", "It starts again on the next computer action or remote desktop session; logs are in the container's /tmp/desktop."));
+            }
             if (settings.Network)
             {
                 var net = await Docker.Run(["exec", name, "sh", "-c", "curl -fsS -o /dev/null -m 8 https://pypi.org/simple/ && echo ok"], TimeSpan.FromSeconds(15));

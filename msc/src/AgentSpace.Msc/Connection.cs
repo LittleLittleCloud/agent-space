@@ -137,6 +137,11 @@ public sealed class Connection(ConnectorConfig initial)
                 return await Diagnostics.Remote();
             case "computer":
                 return await Capabilities.HandleComputer(Backend, config, p);
+            case "desktop_open":
+                if (Backend.Desktop is null)
+                    throw new JobError("unsupported", "This computer has no remote desktop. The person at the computer turns it on with: msc set desktop on (Docker backend).");
+                await Ready();
+                return await ContainerDesktop.Open(config, p);
             case "browser":
                 return await Capabilities.HandleBrowser(Backend, config, p);
             default:
@@ -144,7 +149,7 @@ public sealed class Connection(ConnectorConfig initial)
         }
     }
 
-    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId };
+    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId, ["desktop"] = s.Desktop };
 
     private async Task<bool> Send(JsonNode frame)
     {
@@ -285,6 +290,7 @@ public sealed class Connection(ConnectorConfig initial)
                 state.RunningJobs = running;
                 state.LastComputerUse = Capabilities.LastComputerUse is > 0 and var c ? c : null;
                 state.LastBrowserUse = Capabilities.LastBrowserUse is > 0 and var b ? b : null;
+                state.DesktopViewers = ContainerDesktop.Sessions;
                 state.Save();
             }
             catch (Exception error)
