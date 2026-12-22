@@ -64,7 +64,7 @@ export class MachineDO extends DurableObject<Env> {
     if (!machineId || !spaceId) return new Response("Missing machine", { status: 400 });
 
     // One connector per machine: a new connection replaces the old one (viewers stay).
-    for (const old of this.ctx.getWebSockets("control")) old.close(4000, "Replaced by a newer connection");
+    for (const old of this.controlSockets()) old.close(4000, "Replaced by a newer connection");
 
     const pair = new WebSocketPair();
     const server = pair[1];
@@ -77,7 +77,18 @@ export class MachineDO extends DurableObject<Env> {
   }
 
   private socket(): WebSocket | null {
-    return this.ctx.getWebSockets("control")[0] ?? null;
+    return this.controlSockets()[0] ?? null;
+  }
+
+  /**
+   * The connector's socket. Connections accepted before the remote desktop (v0.26) have no tags and are the
+   * connector too: a deploy keeps them open, and without this the machine showed offline until it reconnected.
+   */
+  private controlSockets(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => {
+      const tags = this.ctx.getTags(ws);
+      return tags.length === 0 || tags.includes("control");
+    });
   }
 
   // -- Remote desktop (see desktop-relay.ts) -------------------------------------------------------
