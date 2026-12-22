@@ -200,7 +200,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: msc-${{ matrix.target }}
-          path: dist
+          path: msc/dist # actions don't use working-directory
       - run: chmod +x dist/msc-${{ matrix.target }}
       - run: dotnet test --project test/AgentSpace.Msc.Tests --filter-class "*RealDockerTests" --output detailed
         env:
