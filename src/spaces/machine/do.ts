@@ -301,6 +301,12 @@ export class MachineDO extends DurableObject<Env> {
       return;
     }
     const { machineId, connectedAt } = ws.deserializeAttachment() as ControlAttachment;
+    if (this.ctx.getTags(ws).length === 0) {
+      // Accepted before v0.26: its hello went to the old code, which kept only the fields it knew, so the
+      // machine has no desktop, computer or browser here. Have it reconnect (msc retries at once) to say hello again.
+      ws.close(4006, "The server was updated; reconnect");
+      return;
+    }
     const last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? connectedAt;
     if (Date.now() - last > STALE_MS) {
       ws.close(4001, "No heartbeat");
