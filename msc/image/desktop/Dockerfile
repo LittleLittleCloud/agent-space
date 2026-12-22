@@ -18,8 +18,13 @@
 #    - systemd and iso-codes (~39 MB): PulseAudio's packaging depends on them, the daemon here doesn't.
 #  - No docs, man pages or translations (dpkg path-exclude); fonts-droid-fallback covers CJK in 7 MB (xterm
 #    draws with Xft fonts, so it shows CJK too; its default core fonts have none).
+#
+# With CHROME=1 (msc set browser on) it also carries Chrome for the browser tool: msc downloads Chrome for
+# Testing into chrome/ (trimmed, about 370 MB) and the libraries it needs come from apt here (about 90 MB, and
+# libgbm1 stays). With CHROME=0, chrome/ is empty. msc browser starts Chrome on the desktop when first used.
 ARG BASE
 FROM ${BASE}
+ARG CHROME=0
 
 USER root
 COPY desktop.sh /opt/agentspace/
@@ -31,7 +36,11 @@ RUN sed -i 's/\r$//' /opt/agentspace/desktop.sh \
  && apt-get install -y --no-install-recommends \
       tigervnc-standalone-server x11vnc socat jwm xterm libxtst6 fonts-dejavu-core fonts-droid-fallback \
       pulseaudio pulseaudio-utils \
- && dpkg --purge --force-depends libgl1-mesa-dri libglx-mesa0 mesa-libgallium libllvm20 libgbm1 \
+ && if [ "$CHROME" = 1 ]; then apt-get install -y --no-install-recommends \
+      libnss3 libnspr4 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 libxdamage1 \
+      libxrandr2 libgtk-3-0t64 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libdbus-1-3 libudev1 fonts-liberation; \
+    else dpkg --purge --force-depends libgbm1; fi \
+ && dpkg --purge --force-depends libgl1-mesa-dri libglx-mesa0 mesa-libgallium libllvm20 \
       libasound2-plugins libavcodec60 libaom3 libcodec2-1.2 libdav1d7 libgsm1 libjxl0.7 liblcms2-2 libopenjp2-7 \
       librav1e0 libshine3 libsnappy1v5 libspeex1 libsvtav1enc1d1 libswresample4 libtheora0 libtwolame0 libvpx9 \
       libwebpmux3 libx264-164 libx265-199 libxvidcore4 libzvbi0t64 libavutil58 libhwy1t64 libnuma1 libva-drm2 \
@@ -39,6 +48,10 @@ RUN sed -i 's/\r$//' /opt/agentspace/desktop.sh \
       systemd libsystemd-shared libpam-systemd systemd-dev iso-codes \
  && printf 'XTerm*faceName: DejaVu Sans Mono\nXTerm*faceSize: 10\nXTerm*faceNameDoublesize: Droid Sans Fallback\n' >> /etc/X11/app-defaults/XTerm \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
+
+# Its own layer, after apt: a new Chrome rebuilds only this. --chmod because a zip unpacked on Windows has no
+# executable bits (and a later chmod would copy every file into a new layer).
+COPY --chmod=755 chrome/ /opt/chrome/
 
 # Apps find the sound server on the tmpfs (desktop.sh starts it).
 ENV LANG=C.UTF-8 DISPLAY=:1 PULSE_SERVER=unix:/tmp/pulse/native

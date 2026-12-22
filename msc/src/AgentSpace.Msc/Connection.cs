@@ -149,7 +149,7 @@ public sealed class Connection(ConnectorConfig initial)
         }
     }
 
-    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId, ["desktop"] = s.Desktop };
+    private static JsonObject SettingsJson(MachineSettings s) => new() { ["network"] = s.Network, ["gpu"] = s.Gpu, ["backend"] = s.BackendId, ["desktop"] = s.Desktop, ["browser"] = s.ContainerBrowser };
 
     private async Task<bool> Send(JsonNode frame)
     {

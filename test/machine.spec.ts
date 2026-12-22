@@ -93,7 +93,7 @@ describe("machine space", () => {
       if (frame.method === "diagnose") return { summary: "All checks passed.", checks: [{ id: "docker", status: "ok" }] };
       return {};
     });
-    await eventually(() => expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false, backend: "docker", desktop: false } }));
+    await eventually(() => expect(frames[0]).toEqual({ type: "config", settings: { network: true, gpu: false, backend: "docker", desktop: false, browser: false } }));
 
     const ran = await callTool(memberToken, path, "exec", { command: "echo hello", wait: 5 });
     expect(ran.isError).toBe(false);
@@ -170,12 +170,12 @@ describe("machine space", () => {
     ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", settings: { network: false, gpu: true, backend: "host" }, computer: "host", browser: "nope" } }));
     const listed = await eventually(async () => {
       const machines = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
-      expect(machines.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false });
+      expect(machines.body.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false, browser: false });
       return machines;
     });
-    expect(listed.body.machines[0].host.settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false });
+    expect(listed.body.machines[0].host.settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false, browser: false });
     const ownerToken = await connectAgent(owner, spaceId);
-    expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false });
+    expect((await callTool(ownerToken, `/mcp/spaces/${spaceId}`, "status", {})).value.machines[0].settings).toEqual({ network: false, gpu: true, backend: "host", desktop: false, browser: false });
     // Computer and browser use as msc reports them (only "host" or "vm"; anything else is dropped), for the card and status.
     expect(listed.body.machines[0].host).toMatchObject({ computer: "host" });
     expect(listed.body.machines[0].host.browser).toBeUndefined();
@@ -394,15 +394,17 @@ describe("machine space", () => {
     const spaceId = await createMachineSpace(owner);
     const viewer = await addMember(owner, spaceId, "viewer", "Vic");
     const { machineId, secret } = await addAndPair(owner, spaceId);
-    const { ws, frames } = await connect(machineId, secret, (frame) => (frame.method === "computer" ? { ok: true } : {}));
+    const { ws, frames } = await connect(machineId, secret, (frame) =>
+      frame.method === "computer" ? { ok: true } : frame.method === "browser" ? { where: "container", page: "p1", url: "https://example.com/login", handedOff: true } : {},
+    );
     const path = `/mcp/spaces/${spaceId}`;
 
     // No desktop reported yet: nothing to open.
     expect((await apiCall(owner, "POST", `/spaces/${spaceId}/machines/${machineId}/desktop`, {})).status).toBe(503);
-    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", computer: "container", desktop: "container", settings: { network: true, gpu: false, backend: "docker", desktop: true } } }));
+    ws.send(JSON.stringify({ type: "hello", info: { hostname: "studio", computer: "container", browser: "container", desktop: "container", settings: { network: true, gpu: false, backend: "docker", desktop: true, browser: true } } }));
     await eventually(async () => {
       const listed = await apiCall<{ machines: any[] }>(owner, "GET", `/spaces/${spaceId}/machines`);
-      expect(listed.body.machines[0].host).toMatchObject({ computer: "container", desktop: "container" });
+      expect(listed.body.machines[0].host).toMatchObject({ computer: "container", browser: "container", desktop: "container" });
       expect(listed.body.machines[0].settings).toMatchObject({ desktop: true });
     });
 
@@ -470,6 +472,9 @@ describe("machine space", () => {
     // The desktop tool hands the link to a person and tells the others.
     const handed = await callTool(ownerToken, path, "desktop", { reason: "Sign in to GitHub" });
     expect(handed.value).toMatchObject({ machine: "Studio PC", link: expect.stringContaining("/desktop?machine=") });
+    // So does a browser handoff in the container (Chrome is on that desktop).
+    const browserHanded = await callTool(ownerToken, path, "browser", { action: "handoff" });
+    expect(browserHanded.value).toMatchObject({ machine: "Studio PC", where: "container", handedOff: true, desktop: expect.stringContaining(`/spaces/${spaceId}/desktop?machine=${machineId}`) });
 
     // The viewer leaving ends the session: the stream closes, the length is recorded.
     view.close(1000, "bye");
@@ -488,6 +493,7 @@ describe("machine space", () => {
     expect(summaries).toContain("Owner took over the mouse and keyboard of Studio PC");
     expect(summaries).toContain("Owner handed back the mouse and keyboard of Studio PC");
     expect(summaries).toContain("Owner needs a person on the remote desktop of Studio PC: Sign in to GitHub");
+    expect(summaries).toContain("Owner needs a person on the remote desktop of Studio PC: finish this step in the browser (sign-in, captcha…), then tell the agent");
     await eventually(async () => {
       const items = (await apiCall<{ items: { summary: string }[] }>(owner, "GET", `/spaces/${spaceId}/activity`)).body.items;
       expect(items.some((i) => i.summary.startsWith("Owner closed the remote desktop of Studio PC"))).toBe(true);

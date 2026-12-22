@@ -50,17 +50,22 @@ public static class Docker
         return $"{Repo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
-    /// <summary>The desktop image (msc set desktop on): the work image plus the desktop layer; changes with either.</summary>
-    public static string DesktopTag()
+    /// <summary>
+    /// The desktop image (msc set desktop on): the work image plus the desktop layer, with Chrome when the browser is
+    /// on too (msc set browser on); changes with any of them.
+    /// </summary>
+    public static string DesktopTag(bool browser = false)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(ImageTag()));
         foreach (var file in DesktopFiles) hash.AppendData(ImageFile(file));
+        // Only when on, so desktop images from before the browser keep their tag.
+        if (browser) hash.AppendData(Encoding.UTF8.GetBytes($"chrome {Chrome.Version}"));
         return $"{DesktopRepo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
     /// <summary>The image the container runs for these settings.</summary>
-    public static string TagFor(MachineSettings settings) => settings.Desktop ? DesktopTag() : ImageTag();
+    public static string TagFor(MachineSettings settings) => settings.Desktop ? DesktopTag(settings.ContainerBrowser) : ImageTag();
 
     public static async Task<bool> ImageExists(string tag) => (await Run(["image", "inspect", tag], TimeSpan.FromSeconds(15))).Ok;
 
@@ -69,13 +74,19 @@ public static class Docker
     {
         var work = await EnsureImage(server, progress);
         if (!settings.Desktop) return work;
-        var tag = DesktopTag();
+        var browser = settings.ContainerBrowser;
+        var tag = DesktopTag(browser);
         if (await ImageExists(tag)) return tag;
-        Log.Write($"building {tag} (the desktop: about a minute)");
+        Log.Write($"building {tag} (the desktop{(browser ? " with Chrome" : "")}: about a minute)");
         var context = Path.Combine(Paths.ImageCacheDir, "desktop-" + tag.Split(':')[1]);
         Directory.CreateDirectory(context);
         foreach (var file in DesktopFiles) File.WriteAllBytes(Path.Combine(context, Path.GetFileName(file)), ImageFile(file));
-        var built = await Run(["build", "--progress", "plain", "--build-arg", $"BASE={work}", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
+        // The Dockerfile always copies chrome/: Chrome when the browser is on, else nothing.
+        var chrome = Path.Combine(context, "chrome");
+        if (Directory.Exists(chrome)) Directory.Delete(chrome, recursive: true);
+        if (browser) CopyDirectory(await Chrome.Ensure(await Arch(), progress), chrome);
+        else Directory.CreateDirectory(chrome);
+        var built = await Run(["build", "--progress", "plain", "--build-arg", $"BASE={work}", "--build-arg", $"CHROME={(browser ? 1 : 0)}", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
         if (!built.Ok)
         {
             var tail = built.Stderr.Length > 2000 ? built.Stderr[^2000..] : built.Stderr;
@@ -112,13 +123,7 @@ public static class Docker
     {
         if (Environment.GetEnvironmentVariable(LinuxMscVariable) is { Length: > 0 } local)
             return File.Exists(local) ? local : throw new UserError($"{LinuxMscVariable} names {local}, which doesn't exist.");
-        var reported = await Run(["version", "--format", "{{.Server.Arch}}"], TimeSpan.FromSeconds(15));
-        var arch = reported.Stdout.Trim() switch
-        {
-            "arm64" or "aarch64" => "arm64",
-            "amd64" or "x86_64" => "x64",
-            var other => throw new UserError($"Docker reports the architecture {(other.Length > 0 ? other : "(none)")}; msc has Linux builds for x64 and arm64 only."),
-        };
+        var arch = await Arch();
         var self = Environment.ProcessPath;
         if (OperatingSystem.IsLinux() && self is not null && Path.GetFileName(self) == "msc" && RuntimeInformation.OSArchitecture == (arch == "arm64" ? Architecture.Arm64 : Architecture.X64))
             return self;
@@ -143,6 +148,27 @@ public static class Docker
         await using (var file = File.Create(tmp)) await response.Content.CopyToAsync(file);
         File.Move(tmp, cached, overwrite: true);
         return cached;
+    }
+
+    /// <summary>Docker's Linux architecture: x64 or arm64.</summary>
+    internal static async Task<string> Arch()
+    {
+        var reported = await Run(["version", "--format", "{{.Server.Arch}}"], TimeSpan.FromSeconds(15));
+        return reported.Stdout.Trim() switch
+        {
+            "arm64" or "aarch64" => "arm64",
+            "amd64" or "x86_64" => "x64",
+            var other => throw new UserError($"Docker reports the architecture {(other.Length > 0 ? other : "(none)")}; msc has Linux builds for x64 and arm64 only."),
+        };
+    }
+
+    private static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), overwrite: true);
     }
 
     public static string ContainerName(string machineId) => $"agentspace-{machineId[..Math.Min(8, machineId.Length)]}";
