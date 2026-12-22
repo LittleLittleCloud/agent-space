@@ -19,10 +19,10 @@ name: msc
 
 on:
   pull_request:
-    paths: ["msc/**", ".github/workflows/msc.yml"]
+    paths: ["msc/**", ".github/workflows/msc.yml", ".github/actions/msc-build/**"]
   push:
     branches: [main]
-    paths: ["msc/**", ".github/workflows/msc.yml"]
+    paths: ["msc/**", ".github/workflows/msc.yml", ".github/actions/msc-build/**"]
   workflow_dispatch:
     inputs:
       force:
@@ -133,6 +133,22 @@ jobs:
           dotnet-version: "11.0.x"
       - run: dotnet test --project test/AgentSpace.Msc.Tests --filter-class "*HostBackendTests" --filter-class "*SingleInstanceTests" --filter-class "*PathTests" --output detailed
 
+  # Linux apart from the rest: the Docker tests need only these two, and should not wait on macOS runners,
+  # which are often short (jobs then sit queued and are cancelled).
+  build-linux:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/msc-build
+        with: { target: "${{ matrix.target }}", version: "${{ needs.version.outputs.build }}" }
+
   build:
     needs: version
     strategy:
@@ -141,47 +157,18 @@ jobs:
         include:
           - { target: osx-arm64, os: macos-latest }
           - { target: osx-x64, os: macos-latest }
-          - { target: linux-x64, os: ubuntu-22.04 }
-          - { target: linux-arm64, os: ubuntu-22.04-arm }
           - { target: win-x64, os: windows-latest }
           - { target: win-arm64, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      VERSION: ${{ needs.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "11.0.x"
-      - name: Publish
-        working-directory: msc
-        run: |
-          dotnet publish src/AgentSpace.Msc -c Release -r ${{ matrix.target }} -o out -p:Version="$VERSION" 2>&1 | tee publish.log
-          if grep -E "warning IL[0-9]+" publish.log; then echo "::error::Native AOT/trimming warnings"; exit 1; fi
-          ext=""; case "${{ matrix.target }}" in win-*) ext=".exe" ;; esac
-          mkdir -p ../dist
-          cp "out/msc$ext" "../dist/msc-${{ matrix.target }}$ext"
-      - name: Smoke test
-        # osx-x64 is cross-compiled on an Apple silicon runner.
-        if: matrix.target != 'osx-x64'
-        run: |
-          reported=$(./dist/msc-${{ matrix.target }}* version | tr -d '\r')
-          [ "$reported" = "$VERSION" ] || { echo "::error::msc version says '$reported', expected $VERSION"; exit 1; }
-          ./dist/msc-${{ matrix.target }}* --help | head -3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: msc-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
+      - uses: ./.github/actions/msc-build
+        with: { target: "${{ matrix.target }}", version: "${{ needs.version.outputs.build }}" }
 
   # The Docker backend for real, on both Linux architectures: builds the work image with the msc just built in it,
   # starts the hardened container (as the runner's uid, like on any Linux computer) and runs jobs with msc jobrun.
   test-docker:
-    needs: build
+    needs: build-linux
     strategy:
       fail-fast: false
       matrix:
@@ -208,7 +195,7 @@ jobs:
           AGENTSPACE_LINUX_MSC: ${{ github.workspace }}/msc/dist/msc-${{ matrix.target }}
 
   publish:
-    needs: [version, test, test-windows, test-docker, build]
+    needs: [version, test, test-windows, test-docker, build-linux, build]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: preview
