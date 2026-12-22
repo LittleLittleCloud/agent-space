@@ -25,7 +25,9 @@ public static class Proc
         };
         foreach (var arg in args) info.ArgumentList.Add(arg);
 
-        using var process = new Process { StartInfo = info };
+        using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) => exited.TrySetResult();
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
         process.OutputDataReceived += (_, e) =>
@@ -60,14 +62,19 @@ public static class Proc
         cts.CancelAfter(timeout ?? TimeSpan.FromMinutes(2));
         try
         {
-            await process.WaitForExitAsync(cts.Token);
+            // The program itself, not its pipes: see below.
+            await exited.Task.WaitAsync(cts.Token);
         }
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
             return new ProcResult(-1, Text(stdout), Text(stderr) + "\n(timed out)");
         }
-        process.WaitForExit(); // flush the async readers
+        // Read what's left of its output. The pipes close only when every process holding them has, and a program
+        // may leave one running: docker build leaves docker-credential-desktop, which can hang, and waiting for
+        // that kept the connector from ever connecting after it built the image. So wait a little, not for them.
+        using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try { await process.WaitForExitAsync(drain.Token); } catch (OperationCanceledException) { /* a leftover holds them */ }
         return new ProcResult(process.ExitCode, Text(stdout), Text(stderr));
     }
 
