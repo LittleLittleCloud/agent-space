@@ -16,7 +16,8 @@
 #    - libasound2-plugins and the video codecs only it pulls in (libavcodec, x264, x265, aom…, ~58 MB): the
 #      ALSA plugins aren't used, apps reach PulseAudio directly.
 #    - systemd and iso-codes (~39 MB): PulseAudio's packaging depends on them, the daemon here doesn't.
-#  - No docs, man pages or translations (dpkg path-exclude); fonts-droid-fallback covers CJK in 7 MB.
+#  - No docs, man pages or translations (dpkg path-exclude); fonts-droid-fallback covers CJK in 7 MB (xterm
+#    draws with Xft fonts, so it shows CJK too; its default core fonts have none).
 ARG BASE
 FROM ${BASE}
 
@@ -36,6 +37,7 @@ RUN sed -i 's/\r$//' /opt/agentspace/desktop.sh \
       libwebpmux3 libx264-164 libx265-199 libxvidcore4 libzvbi0t64 libavutil58 libhwy1t64 libnuma1 libva-drm2 \
       libva-x11-2 libva2 libvdpau1 libxcb-dri3-0 libzvbi-common ocl-icd-libopencl1 \
       systemd libsystemd-shared libpam-systemd systemd-dev iso-codes \
+ && printf 'XTerm*faceName: DejaVu Sans Mono\nXTerm*faceSize: 10\nXTerm*faceNameDoublesize: Droid Sans Fallback\n' >> /etc/X11/app-defaults/XTerm \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
 # Apps find the sound server on the tmpfs (desktop.sh starts it).
