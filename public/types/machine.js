@@ -308,7 +308,7 @@ function renderDesktop(ctx) {
         <button type="button" class="btn sm secondary" id="d-full">${mh("desktopFullscreen")}</button>
         <button type="button" class="btn sm secondary" id="d-again" hidden>${mh("desktopReconnect")}</button>
       </div></div>
-    <section class="card flush" style="overflow:hidden;position:relative"><div id="d-screen" style="width:100%;aspect-ratio:16/10;background:#111"></div>
+    <section class="card flush" style="overflow:hidden;position:relative"><div id="d-screen" style="position:relative;width:100%;aspect-ratio:16/10;background:#111"></div>
       ${canControl ? `<input id="d-kbd" type="text" aria-label="${mh("desktopKeyboard")}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="enter" style="position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px">` : ""}</section>
     <section class="card stack" id="d-clip-panel" hidden>
       <label class="small muted" for="d-clip">${mh("desktopClipboardHint")}</label>
@@ -416,6 +416,10 @@ function renderDesktop(ctx) {
       // The ticket travels as a subprotocol, not in the URL.
       channel = new DeskChannel(url, ["binary", session.token], (pcm) => speaker.play(pcm));
       rfb = new RFB($("#d-screen"), channel);
+      // noVNC sizes its box with height:100%. WebKit (Safari, and every browser on iPhone) doesn't
+      // resolve that against a parent sized by aspect-ratio, so the box was 0px high and the
+      // picture scaled to nothing. Pin it to the parent's edges instead.
+      Object.assign($("#d-screen").firstElementChild.style, { position: "absolute", inset: "0" });
       rfb.viewOnly = true;
       rfb.scaleViewport = true;
       rfb.background = "#111";
