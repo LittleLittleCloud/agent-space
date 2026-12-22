@@ -53,7 +53,12 @@ public static class Settings
     {
         var saved = ConfigStore.Load() ?? config;
         var settings = (saved.Settings ?? new MachineSettings()).Clone();
-        if (name == "gpu") settings.Gpu = value; else settings.Network = value;
+        switch (name)
+        {
+            case "gpu": settings.Gpu = value; break;
+            case "desktop": settings.Desktop = value; break;
+            default: settings.Network = value; break;
+        }
         settings.Backend = null; // where commands run follows msc allow shell, not this file
         saved.Settings = settings;
         ConfigStore.Save(saved);
@@ -66,11 +71,13 @@ public sealed class MachineSettings
     [JsonPropertyName("gpu")] public bool Gpu { get; set; }
     /// <summary>Where commands run (see Backends); null means docker.</summary>
     [JsonPropertyName("backend")] public string? Backend { get; set; }
+    /// <summary>A desktop in the work container (Xvfb, jwm, x11vnc), for computer use and the remote desktop. Docker backend only.</summary>
+    [JsonPropertyName("desktop")] public bool Desktop { get; set; }
 
     public string BackendId => Backend ?? Backends.Default;
-    public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend };
-    public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId;
-    public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}";
+    public MachineSettings Clone() => new() { Network = Network, Gpu = Gpu, Backend = Backend, Desktop = Desktop };
+    public bool SameAs(MachineSettings other) => Network == other.Network && Gpu == other.Gpu && BackendId == other.BackendId && Desktop == other.Desktop;
+    public override string ToString() => $"{BackendId}, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}{(Desktop ? ", desktop" : "")}";
 
     /// <summary>
     /// What this computer runs with, chosen only here: network and GPU from config.json (msc set), and where
@@ -84,6 +91,7 @@ public sealed class MachineSettings
         {
             Network = saved.Network,
             Gpu = saved.Gpu,
+            Desktop = saved.Desktop,
             Backend = Grants.Active(Grants.Shell, config.MachineId) is null ? null : HostBackend.Name,
         };
     }

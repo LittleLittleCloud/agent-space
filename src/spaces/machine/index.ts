@@ -81,7 +81,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
   name: "status",
   title: "Machine status",
   description:
-    "Without machine: every machine in the space with whether it is online and whether computer / browser use is on (\"host\" or \"vm\", null when off). With machine: also the work container's state, host load and the jobs that are running.",
+    "Without machine: every machine in the space with whether it is online, whether computer / browser use is on (\"host\", \"vm\" or \"container\", null when off) and whether it has a remote desktop (desktop: \"container\"). With machine: also the work container's state, host load, the jobs that are running, and who is watching the remote desktop or has taken over its mouse and keyboard.",
   input: { machine: machineRef },
   minRole: "viewer",
   async run(ctx, input) {
@@ -94,7 +94,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
             const host = m.hostInfo ? (JSON.parse(m.hostInfo) as HostInfo) : null;
             return {
               id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m),
-              computer: host?.computer ?? null, browser: host?.browser ?? null,
+              computer: host?.computer ?? null, browser: host?.browser ?? null, desktop: host?.desktop ?? null,
             };
           }),
         ),
@@ -104,7 +104,8 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
     const live = target.pairedAt ? await machineStub(ctx.env, target.id).status() : { online: false };
     const base = { id: target.id, name: target.name, paired: Boolean(target.pairedAt), online: live.online, host: target.hostInfo ? (JSON.parse(target.hostInfo) as HostInfo) : null, settings: settingsOf(target) };
     if (!live.online) return { machine: base };
-    return { machine: base, live: await callMachine(ctx, target, "status", {}, 15_000) };
+    const desktop = base.host?.desktop ? await desktopNow(ctx, target) : undefined;
+    return { machine: base, ...(desktop ? { desktop } : {}), live: await callMachine(ctx, target, "status", {}, 15_000) };
   },
 };
 
@@ -342,20 +343,66 @@ function computerParams(input: z.infer<z.ZodObject<typeof computerInput>>): Reco
   }
 }
 
+/** Who watches the remote desktop now, and who took over its mouse and keyboard. */
+async function desktopNow(ctx: ToolContext, target: MachineRow) {
+  const state = await machineStub(ctx.env, target.id).desktopState();
+  return {
+    viewers: state.sessions.map((s) => ({ name: s.displayName, since: new Date(s.since).toISOString() })),
+    controlledBy: state.control ? { name: state.control.displayName, since: new Date(state.control.since).toISOString() } : null,
+    link: desktopLink(ctx, target),
+  };
+}
+
+const desktopLink = (ctx: ToolContext, target: MachineRow) => `${ctx.env.APP_URL.replace(/\/$/, "")}/spaces/${ctx.space.id}/desktop?machine=${target.id}`;
+
 const computer: ActionTool<typeof computerInput> = {
   kind: "action",
   name: "computer",
   title: "Use the computer's screen, mouse and keyboard",
   description:
-    "Controls the desktop of a machine whose owner turned computer use on at the computer (status shows host.computer). Take a screenshot first; coordinates are pixels in that screenshot. Acts on the real computer (host) or the machine's VM, as host.computer says. Owner or admin only. Each screenshot comes back as an image.",
+    "Controls the desktop of a machine whose owner turned computer use on at the computer (status shows host.computer). Take a screenshot first; coordinates are pixels in that screenshot. Acts on the real computer (host), the machine's VM, or the desktop in its work container (container), as host.computer says. While a person has taken over the remote desktop, mouse and keyboard actions are refused (screenshots still work). Owner or admin only. Each screenshot comes back as an image.",
   input: computerInput,
   minRole: "admin",
   destructive: true,
   async run(ctx, input) {
     const target = await resolveMachine(ctx, input.machine);
-    const result = await callMachine(ctx, target, "computer", { ...computerParams(input), actor: actorOf(ctx) }, 45_000);
+    const params = computerParams(input);
+    if (params.action !== "screenshot" && params.action !== "cursor_position" && target.hostInfo && (JSON.parse(target.hostInfo) as HostInfo).desktop) {
+      const { control } = await machineStub(ctx.env, target.id).desktopState();
+      if (control) throw new SpaceError("conflict", `${control.displayName} has taken over this desktop's mouse and keyboard. Wait until they hand it back (status shows controlledBy), or take screenshots meanwhile.`, { controlledBy: control.displayName });
+    }
+    const result = await callMachine(ctx, target, "computer", { ...params, actor: actorOf(ctx) }, 45_000);
     const { rest, images } = splitScreenshot(result);
     return { result: { machine: target.name, action: input.action, ...rest }, activity: null, images };
+  },
+};
+
+const desktopInput = {
+  machine: machineRef,
+  reason: z.string().min(1).max(200).optional().describe('Why a person is needed, e.g. "Sign in to GitHub"; shown to the members in the activity feed.'),
+};
+
+const desktop: ActionTool<typeof desktopInput> = {
+  kind: "action",
+  name: "desktop",
+  title: "Hand the remote desktop to a person",
+  description:
+    "Returns the link to a machine's remote desktop (when status shows desktop: \"container\"): members open it in their browser to watch the same screen the computer tool acts on; owners and admins can take over the mouse and keyboard there. Use it when a person must do a step themselves (signing in, a captcha): pass reason, give the user the link, and wait; take a screenshot once they say they are done. The link is not a credential: it asks the person to sign in.",
+  input: desktopInput,
+  minRole: "member",
+  async run(ctx, input) {
+    const target = await resolveMachine(ctx, input.machine);
+    const host = target.hostInfo ? (JSON.parse(target.hostInfo) as HostInfo) : null;
+    if (host?.desktop !== "container") {
+      throw new SpaceError("unavailable", `"${target.name}" has no remote desktop. The person at that computer turns it on with: msc set desktop on (it needs the Docker backend).`);
+    }
+    const now = await desktopNow(ctx, target);
+    const t = text(ctx);
+    const summary = input.reason ? t.desktopHandoff(ctx.actor.displayName, target.name, input.reason) : t.desktopShared(ctx.actor.displayName, target.name);
+    return {
+      result: { machine: target.name, ...now },
+      activity: { entityType: "machine", entityId: target.id, action: "desktop_link", summary, notify: Boolean(input.reason) },
+    };
   },
 };
 
@@ -420,9 +467,11 @@ export const machineSpace = defineSpaceType({
     "A machine's settings (network, gpu, backend) are chosen at that computer and only shown here: if the user wants one changed, tell them the person at the computer runs msc set network on|off, msc set gpu on|off, or msc allow shell / msc deny shell (commands directly on the computer, or back in the container).",
     "A machine whose settings say backend host has no container: commands run directly on that computer (usually a VM or a dedicated computer) as its user, starting in its shared folder, with the host's own tools and paths. When host.os is Windows, commands are PowerShell 7 (pwsh) scripts, not bash: use PowerShell syntax and Windows paths. It works only while the person at that computer allows it (msc allow shell); otherwise exec says so.",
     "When commands fail for reasons outside the command itself (container not available, no network, no GPU), call diagnose and pass its hints on to the owner.",
-    "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",
+    "A machine with desktop: \"container\" in status has a desktop inside its work container (msc set desktop on): computer acts on it (host.computer is \"container\"), and members can watch it live from the link the desktop tool returns. When a step needs a person (signing in, a captcha), call desktop with a reason, give the user the link and wait for them; while they have taken over, computer refuses mouse and keyboard actions.",
+    "computer and browser (owner or admin) only work where the person at that computer turned them on there; status shows host.computer / host.browser (\"host\" = the real computer, \"vm\" = inside a VM, \"container\" = the work container's desktop). On the host they act with the owner's own screen, files and logins: say what you are about to do, take a screenshot or snapshot before acting, and stop to ask before sending, buying, deleting or signing in. If one answers that it is off, tell the user the owner can turn it on with msc allow computer or msc allow browser.",
   ].join("\n"),
   settingsSchema: z.object({}),
-  tools: [status, exec, execOutput, execKill, power, diagnose, computer, browser],
+  tools: [status, exec, execOutput, execKill, power, diagnose, computer, desktop, browser],
+  hiddenWebViews: ["desktop"],
   deleteSpaceData: (env, spaceId) => [env.DB.prepare("DELETE FROM machine WHERE space_id = ?").bind(spaceId)],
 });

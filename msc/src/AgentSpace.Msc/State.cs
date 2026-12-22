@@ -25,6 +25,8 @@ public sealed class ConnectorState
     /// <summary>When the space last used computer or browser use (the TUI shows "being controlled").</summary>
     [JsonPropertyName("lastComputerUse")] public long? LastComputerUse { get; set; }
     [JsonPropertyName("lastBrowserUse")] public long? LastBrowserUse { get; set; }
+    /// <summary>Remote desktop sessions open now (people watching the container's desktop).</summary>
+    [JsonPropertyName("desktopViewers")] public int DesktopViewers { get; set; }
     [JsonPropertyName("updatedAt")] public long UpdatedAt { get; set; }
 
     /// <summary>Fresh means the connector wrote it in the last 15 seconds (it writes every 2).</summary>

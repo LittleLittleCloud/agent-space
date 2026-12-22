@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { utcDay } from "./meter";
+import { COUNT_METERS, utcDay } from "./meter";
 
 /**
  * Usage billing, before payments: the ledger of what each owner's spaces used per UTC day
@@ -10,15 +10,18 @@ import { utcDay } from "./meter";
  */
 
 /** What the ledger holds per owner and day. */
-export const LEDGER_METERS = ["runs", "run_ms", "app_days", "fetches", "state_writes", "image_transforms", "machine_calls", "storage_byte_days"] as const;
+export const LEDGER_METERS = ["runs", "run_ms", "app_days", "fetches", ...COUNT_METERS, "storage_byte_days"] as const;
 export type LedgerMeter = (typeof LEDGER_METERS)[number];
 export type DayUsage = Record<LedgerMeter, number>;
 
 /** The bill's lines, in the order shown. */
-export const BILL_ITEMS = ["runs", "run_seconds", "app_days", "state_writes", "image_transforms", "storage", "fetches", "machine_calls"] as const;
+export const BILL_ITEMS = ["runs", "run_seconds", "app_days", "state_writes", "image_transforms", "storage", "desktop_seconds", "fetches", "machine_calls", "machine_do_seconds", "machine_do_messages"] as const;
 export type BillItem = (typeof BILL_ITEMS)[number];
 
 type Price = { usd: number; per: number } | null;
+
+/** The usage_meter counts, as an SQL list (fixed names, not input). */
+const COUNTED = COUNT_METERS.map((m) => `'${m}'`).join(", ");
 
 /**
  * Draft prices in USD (issue #121: about 3–5× what each costs us). Every unit counts: there is no
@@ -34,8 +37,12 @@ export const PRICES: Record<BillItem, Price> = {
   image_transforms: { usd: 1.5, per: 1000 },
   // In GB-months: GB stored each day, over the days of the month.
   storage: { usd: 0.05, per: 1 },
+  // A remote desktop session keeps the machine's Durable Object awake and relays every frame: about $0.007 an hour.
+  desktop_seconds: { usd: 0.008, per: 1000 },
   fetches: null,
   machine_calls: null,
+  machine_do_seconds: null,
+  machine_do_messages: null,
 };
 
 /** What every owner gets once, to try things; usage is paid from it until it is gone. */
@@ -100,7 +107,7 @@ export async function usageOn(env: Env, day: string, ownerId?: string): Promise<
     ).bind(...args(day)),
     env.DB.prepare(
       `SELECT m.user_id AS owner, u.meter, SUM(u.quantity) AS n FROM usage_meter u ${owner}
-       WHERE u.day = ? AND u.meter IN ('state_writes', 'image_transforms', 'machine_calls') GROUP BY m.user_id, u.meter`,
+       WHERE u.day = ? AND u.meter IN (${COUNTED}) GROUP BY m.user_id, u.meter`,
     ).bind(...args(day)),
     env.DB.prepare(`SELECT m.user_id AS owner, SUM(u.bytes) AS n FROM blob u ${owner} GROUP BY m.user_id`).bind(...args()),
     // An app's state as of its last change on or before the day.
@@ -178,8 +185,11 @@ function price(total: DayUsage, month: string): BillLine[] {
     state_writes: total.state_writes,
     image_transforms: total.image_transforms,
     storage: total.storage_byte_days / GB / daysInMonth(month),
+    desktop_seconds: total.desktop_seconds,
     fetches: total.fetches,
     machine_calls: total.machine_calls,
+    machine_do_seconds: total.machine_do_seconds,
+    machine_do_messages: total.machine_do_messages,
   };
   return BILL_ITEMS.map((item) => {
     const p = PRICES[item];
@@ -252,7 +262,7 @@ export async function spaceBills(env: Env, ownerId: string, now = Date.now()): P
     ).bind(ownerId, start, today),
     env.DB.prepare(
       `SELECT u.space_id, u.meter, SUM(u.quantity) AS n FROM usage_meter u ${owned}
-       WHERE u.day >= ? AND u.day <= ? AND u.meter IN ('state_writes', 'image_transforms', 'machine_calls') GROUP BY u.space_id, u.meter`,
+       WHERE u.day >= ? AND u.day <= ? AND u.meter IN (${COUNTED}) GROUP BY u.space_id, u.meter`,
     ).bind(ownerId, start, today),
     env.DB.prepare(`SELECT u.space_id, SUM(u.bytes) AS n FROM blob u ${owned} GROUP BY u.space_id`).bind(ownerId),
     // Each change this month, and the last one before it.

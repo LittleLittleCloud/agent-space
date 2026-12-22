@@ -11,13 +11,17 @@
  *   { type: "hello", info }                       once after connecting: host and connector facts
  *   { type: "job_finished", job }                 a job that went to the background has ended
  *
+ * Remote desktop (see desktop-relay.ts): for each viewing session the DO asks the connector for
+ * desktop_open { sid, mode }, and the connector dials a second WebSocket for that session
+ * (/machines/:id/desktop/:sid/connect) whose binary frames are the VNC byte stream, both ways.
+ *
  * The connector msc (msc/ in this repo, C#) mirrors these shapes. Methods an older connector doesn't
  * know come back as { code: "unsupported" }.
  */
 
 export const PROTOCOL_VERSION = 1;
 
-export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose" | "computer" | "browser";
+export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "power" | "diagnose" | "computer" | "browser" | "desktop_open";
 
 /**
  * Where a machine's commands run: "docker" (a sandboxed container, the default) or "host" (directly on the
@@ -28,8 +32,9 @@ export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "p
 export const MACHINE_BACKENDS = ["docker", "host"] as const;
 export type MachineBackend = (typeof MACHINE_BACKENDS)[number];
 
-export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend };
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker" };
+/** desktop: a desktop in the work container (msc set desktop on), for computer use and the remote desktop; docker backend only. */
+export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend; desktop: boolean };
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker", desktop: false };
 
 /** Who asked for a job; the connector keeps it with the job and echoes it in job_finished. */
 export type JobActor = { userId: string; displayName: string; via: string; connectionId: string | null };
@@ -48,10 +53,13 @@ export type HostInfo = {
   backends?: string[];
   /**
    * Set only while computer / browser use is available: "host" when it acts on the computer itself
-   * (the person there turned it on with msc allow), "vm" when it acts inside the machine's VM.
+   * (the person there turned it on with msc allow), "vm" when it acts inside the machine's VM,
+   * "container" for the desktop in the work container (msc set desktop on).
    */
-  computer?: "host" | "vm";
+  computer?: "host" | "vm" | "container";
   browser?: "host" | "vm";
+  /** Set while a remote desktop can be opened: "container" = the desktop in the work container (msc 0.22+). */
+  desktop?: "container";
   /** The settings chosen at the computer (msc 0.13+); also stored as the machine's settings, which the space only shows. */
   settings?: MachineSettings;
 };

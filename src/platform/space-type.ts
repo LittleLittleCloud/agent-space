@@ -166,6 +166,11 @@ export type SpaceType = {
    */
   webViews?: readonly string[];
   /**
+   * Pages served like webViews but left out of the navigation, reached from links in the type's own
+   * pages (e.g. the remote desktop of one machine, /spaces/:id/desktop?machine=…).
+   */
+  hiddenWebViews?: readonly string[];
+  /**
    * Files members may upload to this space (see src/platform/blobs.ts).
    * Leave out for a type that stores no files: uploads are then refused.
    */

@@ -101,7 +101,7 @@ async function spacePage(c: Context<{ Bindings: Env }>, view: string) {
   const spaces = await listSpacesForUser(c.env, user.id);
   if (view !== "home") {
     const type = spaceTypes.get(spaces.find((s) => s.id === spaceId)?.type ?? "");
-    if (!PLATFORM_VIEWS.includes(view) && !type?.webViews?.includes(view)) {
+    if (!PLATFORM_VIEWS.includes(view) && !type?.webViews?.includes(view) && !type?.hiddenWebViews?.includes(view)) {
       const m = messagesFor(localeOf(c)).errors;
       return c.html(<ErrorPage locale={localeOf(c)} user={user} title={m.notFoundTitle} message={m.notFound} />, 404);
     }

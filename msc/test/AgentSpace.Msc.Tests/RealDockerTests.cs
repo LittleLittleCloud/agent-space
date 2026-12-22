@@ -66,4 +66,77 @@ public class RealDockerTests
             try { Directory.Delete(Paths.WorkspaceDir(config.Name), recursive: true); } catch { /* best effort */ }
         }
     }
+
+    /// <summary>The desktop in the container (msc set desktop on): computer use through msc desktop, and both VNC ports.</summary>
+    [Fact]
+    public async Task DrivesTheContainerDesktopAndServesVnc()
+    {
+        if (Environment.GetEnvironmentVariable("MSC_REAL_DOCKER") != "1") return;
+        var config = new ConnectorConfig
+        {
+            MachineId = "rd" + Guid.NewGuid().ToString("N")[..10],
+            Name = "msc-real-desktop-" + Guid.NewGuid().ToString("N")[..6],
+            Secret = "s",
+            Server = Environment.GetEnvironmentVariable("MSC_REAL_DOCKER_SERVER") ?? "http://localhost",
+        };
+        var backend = DockerBackend.Instance;
+        var name = Docker.ContainerName(config.MachineId);
+        try
+        {
+            Directory.CreateDirectory(Paths.JobsDir);
+            Directory.CreateDirectory(Paths.WorkspaceDir(config.Name));
+            // Network off: the desktop needs none.
+            await backend.Ensure(config, new MachineSettings { Network = false, Desktop = true }, _ => { });
+            Assert.Equal("container", backend.Desktop);
+            var computer = Assert.IsType<ContainerComputer>(backend.Computer);
+            Assert.Equal("container", computer.Where);
+            Assert.Equal((1280, 800), await computer.ScreenSize());
+
+            // Typing reaches a terminal: ASCII symbols, CJK (spare keycodes) and a key combination.
+            await Docker.Run(["exec", "-d", name, "xterm", "-geometry", "80x10+100+100", "-e", "sh", "-c", "cat > /tmp/typed.txt"]);
+            for (var i = 0; i < 50 && !(await Docker.Run(["exec", name, "sh", "-c", "pgrep -x cat"])).Ok; i++) await Task.Delay(100);
+            await Task.Delay(500);
+            await computer.Click(300, 150, "left", 1);
+            await computer.Type("hello 你好 ~!@#$%^&*()_+{}|:\"<>?\n");
+            await computer.Key("ctrl+d");
+            var typed = "";
+            for (var i = 0; i < 30 && typed.Length == 0; i++)
+            {
+                await Task.Delay(100);
+                typed = (await Docker.Run(["exec", name, "sh", "-c", "cat /tmp/typed.txt 2>/dev/null"])).Stdout;
+            }
+            Assert.Equal("hello 你好 ~!@#$%^&*()_+{}|:\"<>?", typed.Trim());
+
+            // The pointer goes where it's sent; drag and scroll run.
+            await computer.Move(640, 400);
+            Assert.Equal((640, 400), await computer.CursorPosition());
+            await computer.Drag(10, 10, 200, 200);
+            await computer.Scroll(640, 400, 0, 3);
+            await computer.Click(640, 400, "right", 1);
+            await computer.Key("escape");
+
+            // A PNG of the whole screen.
+            var shot = await computer.Screenshot();
+            Assert.Equal(("image/png", 1280, 800), (shot.MimeType, shot.Width, shot.Height));
+            Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], Convert.FromBase64String(shot.Base64)[..4]);
+
+            // Both VNC servers answer on the container's loopback: 5900 (control) and 5901 (view only).
+            foreach (var port in new[] { 5900, 5901 })
+            {
+                var greeting = await Docker.Run(["exec", name, "sh", "-c", $"sleep 1 | socat - TCP:127.0.0.1:{port} | head -c 12"]);
+                Assert.Equal("RFB 003.008", greeting.Stdout.Trim());
+            }
+
+            // A stopped desktop is started again on the next action.
+            await Docker.Run(["exec", name, "sh", "-c", "kill $(cat /tmp/desktop/xvfb.pid)"]);
+            await Task.Delay(500);
+            Assert.Equal((1280, 800), await computer.ScreenSize());
+        }
+        finally
+        {
+            await backend.Remove(config.MachineId);
+            await Docker.Run(["volume", "rm", "-f", $"{name}-home"]);
+            try { Directory.Delete(Paths.WorkspaceDir(config.Name), recursive: true); } catch { /* best effort */ }
+        }
+    }
 }

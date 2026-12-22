@@ -44,12 +44,19 @@ function machineCard(machine, canManage, connector) {
   // Connectors before computer use existed (0.10) or before the native msc can't say: shown as unknown, not off.
   const knowsCapabilities = Boolean(machine.host?.backends) && !olderVersion(machine.host?.connectorVersion, "0.10.0");
   const capability = (title, where) =>
-    !knowsCapabilities ? chip(title, mh("unknown")) : where === "vm" ? chip(title, mh("onInVm"), true) : where === "host" ? chip(title, mh("onHere"), true) : toggle(title, false);
+    !knowsCapabilities
+      ? chip(title, mh("unknown"))
+      : where === "vm"
+        ? chip(title, mh("onInVm"), true)
+        : where === "container"
+          ? chip(title, mh("onInContainer"), true)
+          : where === "host" ? chip(title, mh("onHere"), true) : toggle(title, false);
   const chips = machine.paired
     ? [
         chip(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer")),
         ...(direct ? [] : [toggle(mh("network"), settings.network), toggle(mh("gpu"), settings.gpu)]),
         ...(machine.host ? [capability(mh("computerUse"), machine.host.computer), capability(mh("browserUse"), machine.host.browser)] : []),
+        ...(machine.host?.desktop ? [chip(mh("desktop"), mh("onInContainer"), true)] : []),
       ]
     : [];
   const lines = [
@@ -64,10 +71,15 @@ function machineCard(machine, canManage, connector) {
         && `${mh("updateAvailable", { version: connector.latestVersion })} <code>${esc(connector.command)} update</code>`,
   ].filter(Boolean);
   const removeLabel = esc(`${m("remove")} ${machine.name}`);
-  const actions = canManage
+  // The remote desktop: every member may watch (msc set desktop on at the computer).
+  const desktop = machine.online && machine.host?.desktop
+    ? `<a class="btn sm secondary" href="/spaces/${esc(spaceIdOf())}/desktop?machine=${esc(machine.id)}">${mh("openDesktop")}</a>`
+    : "";
+  const actions = canManage || desktop
     ? `<div class="row" style="flex:none">
-        ${machine.paired ? "" : `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>`}
-        <button type="button" class="icon-btn plain" data-remove aria-label="${removeLabel}" title="${removeLabel}">${icon("trash", 16)}</button>
+        ${desktop}
+        ${canManage && !machine.paired ? `<button type="button" class="btn sm" data-new-code>${mh("newCode")}</button>` : ""}
+        ${canManage ? `<button type="button" class="icon-btn plain" data-remove aria-label="${removeLabel}" title="${removeLabel}">${icon("trash", 16)}</button>` : ""}
       </div>`
     : "";
   return `<section class="card stack-sm" data-machine="${esc(machine.id)}" style="padding:14px 18px">
@@ -80,6 +92,8 @@ function machineCard(machine, canManage, connector) {
     ${chips.length ? `<div class="row" style="gap:6px">${chips.join("")}</div>` : ""}
   </section>`;
 }
+
+const spaceIdOf = () => document.body.dataset.spaceId;
 
 const onWindows = /Win/i.test(navigator.platform || navigator.userAgent);
 
@@ -202,7 +216,97 @@ function renderHome(ctx) {
   return { refresh };
 }
 
-export const views = { home: renderHome };
+/**
+ * The remote desktop of one computer (/spaces/:id/desktop?machine=…): noVNC over the machine's Durable Object.
+ * Everyone watches; owners and admins can take over the mouse and keyboard (the agent's computer tool waits).
+ */
+function renderDesktop(ctx) {
+  const { spaceId, you, root } = ctx;
+  const machineId = new URLSearchParams(location.search).get("machine") ?? "";
+  const canControl = you.role === "owner" || you.role === "admin";
+  root.innerHTML = `<div class="stack" style="max-width:1320px">
+    <div class="page-head"><div><h1 id="d-title">${mh("desktop")}</h1><p class="sub">${mh("desktopIntro")}</p></div>
+      <div class="row" style="flex:none;gap:8px">
+        <span class="small muted" id="d-state" role="status">${mh("desktopConnecting")}</span>
+        ${canControl ? `<button type="button" class="btn sm" id="d-control" hidden>${mh("desktopTakeOver")}</button>` : ""}
+        <button type="button" class="btn sm secondary" id="d-full">${mh("desktopFullscreen")}</button>
+        <button type="button" class="btn sm secondary" id="d-again" hidden>${mh("desktopReconnect")}</button>
+      </div></div>
+    <section class="card flush" style="overflow:hidden"><div id="d-screen" style="width:100%;aspect-ratio:16/10;background:#111"></div></section>
+    ${canControl ? "" : `<p class="small muted" style="margin:0 4px">${mh("desktopViewOnly")}</p>`}
+  </div>`;
+  const state = $("#d-state");
+  const controlButton = $("#d-control");
+  let rfb = null;
+  let session = null;
+  let controlling = false;
+
+  const setControl = (on) => {
+    controlling = on;
+    if (rfb) rfb.viewOnly = !on;
+    if (controlButton) controlButton.textContent = on ? m("desktopHandBack") : m("desktopTakeOver");
+    state.textContent = on ? m("desktopControlling") : m("desktopWatching");
+    // Without scrolling the page: the canvas fills it.
+    if (on) rfb?.focus({ preventScroll: true });
+  };
+
+  const connect = async () => {
+    $("#d-again").hidden = true;
+    state.textContent = m("desktopConnecting");
+    try {
+      const { machines } = await api(`/api/spaces/${spaceId}/machines`);
+      const machine = machines.find((x) => x.id === machineId);
+      if (!machine) throw new Error(m("desktopNoMachine"));
+      $("#d-title").textContent = m("desktopTitle", { name: machine.name });
+      if (!machine.host?.desktop) throw new Error(m("desktopNone"));
+      session = await api(`/api/spaces/${spaceId}/machines/${machineId}/desktop`, { method: "POST", body: {} });
+      const { default: RFB } = await import("/machine/novnc/core/rfb.js");
+      const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${session.socket}`;
+      // The ticket travels as a subprotocol, not in the URL.
+      rfb = new RFB($("#d-screen"), url, { wsProtocols: ["binary", session.token] });
+      rfb.viewOnly = true;
+      rfb.scaleViewport = true;
+      rfb.background = "#111";
+      rfb.addEventListener("connect", () => {
+        state.textContent = m("desktopWatching");
+        if (controlButton) controlButton.hidden = session.mode !== "control";
+      });
+      rfb.addEventListener("disconnect", () => {
+        rfb = null;
+        controlling = false;
+        if (controlButton) {
+          controlButton.hidden = true;
+          controlButton.textContent = m("desktopTakeOver");
+        }
+        state.textContent = m("desktopClosed");
+        $("#d-again").hidden = false;
+      });
+    } catch (error) {
+      state.textContent = m("desktopClosed");
+      $("#d-again").hidden = false;
+      toastError(error);
+    }
+  };
+
+  controlButton?.addEventListener("click", async () => {
+    if (!session) return;
+    const on = !controlling;
+    try {
+      await api(`/api/spaces/${spaceId}/machines/${machineId}/desktop/${session.sid}/control`, { method: "POST", body: { on } });
+      setControl(on);
+    } catch (error) {
+      toastError(error);
+    }
+  });
+  $("#d-full").addEventListener("click", () => $("#d-screen").requestFullscreen?.().catch(() => {}));
+  $("#d-again").addEventListener("click", () => connect());
+  // Leaving the page closes the session (and hands back the mouse and keyboard).
+  window.addEventListener("pagehide", () => rfb?.disconnect());
+  connect();
+  return {};
+}
+
+export const views = { home: renderHome, desktop: renderDesktop };
 
 /** Two live facts for the space's card on the spaces list. */
 export async function cardFacts(spaceId) {

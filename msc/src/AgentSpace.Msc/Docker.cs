@@ -12,7 +12,9 @@ public sealed record ContainerInfo(bool Running, string Status, long StartedAt, 
 public static class Docker
 {
     private const string Repo = "agentspace-work";
+    private const string DesktopRepo = "agentspace-desktop";
     private static readonly string[] ImageFiles = ["Dockerfile", "setup.sh"];
+    private static readonly string[] DesktopFiles = ["desktop/Dockerfile", "desktop/desktop.sh"];
 
     /// <summary>A Linux msc to put into the image instead of the published one (for unreleased builds).</summary>
     public const string LinuxMscVariable = "AGENTSPACE_LINUX_MSC";
@@ -48,7 +50,40 @@ public static class Docker
         return $"{Repo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
+    /// <summary>The desktop image (msc set desktop on): the work image plus the desktop layer; changes with either.</summary>
+    public static string DesktopTag()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes(ImageTag()));
+        foreach (var file in DesktopFiles) hash.AppendData(ImageFile(file));
+        return $"{DesktopRepo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
+    }
+
+    /// <summary>The image the container runs for these settings.</summary>
+    public static string TagFor(MachineSettings settings) => settings.Desktop ? DesktopTag() : ImageTag();
+
     public static async Task<bool> ImageExists(string tag) => (await Run(["image", "inspect", tag], TimeSpan.FromSeconds(15))).Ok;
+
+    /// <summary>Builds the image for these settings when missing: the work image, and the desktop layer on top when on.</summary>
+    public static async Task<string> EnsureImage(string server, MachineSettings settings, Action<string>? progress = null)
+    {
+        var work = await EnsureImage(server, progress);
+        if (!settings.Desktop) return work;
+        var tag = DesktopTag();
+        if (await ImageExists(tag)) return tag;
+        Log.Write($"building {tag} (the desktop: about a minute)");
+        var context = Path.Combine(Paths.ImageCacheDir, "desktop-" + tag.Split(':')[1]);
+        Directory.CreateDirectory(context);
+        foreach (var file in DesktopFiles) File.WriteAllBytes(Path.Combine(context, Path.GetFileName(file)), ImageFile(file));
+        var built = await Run(["build", "--progress", "plain", "--build-arg", $"BASE={work}", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
+        if (!built.Ok)
+        {
+            var tail = built.Stderr.Length > 2000 ? built.Stderr[^2000..] : built.Stderr;
+            throw new UserError($"docker build of the desktop failed: {tail}");
+        }
+        try { Directory.Delete(context, recursive: true); } catch { /* cache only */ }
+        return tag;
+    }
 
     public static async Task<string> EnsureImage(string server, Action<string>? progress = null)
     {
@@ -134,6 +169,8 @@ public static class Docker
         args.AddRange(["--pids-limit", "1024", "--memory", $"{memoryMb}m", "--cpus", cpus.ToString()]);
         if (!settings.Network) args.AddRange(["--network", "none"]);
         if (settings.Gpu) args.AddRange(["--gpus", "all", "--shm-size", "8g"]);
+        // The desktop: Xvfb's socket and the VNC servers live in /tmp (a tmpfs), so --read-only stays.
+        else if (settings.Desktop) args.AddRange(["--shm-size", "512m"]);
         args.AddRange(["--label", $"agentspace.machine={config.MachineId}", "--label", $"agentspace.config={ConfigHash(config, settings, tag)}", tag]);
         return args;
     }
@@ -148,7 +185,10 @@ public static class Docker
         json.Append(JsString(tag)).Append(',').Append(JsString(workspace)).Append(',')
             .Append(settings.Network ? "true" : "false").Append(',').Append(settings.Gpu ? "true" : "false").Append(",[");
         json.AppendJoin(',', shares.Select(s => $"{{\"name\":{JsString(s.Name)},\"path\":{JsString(s.Path)},\"write\":{(s.Write ? "true" : "false")}}}"));
-        json.Append("]]");
+        json.Append(']');
+        // Only when on, so containers from before the desktop keep their hash.
+        if (settings.Desktop) json.Append(",\"desktop\"");
+        json.Append(']');
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToString())))[..12];
     }
 
@@ -201,7 +241,7 @@ public static class Docker
     {
         if (await ServerVersion() is null) throw new UserError("Docker is not running on this computer");
         settings = await Effective(settings);
-        var tag = await EnsureImage(config.Server);
+        var tag = await EnsureImage(config.Server, settings);
         var wanted = ConfigHash(config, settings, tag);
         var current = await Inspect(config.MachineId);
         var name = ContainerName(config.MachineId);

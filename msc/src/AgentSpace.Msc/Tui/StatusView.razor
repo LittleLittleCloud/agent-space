@@ -30,6 +30,10 @@
             <Action Label="Stop" OnClick="StopAll" Primary="true" />
         </Columns>
     }
+    @if (state is { IsFresh: true, DesktopViewers: > 0 })
+    {
+        <Markup Content="@($"● {state.DesktopViewers} {(state.DesktopViewers == 1 ? "person is" : "people are")} watching the container's desktop from the space (remote desktop).")" Foreground="@Theme.Warn" />
+    }
     <Section Title="Work container">
         <Columns>
             <Field Label="Network" Value="@(settings.Network ? "on" : "off")" />
@@ -39,7 +43,11 @@
             <Field Label="GPU" Value="@(settings.Gpu ? "on" : "off")" />
             <Action Label="@(settings.Gpu ? "Turn off" : "Turn on")" OnClick="@(() => Flip("gpu", !settings.Gpu))" />
         </Columns>
-        <Markup Content="Chosen only here; the space page shows them. With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
+        <Columns>
+            <Field Label="Desktop" Value="@(settings.Desktop ? "on" : "off")" />
+            <Action Label="@(settings.Desktop ? "Turn off" : "Turn on")" OnClick="@(() => Flip("desktop", !settings.Desktop))" />
+        </Columns>
+        <Markup Content="Chosen only here; the space page shows them. Desktop: a desktop in the container for computer use, which members can watch from the space (remote desktop). With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
     </Section>
     <Section Title="Computer, browser and shell">
         <Columns>
@@ -117,7 +125,7 @@
     private Task Flip(string name, bool value) => Act(() =>
     {
         Settings.Set(Model.Config!, name, value);
-        Model.Say($"{(name == "gpu" ? "GPU" : "Network access")} is {(value ? "on" : "off")}; the service applies it within seconds.");
+        Model.Say($"{name switch { "gpu" => "GPU", "desktop" => "The desktop", _ => "Network access" }} is {(value ? "on" : "off")}; the service applies it within seconds{(name == "desktop" ? " (the container is recreated)" : "")}.");
         return Task.CompletedTask;
     });
 
