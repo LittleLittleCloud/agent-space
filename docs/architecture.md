@@ -1,6 +1,6 @@
 # Architecture
 
-How Agent Space is built: the platform layer every space type shares, the space type contract, the web app and localization. For the agent tools of each space type see [tools.md](tools.md); to run or deploy it see [development.md](development.md).
+How Agent Space is built: the platform layer every space type shares, the space type contract, the web app and localization. For the agent tools of each space type see [tools.md](tools.md); to run or deploy it see [development.md](development.md); for the machine space type (MachineDO, the connector msc and its backends) see [machine-architecture.md](machine-architecture.md).
 
 ## Architecture
 
