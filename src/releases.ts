@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.26.1",
+    date: "2026-12-22",
+    notes: {
+      en: ["Machine Space: computers that were connected during the v0.26.0 update showed offline until they reconnected. They show online again."],
+      "zh-CN": ["Machine Space：v0.26.0 更新时已连接的电脑，在重新连接之前一直显示离线。现在会正常显示在线。"],
+    },
+  },
+  {
     version: "v0.26.0",
     date: "2026-12-22",
     notes: {
