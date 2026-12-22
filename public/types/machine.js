@@ -63,8 +63,26 @@ function machineCard(machine, canManage, connector) {
         ...(machine.host?.desktop ? [chip(mh("desktop"), mh("onInContainer"), true)] : []),
       ]
     : [];
+  // What the agent can use, by mode: the container's own limits and disk, or the whole computer.
+  const gb = (mb) => (mb >= 1000 ? `${Math.round(mb / 100) / 10} GB` : `${mb} MB`);
+  const limits = machine.host?.limits;
+  const disk = machine.host?.disk;
+  const diskParts = disk && limits?.scope === "container"
+    ? [["diskImage", disk.imageMb], ["diskHome", disk.homeMb], ["diskFolder", disk.folderMb]].filter(([, v]) => typeof v === "number")
+    : [];
+  const sizeLine = limits
+    ? [
+        limits.scope === "host"
+          ? mh("sizeHost", { memory: gb(limits.memoryMb), cpus: limits.cpus })
+          : mh("sizeContainer", { memory: gb(limits.memoryMb), cpus: limits.cpus, gpu: limits.gpu ? " · GPU" : "" }),
+        diskParts.length
+          ? mh("diskContainer", { total: gb(diskParts.reduce((sum, [, v]) => sum + v, 0)), parts: diskParts.map(([k, v]) => mh(k, { size: gb(v) })).join(" · ") })
+          : limits.scope === "host" && typeof disk?.freeMb === "number" && mh("diskFree", { free: gb(disk.freeMb) }),
+      ].filter(Boolean).join(" · ")
+    : "";
   const lines = [
     host && esc(host),
+    sizeLine,
     machine.host?.workspace && mh("folder", { path: machine.host.workspace }),
     machine.host?.shares?.length
       ? `${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}`

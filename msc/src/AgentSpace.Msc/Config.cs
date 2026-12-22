@@ -81,6 +81,19 @@ public static class Settings
         ConfigStore.Save(saved);
     }
 
+    /// <summary>The container's memory (MB) or CPUs; null = automatic. Only in container mode.</summary>
+    public static void SetLimit(ConnectorConfig config, string name, long? value)
+    {
+        if (MachineSettings.Chosen(config).Mode != Modes.Container)
+            throw new UserError($"{(name == "cpus" ? "CPUs" : "Memory")} is a limit of the work container, and this computer is in host mode, which uses the whole computer.");
+        var saved = ConfigStore.Load() ?? config;
+        var settings = (saved.Settings ?? new MachineSettings()).Clone();
+        if (name == "cpus") settings.Cpus = value is null ? null : (int)value;
+        else settings.MemoryMb = value;
+        saved.Settings = settings;
+        ConfigStore.Save(saved);
+    }
+
     /// <summary>
     /// Switches between container and host mode. Every switch of host mode (shell, computer, browser) turns off, so
     /// nothing allowed in one mode carries over to the other: host mode acts on the real computer.
@@ -140,6 +153,9 @@ public sealed class MachineSettings
     [JsonPropertyName("mode")] public string? Mode { get; set; }
     [JsonPropertyName("network")] public bool Network { get; set; } = true;
     [JsonPropertyName("gpu")] public bool Gpu { get; set; }
+    /// <summary>The container's memory in MB and CPUs (msc set memory|cpus); null = automatic (Sizes).</summary>
+    [JsonPropertyName("memoryMb")] public long? MemoryMb { get; set; }
+    [JsonPropertyName("cpus")] public int? Cpus { get; set; }
     /// <summary>From before modes (msc 0.23): read once by the migration, then dropped.</summary>
     [JsonPropertyName("desktop")] public bool? LegacyDesktop { get; set; }
     [JsonPropertyName("browser")] public bool? LegacyBrowser { get; set; }
@@ -148,8 +164,8 @@ public sealed class MachineSettings
     /// <summary>The backend that runs commands: docker in container mode, host in host mode.</summary>
     [JsonIgnore] public string BackendId => IsHost ? HostBackend.Name : Backends.Default;
 
-    public MachineSettings Clone() => new() { Mode = Mode, Network = Network, Gpu = Gpu, LegacyDesktop = LegacyDesktop, LegacyBrowser = LegacyBrowser };
-    public bool SameAs(MachineSettings other) => BackendId == other.BackendId && (IsHost || (Network == other.Network && Gpu == other.Gpu));
+    public MachineSettings Clone() => new() { Mode = Mode, Network = Network, Gpu = Gpu, MemoryMb = MemoryMb, Cpus = Cpus, LegacyDesktop = LegacyDesktop, LegacyBrowser = LegacyBrowser };
+    public bool SameAs(MachineSettings other) => BackendId == other.BackendId && (IsHost || (Network == other.Network && Gpu == other.Gpu && MemoryMb == other.MemoryMb && Cpus == other.Cpus));
     public override string ToString() => IsHost ? "host" : $"container, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}";
 
     /// <summary>
@@ -164,6 +180,8 @@ public sealed class MachineSettings
             Mode = Modes.Parse(saved.Mode) ?? Settings.Migrate(config, saved),
             Network = saved.Network,
             Gpu = saved.Gpu,
+            MemoryMb = saved.MemoryMb,
+            Cpus = saved.Cpus,
         };
     }
 }

@@ -223,6 +223,12 @@ public sealed class Connection(ConnectorConfig initial)
         await SendHello();
     }
 
+    /// <summary>In the background (docker system df takes seconds); tells the space when the sizes moved.</summary>
+    private async Task MeasureDisk(MachineSettings measured)
+    {
+        if (await Sizes.MeasureDisk(config, measured) && ws?.State == WebSocketState.Open) await SendHello();
+    }
+
     private string grantsKey = "";
 
     private Task<bool> SendHello()
@@ -230,6 +236,10 @@ public sealed class Connection(ConnectorConfig initial)
         var info = HostFacts.Info(config);
         Capabilities.Describe(info, Backend, config);
         info["settings"] = SettingsJson(pending ?? settings); // what the computer chose; the space shows it
+        // What the agent can use and what the machine takes, by mode (the container's own, or the whole computer).
+        var shown = pending ?? settings;
+        info["limits"] = Sizes.Limits(shown);
+        if (Sizes.Disk(config, shown) is { } disk) info["disk"] = disk;
         grantsKey = GrantsKey();
         return Send(new JsonObject { ["type"] = "hello", ["info"] = info });
     }
@@ -270,6 +280,7 @@ public sealed class Connection(ConnectorConfig initial)
                 await CheckShares();
                 await CheckSettings();
                 await CheckGrants();
+                if (Sizes.DiskDue(config, settings)) _ = MeasureDisk(settings);
                 var running = Jobs.Running().Count;
                 if (sharesPending && pending is null && running == 0)
                 {
@@ -301,6 +312,7 @@ public sealed class Connection(ConnectorConfig initial)
                 state.Settings = settings.Clone();
                 state.PendingSettings = pending is not null || sharesPending;
                 state.RunningJobs = running;
+                state.Sizes = Sizes.Describe(settings, Sizes.Disk(config, settings));
                 state.LastComputerUse = Capabilities.LastComputerUse is > 0 and var c ? c : null;
                 state.LastBrowserUse = Capabilities.LastBrowserUse is > 0 and var b ? b : null;
                 state.DesktopViewers = ContainerDesktop.Sessions;

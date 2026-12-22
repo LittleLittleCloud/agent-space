@@ -69,6 +69,16 @@ export type HostInfo = {
   desktop?: "container";
   /** The settings chosen at the computer (msc 0.13+); also stored as the machine's settings, which the space only shows. */
   settings?: MachineSettings;
+  /**
+   * What the space's agents can use (msc 0.25+): the work container's limits in container mode (scope "container"),
+   * the whole computer in host mode (scope "host").
+   */
+  limits?: { scope: "container" | "host"; memoryMb: number; cpus: number; gpu?: boolean };
+  /**
+   * The disk the machine takes (msc 0.25+, measured every ten minutes): in container mode its image, home volume and
+   * shared folder; freeMb is the computer's free space.
+   */
+  disk?: { imageMb?: number; homeMb?: number; folderMb?: number; freeMb?: number };
 };
 
 export type FinishedJob = {

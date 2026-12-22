@@ -158,8 +158,8 @@ public static class Docker
         // Linux bind mounts keep host uids: run as the host user so files in the shared folder stay theirs.
         // Docker Desktop (macOS, Windows) maps ownership itself.
         var user = OperatingSystem.IsLinux() ? $"{Native.Uid}:{Native.Gid}" : "1000:1000";
-        var memoryMb = Math.Max(1024, (long)(Native.TotalMemoryMb * 0.75));
-        var cpus = Math.Max(1, Environment.ProcessorCount - 1);
+        var memoryMb = Sizes.MemoryMb(settings);
+        var cpus = Sizes.Cpus(settings);
         var args = new List<string>
         {
             "run", "-d", "--name", name, "--init", "--restart", "unless-stopped",
@@ -198,6 +198,9 @@ public static class Docker
         json.Append(']');
         // The desktop and the Chrome mount (container mode always has them since msc 0.24).
         if (desktop) json.Append(",\"desktop\",\"chrome\"");
+        // Limits set by hand (msc set memory|cpus); automatic ones follow the computer and change no hash.
+        if (settings.MemoryMb is { } memory) json.Append($",\"memory {memory}\"");
+        if (settings.Cpus is { } cpus) json.Append($",\"cpus {cpus}\"");
         json.Append(']');
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToString())))[..12];
     }

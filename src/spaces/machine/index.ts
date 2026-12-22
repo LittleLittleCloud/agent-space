@@ -81,7 +81,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
   name: "status",
   title: "Machine status",
   description:
-    "Without machine: every machine in the space with whether it is online, whether computer / browser use is on (\"host\", \"vm\" or \"container\", null when off) and whether it has a remote desktop (desktop: \"container\"). With machine: also the work container's state, host load, the jobs that are running, and who is watching the remote desktop or has taken over its mouse and keyboard.",
+    "Without machine: every machine in the space with whether it is online, whether computer / browser use is on (\"host\", \"vm\" or \"container\", null when off), whether it has a remote desktop (desktop: \"container\") and what it may use (limits: the work container's memory and CPUs when scope is \"container\", shared with other work on that computer; the whole computer when \"host\"). With machine: also host.disk (MB: the image, home volume and shared folder it takes, and the computer's free space), the work container's state, host load, the jobs that are running, and who is watching the remote desktop or has taken over its mouse and keyboard.",
   input: { machine: machineRef },
   minRole: "viewer",
   async run(ctx, input) {
@@ -95,6 +95,7 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
             return {
               id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m),
               computer: host?.computer ?? null, browser: host?.browser ?? null, desktop: host?.desktop ?? null,
+              limits: host?.limits ?? null,
             };
           }),
         ),

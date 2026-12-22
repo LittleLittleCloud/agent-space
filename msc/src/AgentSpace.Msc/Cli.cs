@@ -39,6 +39,9 @@ public static class Cli
           msc set network|gpu on|off
                                  Container mode: the work container's network access (default on) and GPU
                                  (default off).
+          msc set memory|cpus <value>|auto
+                                 Container mode: the work container's memory (e.g. 8g) and CPUs; auto (the
+                                 default) is 75% of this computer's memory and all CPUs but one.
           msc set shell|computer|browser on|off [--for <minutes>]
                                  Host mode, all off by default. shell: the space's commands run on this
                                  computer (bash; PowerShell 7 on Windows); while off it runs no commands.
@@ -271,7 +274,7 @@ public static class Cli
     {
         var config = ConfigStore.RequirePaired();
         var name = args.ElementAtOrDefault(0);
-        const string usage = "Usage: msc set mode container|host, msc set network|gpu on|off (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
+        const string usage = "Usage: msc set mode container|host, msc set network|gpu on|off, msc set memory|cpus <value>|auto (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
         if (name == "mode")
         {
             var mode = Modes.Parse(args.ElementAtOrDefault(1)) ?? throw new UserError("Usage: msc set mode container|host");
@@ -281,6 +284,16 @@ public static class Cli
                 : $"{(changed ? "This computer is in container mode now" : "This computer is in container mode")}: commands, the desktop and the browser are all inside the work container{(changed ? "; the running connector switches within seconds (after running jobs end)" : "")}.");
             if (mode == Modes.Container && await Docker.ServerVersion() is null)
                 Console.WriteLine("Note: Docker isn't available on this computer, so there is no work container until it is installed and running.");
+            return;
+        }
+        if (name is "memory" or "cpus")
+        {
+            var text = args.ElementAtOrDefault(1) ?? throw new UserError("Usage: msc set memory <size, e.g. 8g>|auto, msc set cpus <count>|auto");
+            long? limit = text == "auto" ? null : name == "memory" ? ParseMemoryMb(text) : int.TryParse(text, out var n) && n >= 1 && n <= Environment.ProcessorCount ? n : throw new UserError($"CPUs: a whole number from 1 to {Environment.ProcessorCount} (this computer's), or auto.");
+            if (name == "memory" && limit is { } mb && (mb < 512 || mb > Native.TotalMemoryMb)) throw new UserError($"Memory: from 512m to this computer's {Sizes.Gb(Native.TotalMemoryMb)}, or auto.");
+            Settings.SetLimit(config, name, limit);
+            var now = MachineSettings.Chosen(config);
+            Console.WriteLine($"The work container may use {(name == "memory" ? Sizes.Gb(Sizes.MemoryMb(now)) + " of memory" : Sizes.Cpus(now) + " CPUs")}{(limit is null ? " (automatic)" : "")}. The running connector applies it within seconds (after running jobs end; the container is recreated).");
             return;
         }
         bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
@@ -310,6 +323,17 @@ public static class Cli
             default:
                 throw new UserError(usage);
         }
+    }
+
+    /// <summary>"8g", "8gb", "512m", "2048" (MB) in MB.</summary>
+    internal static long ParseMemoryMb(string text)
+    {
+        var t = text.Trim().ToLowerInvariant().TrimEnd('b');
+        var factor = t.EndsWith('g') ? 1024 : 1;
+        t = t.TrimEnd('g', 'm');
+        return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
+            ? (long)Math.Round(v * factor)
+            : throw new UserError("Memory: a size like 8g or 512m, or auto.");
     }
 
     /// <summary>msc deny, from before msc 0.24: msc set &lt;kind&gt; off; deny shell meant "back to the container".</summary>
@@ -395,6 +419,8 @@ public static class Cli
         Console.WriteLine($"Server:    {config.Server}");
         Console.WriteLine($"Folder:    {Paths.WorkspaceDir(config.Name)}");
         Console.WriteLine($"Settings:  {settings}");
+        var state = ConnectorState.Load();
+        Console.WriteLine($"Size:      {(state is { IsFresh: true, Sizes: { } line } && state.MachineId == config.MachineId ? line : Sizes.Describe(settings, null))}");
         Console.WriteLine($"Shares:    {(config.Shares.Count == 0 ? "none" : string.Join(", ", config.Shares.Select(s => s.Name + (s.Write ? " (rw)" : ""))))}");
         var service = await Service.Status();
         Console.WriteLine($"Service:   {service.Kind}: {service.Detail}");

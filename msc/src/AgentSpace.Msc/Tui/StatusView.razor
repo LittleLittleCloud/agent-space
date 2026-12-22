@@ -39,6 +39,7 @@
             <Field Label="Mode" Value="@(settings.IsHost ? "host · directly on this computer" : "container · everything in the work container")" />
             <Action Label="@(settings.IsHost ? "Switch to container" : "Switch to host")" OnClick="@(() => SwitchMode(settings.IsHost ? Modes.Container : Modes.Host))" />
         </Columns>
+        <Field Label="Size" Value="@(state is { IsFresh: true, Sizes: { } sizes } ? sizes : Sizes.Describe(settings, null))" />
         @if (settings.IsHost)
         {
             @foreach (var kind in new[] { Grants.Shell, Grants.Computer, Grants.Browser })

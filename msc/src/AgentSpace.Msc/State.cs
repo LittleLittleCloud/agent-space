@@ -22,6 +22,8 @@ public sealed class ConnectorState
     [JsonPropertyName("settings")] public MachineSettings? Settings { get; set; }
     [JsonPropertyName("pendingSettings")] public bool PendingSettings { get; set; }
     [JsonPropertyName("runningJobs")] public int RunningJobs { get; set; }
+    /// <summary>What the space may use and the disk the machine takes, one line (Sizes.Describe).</summary>
+    [JsonPropertyName("sizes")] public string? Sizes { get; set; }
     /// <summary>When the space last used computer or browser use (the TUI shows "being controlled").</summary>
     [JsonPropertyName("lastComputerUse")] public long? LastComputerUse { get; set; }
     [JsonPropertyName("lastBrowserUse")] public long? LastBrowserUse { get; set; }
