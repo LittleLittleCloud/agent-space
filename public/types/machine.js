@@ -297,15 +297,17 @@ function renderDesktop(ctx) {
   const canControl = you.role === "owner" || you.role === "admin";
   root.innerHTML = `<div class="stack" style="max-width:1320px">
     <div class="page-head"><div><h1 id="d-title">${mh("desktop")}</h1><p class="sub">${mh("desktopIntro")}</p></div>
-      <div class="row" style="flex:none;gap:8px">
+      <div class="row" style="flex:0 1 auto;gap:8px;flex-wrap:wrap">
         <span class="small muted" id="d-state" role="status">${mh("desktopConnecting")}</span>
         ${canControl ? `<button type="button" class="btn sm" id="d-control" hidden>${mh("desktopTakeOver")}</button>` : ""}
+        ${canControl ? `<button type="button" class="btn sm secondary" id="d-kbd-open" hidden disabled>${mh("desktopKeyboard")}</button>` : ""}
         <button type="button" class="btn sm secondary" id="d-sound" aria-pressed="false">${mh("desktopSoundOn")}</button>
         <button type="button" class="btn sm secondary" id="d-clip-toggle" aria-expanded="false" aria-controls="d-clip-panel">${mh("desktopClipboard")}</button>
         <button type="button" class="btn sm secondary" id="d-full">${mh("desktopFullscreen")}</button>
         <button type="button" class="btn sm secondary" id="d-again" hidden>${mh("desktopReconnect")}</button>
       </div></div>
-    <section class="card flush" style="overflow:hidden"><div id="d-screen" style="width:100%;aspect-ratio:16/10;background:#111"></div></section>
+    <section class="card flush" style="overflow:hidden;position:relative"><div id="d-screen" style="width:100%;aspect-ratio:16/10;background:#111"></div>
+      ${canControl ? `<input id="d-kbd" type="text" aria-label="${mh("desktopKeyboard")}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="enter" style="position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px">` : ""}</section>
     <section class="card stack" id="d-clip-panel" hidden>
       <label class="small muted" for="d-clip">${mh("desktopClipboardHint")}</label>
       <textarea id="d-clip" rows="4" style="width:100%;font-family:var(--mono, monospace)"></textarea>
@@ -336,6 +338,37 @@ function renderDesktop(ctx) {
     channel?.control({ audio: on });
   };
 
+  // The phone keyboard (touch screens: a canvas never brings it up). A hidden input holds what was typed; each
+  // change is sent as the difference to the last one: backspaces for what went, key presses for what came. Text
+  // still being composed (an input method) goes once it's done. The input starts with a few spaces, so a
+  // backspace on an empty line still registers.
+  const kbdButton = $("#d-kbd-open");
+  const kbd = $("#d-kbd");
+  const KBD_SEED = "        ";
+  let kbdLast = KBD_SEED;
+  let keysyms = null;
+  const KEY = { backspace: 0xff08, enter: 0xff0d, tab: 0xff09 };
+  if (kbdButton && matchMedia("(pointer: coarse)").matches) kbdButton.hidden = false;
+  const kbdReset = () => {
+    kbd.value = KBD_SEED;
+    kbdLast = KBD_SEED;
+    kbd.setSelectionRange(KBD_SEED.length, KBD_SEED.length);
+  };
+  const kbdSync = () => {
+    if (!rfb || !controlling || !keysyms) return kbdReset();
+    const now = kbd.value;
+    let same = 0;
+    while (same < now.length && same < kbdLast.length && now[same] === kbdLast[same]) same++;
+    for (let i = [...kbdLast.slice(same)].length; i > 0; i--) rfb.sendKey(KEY.backspace, "Backspace");
+    for (const char of now.slice(same)) {
+      if (char === "\n") rfb.sendKey(KEY.enter, "Enter");
+      else if (char === "\t") rfb.sendKey(KEY.tab, "Tab");
+      else rfb.sendKey(keysyms.lookup(char.codePointAt(0)), null);
+    }
+    kbdLast = now;
+    if (now.length < 4 || now.length > 64) kbdReset();
+  };
+
   // While you have the mouse and keyboard, what you copied on this computer goes along when you click the screen
   // (if the browser already allows reading the clipboard; otherwise, use the panel).
   const offerClipboard = async () => {
@@ -358,6 +391,8 @@ function renderDesktop(ctx) {
     if (rfb) rfb.viewOnly = !on;
     if (controlButton) controlButton.textContent = on ? m("desktopHandBack") : m("desktopTakeOver");
     if (clipSend) clipSend.disabled = !on;
+    if (kbdButton) kbdButton.disabled = !on;
+    if (!on) kbd?.blur();
     state.textContent = on ? m("desktopControlling") : m("desktopWatching");
     // Without scrolling the page: the canvas fills it.
     if (on) rfb?.focus({ preventScroll: true });
@@ -374,6 +409,7 @@ function renderDesktop(ctx) {
       if (!machine.host?.desktop) throw new Error(m("desktopNone"));
       session = await api(`/api/spaces/${spaceId}/machines/${machineId}/desktop`, { method: "POST", body: {} });
       const { default: RFB } = await import("/machine/novnc/core/rfb.js");
+      keysyms ??= (await import("/machine/novnc/core/input/keysymdef.js")).default;
       const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${session.socket}`;
       // The ticket travels as a subprotocol, not in the URL.
       channel = new DeskChannel(url, ["binary", session.token], (pcm) => speaker.play(pcm));
@@ -398,6 +434,7 @@ function renderDesktop(ctx) {
         channel = null;
         controlling = false;
         if (clipSend) clipSend.disabled = true;
+        if (kbdButton) kbdButton.disabled = true;
         if (controlButton) {
           controlButton.hidden = true;
           controlButton.textContent = m("desktopTakeOver");
@@ -436,6 +473,21 @@ function renderDesktop(ctx) {
     rfb.focus({ preventScroll: true });
   });
   $("#d-screen").addEventListener("pointerdown", () => offerClipboard());
+  kbdButton?.addEventListener("click", () => {
+    kbdReset();
+    kbd.focus({ preventScroll: true });
+  });
+  kbd?.addEventListener("input", (event) => {
+    if (!event.isComposing) kbdSync();
+  });
+  kbd?.addEventListener("compositionend", () => kbdSync());
+  kbd?.addEventListener("keydown", (event) => {
+    // Enter doesn't change an input's value: send it here.
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      if (rfb && controlling) rfb.sendKey(KEY.enter, "Enter");
+    }
+  });
   $("#d-full").addEventListener("click", () => $("#d-screen").requestFullscreen?.().catch(() => {}));
   $("#d-again").addEventListener("click", () => connect());
   // Leaving the page closes the session (and hands back the mouse and keyboard).
