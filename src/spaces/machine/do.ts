@@ -336,12 +336,12 @@ export class MachineDO extends DurableObject<Env> {
     // Computer and browser use, while the person at the computer has them on (msc sends hello again on each change).
     if (info?.computer === "host" || info?.computer === "vm" || info?.computer === "container") clean.computer = info.computer;
     if (info?.browser === "host" || info?.browser === "vm" || info?.browser === "container") clean.browser = info.browser;
-    // The remote desktop: the desktop in the work container (msc set desktop on).
+    // The remote desktop: the desktop in the work container (container mode).
     if (info?.desktop === "container") clean.desktop = "container";
     if (Array.isArray(info?.backends)) {
       clean.backends = info.backends.filter((b) => typeof b === "string" && /^[a-z0-9-]{1,20}$/.test(b)).slice(0, 10);
     }
-    // msc 0.13+ reports the settings chosen at the computer (msc set, msc allow shell); the space only shows them.
+    // msc 0.13+ reports the settings chosen at the computer (msc set); the space only shows them.
     const reported = machineSettingsSchema.safeParse(info?.settings);
     if (reported.success && Object.keys(reported.data).length) {
       const settings = mergeSettings(DEFAULT_MACHINE_SETTINGS, reported.data);

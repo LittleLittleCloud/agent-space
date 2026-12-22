@@ -1,4 +1,4 @@
-// msc browser, inside the desktop container with Chrome (msc set browser on): reads one JSON action on stdin,
+// msc browser, inside the work container (container mode; Chrome mounted from the computer): reads one JSON action on stdin,
 // drives Chrome over the DevTools protocol (CDP, on 127.0.0.1 inside the container only) and prints one JSON line.
 // Chrome runs on the container's desktop, so what the agent does shows on the remote desktop, and a person can
 // take over there (signing in, a captcha). It starts on first use and keeps running with the desktop; its
@@ -16,7 +16,8 @@ namespace AgentSpace.Msc;
 public static class CdpBrowser
 {
     public const int Port = 9222;
-    public const string ChromePath = "/opt/chrome/chrome";
+    /// <summary>Chrome from this computer's cache (Chrome.cs), mounted read-only by msc.</summary>
+    public static string ChromePath => $"{Chrome.MountPath}/{Chrome.Version}/chrome";
     private const string StateFile = "/tmp/agentspace-browser-page";
     private const string Display = "/tmp/.X11-unix/X1";
     private const int MaxSnapshotChars = 60_000;
@@ -48,7 +49,7 @@ public static class CdpBrowser
         var action = (string?)p["action"] ?? "";
         if (action == "status")
             return new JsonObject { ["installed"] = File.Exists(ChromePath), ["running"] = await Version() is not null };
-        if (!File.Exists(ChromePath)) throw new JobError("unsupported", "There is no Chrome in this container (msc set browser on, at the computer).");
+        if (!File.Exists(ChromePath)) throw new JobError("unavailable", $"Chrome {Chrome.Version} isn't in this container yet: msc downloads it on the computer the first time the browser is used. Try again in a minute.");
 
         await EnsureChrome();
         await using var page = await Page.Open(create: action is "open" or "goto");

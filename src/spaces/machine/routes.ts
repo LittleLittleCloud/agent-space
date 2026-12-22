@@ -250,9 +250,9 @@ machineApi.patch("/spaces/:spaceId/machines/:machineId", async (c) => {
   requireAdmin(actor.role);
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
   const body = await c.req.json().catch(() => ({}));
-  // Network, GPU and where commands run are chosen at the computer (msc set, msc allow shell); the space only shows them.
+  // Network, GPU and where commands run are chosen at the computer (msc set); the space only shows them.
   if (body && typeof body === "object" && "settings" in body) {
-    throw new SpaceError("invalid_input", "A computer's settings are chosen at that computer: msc set network on|off, msc set gpu on|off, msc allow shell.");
+    throw new SpaceError("invalid_input", "A computer's settings are chosen at that computer: msc set mode container|host, msc set network|gpu on|off (container mode), msc set shell|computer|browser on|off (host mode).");
   }
   const parsed = z.object({ name: nameInput.optional() }).safeParse(body);
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
@@ -269,7 +269,7 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/desktop", async (c) => {
   const row = await loadMachine(c.env, space.id, c.req.param("machineId"));
   const host = row.hostInfo ? (JSON.parse(row.hostInfo) as HostInfo) : null;
   if (host?.desktop !== "container") {
-    throw new SpaceError("unavailable", "This computer has no remote desktop. The person at the computer turns it on with: msc set desktop on (Docker backend).");
+    throw new SpaceError("unavailable", "This computer has no remote desktop. It comes with container mode (msc set mode container at the computer; needs Docker and msc 0.24+).");
   }
   const mode = hasRole(actor.role, "admin") ? "control" : "view";
   const ticket = await machineStub(c.env, row.id).desktopTicket({ userId: actor.userId, displayName: actor.displayName, via: "Web", mode, spaceId: space.id, machineId: row.id });

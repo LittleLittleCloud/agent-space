@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.27.0",
+    date: "2026-12-22",
+    notes: {
+      en: [
+        "Machine Space (msc 0.24): each computer has one mode, chosen there with msc set mode container|host. Container mode (the default) has everything in the work container: commands, a desktop for computer use that members can watch as a remote desktop, and Chrome for browser use, with no separate switches; Chrome downloads the first time the browser is used. Host mode works directly on the computer (for a VM or a dedicated computer), and shell, computer and browser are each turned on there: msc set shell|computer|browser on. With shell off, it runs no commands and only lends its screen or browser.",
+        "Existing computers keep working: one that ran commands directly (msc allow shell) is in host mode, every other one in container mode. msc allow, msc deny and msc set desktop still work and say what they are now.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.24）：每台电脑只有一个模式，在电脑上用 msc set mode container|host 选择。容器模式（默认）里所有东西都在工作容器里：运行命令、给电脑操作用的桌面（成员可以通过远程桌面观看），以及给浏览器操作用的 Chrome，不再需要分别打开；Chrome 在第一次用浏览器时下载。主机模式直接在电脑上工作（适合虚拟机或专用电脑），shell、电脑操作和浏览器在电脑上分别打开：msc set shell|computer|browser on。shell 关着时，这台电脑不运行命令，只借出屏幕或浏览器。",
+        "已有的电脑照常工作：原来直接运行命令的（msc allow shell）会是主机模式，其他的都是容器模式。msc allow、msc deny 和 msc set desktop 仍然可用，会提示现在对应的命令。",
+      ],
+    },
+  },
+  {
     version: "v0.26.4",
     date: "2026-12-22",
     notes: {

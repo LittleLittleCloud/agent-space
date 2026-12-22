@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace AgentSpace.Msc.Tests;
 
-/// <summary>The host backend: commands directly on the computer, only while msc allow shell is on; msc jobrun writes the job files.</summary>
+/// <summary>The host backend (host mode): commands directly on the computer, only while shell is on; msc jobrun writes the job files.</summary>
 [Collection("agent-space home")]
 public class HostBackendTests
 {
@@ -21,13 +21,16 @@ public class HostBackendTests
     private static JsonObject Meta(string dir) => (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "meta.json")))!;
 
     [Fact]
-    public async Task OffUntilTheShellIsAllowedHere()
+    public async Task RunsNoCommandsUntilTheShellIsTurnedOnHere()
     {
         Grants.Set(Grants.Shell, null);
-        var off = await Assert.ThrowsAsync<UserError>(() => HostBackend.Instance.Ensure(Config, new MachineSettings { Backend = "host" }));
-        Assert.Contains("msc allow shell", off.Message);
+        var host = new MachineSettings { Mode = Modes.Host };
+        // Host mode with shell off is a working state (computer or browser only), not an error.
+        Assert.False(await HostBackend.Instance.Ensure(Config, host));
         Assert.False(await HostBackend.Instance.IsRunning(Config));
-        Assert.False((await HostBackend.Instance.StartJob(Config, "j", Path.GetTempPath(), "true")).Ok);
+        var off = await HostBackend.Instance.StartJob(Config, "j", Path.GetTempPath(), "true");
+        Assert.False(off.Ok);
+        Assert.Contains("msc set shell on", HostBackend.OffMessage);
 
         Grants.Set(Grants.Shell, new Grant("another-machine", Jobs.Now, null));
         Assert.False(await HostBackend.Instance.IsRunning(Config));
@@ -36,8 +39,8 @@ public class HostBackendTests
         try
         {
             Assert.True(await HostBackend.Instance.IsRunning(Config));
-            Assert.False(await HostBackend.Instance.Ensure(Config, new MachineSettings { Backend = "host" }));
-            Assert.Same(HostBackend.Instance, Backends.For("host"));
+            Assert.False(await HostBackend.Instance.Ensure(Config, host));
+            Assert.Same(HostBackend.Instance, Backends.For(host));
             Assert.Contains("host", Backends.Supported);
         }
         finally

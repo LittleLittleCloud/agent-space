@@ -1,4 +1,4 @@
-// The desktop in the work container (msc set desktop on): computer use through `msc desktop` inside it, and the
+// The desktop in the work container (container mode): computer use through `msc desktop` inside it, and the
 // remote desktop's stream, relayed by the machine's Durable Object to the viewer's browser (see
 // src/spaces/machine/desktop-relay.ts): VNC through `docker exec -i … socat` to the container's loopback, and,
 // while the viewer has the sound on, audio recorded with `docker exec … parec` from the desktop's sound server.
@@ -94,7 +94,7 @@ public sealed class ContainerComputer(string machineId) : IComputerUse
         }
         catch (Exception error)
         {
-            return [Check.Fail("computer", "Computer use", $"The container's desktop doesn't answer: {error.Message}", "Restart the service (msc restart); if it persists, turn the desktop off and on: msc set desktop off, then on.")];
+            return [Check.Fail("computer", "Computer use", $"The container's desktop doesn't answer: {error.Message}", "Restart the service (msc restart); the desktop's logs are in the container's /tmp/desktop.")];
         }
     }
 

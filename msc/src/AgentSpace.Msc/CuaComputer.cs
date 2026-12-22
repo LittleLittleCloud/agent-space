@@ -47,7 +47,7 @@ public sealed class CuaComputer : IComputerUse
     /// <summary>Tests and a computer-server run by hand: MSC_CUA_URL points at it and msc starts nothing.</summary>
     private static string? ExternalUrl => Environment.GetEnvironmentVariable("MSC_CUA_URL") is { Length: > 0 } url ? url.TrimEnd('/') : null;
 
-    /// <summary>Creates the venv and installs computer-server (msc allow computer runs this; it downloads ~100 MB).</summary>
+    /// <summary>Creates the venv and installs computer-server (msc set computer on, in host mode, runs this; it downloads ~100 MB).</summary>
     public static async Task Install(Action<string> progress)
     {
         if (ExternalUrl is not null) return;
@@ -81,7 +81,7 @@ public sealed class CuaComputer : IComputerUse
         try
         {
             if (process is { HasExited: false } && baseUrl is not null) return baseUrl;
-            if (!Installed) throw new JobError("computer", "cua's computer-server is not installed on this computer. The owner runs there: msc allow computer");
+            if (!Installed) throw new JobError("computer", "cua's computer-server is not installed on this computer. The owner runs there: msc set computer on");
             var port = FreePort();
             var info = new ProcessStartInfo(Python) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var arg in new[] { "-m", "computer_server", "--host", "127.0.0.1", "--port", port.ToString(), "--log-level", "warning" })
@@ -385,7 +385,7 @@ public sealed class CuaComputer : IComputerUse
         }
         if (!Installed)
         {
-            checks.Add(Check.Fail("computer", "Computer use", $"Allowed, but computer-server is not installed in {VenvDir}.", "Run: msc allow computer (installs it; needs uv)."));
+            checks.Add(Check.Fail("computer", "Computer use", $"Allowed, but computer-server is not installed in {VenvDir}.", "Run: msc set computer on (installs it; needs uv)."));
             return checks;
         }
         checks.Add(Check.Ok("computer", "Computer use", process is { HasExited: false } ? $"computer-server running on {baseUrl}" : "computer-server installed; starts on the first call"));

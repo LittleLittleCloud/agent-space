@@ -34,13 +34,14 @@ function machineCard(machine, canManage, connector) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
-  // Settings are chosen at the computer (msc set, msc allow shell) and reported by msc; the card only shows them.
+  // Settings are chosen at the computer (msc set) and reported by msc; the card only shows them.
   const settings = machine.host?.settings ?? machine.settings;
   const direct = settings.backend === "host";
   const windows = /windows/i.test(machine.host?.os ?? "");
   const chip = (title, value, on = false) => `<span class="chip${on ? " ok" : ""}">${title} <strong>${value}</strong></span>`;
   const toggle = (title, on) => chip(title, mh(on ? "on" : "off"), on);
-  // Computer and browser use: turned on only at the computer (msc allow computer|browser); msc reports them.
+  // Computer and browser use: always in the container in container mode; in host mode turned on only at the
+  // computer (msc set computer|browser on). msc reports where.
   // Connectors before computer use existed (0.10) or before the native msc can't say: shown as unknown, not off.
   const knowsCapabilities = Boolean(machine.host?.backends) && !olderVersion(machine.host?.connectorVersion, "0.10.0");
   const capability = (title, where) =>
@@ -53,7 +54,10 @@ function machineCard(machine, canManage, connector) {
           : where === "host" ? chip(title, mh("onHere"), true) : toggle(title, false);
   const chips = machine.paired
     ? [
-        chip(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer")),
+        // Host mode with shell off (msc 0.24+) runs no commands: it lends only its screen or browser.
+        direct && settings.shell === false
+          ? chip(mh("commands"), mh("commandsOff"))
+          : chip(mh("commands"), direct ? mh(windows ? "commandsDirectPwsh" : "commandsDirect") : mh("commandsContainer")),
         ...(direct ? [] : [toggle(mh("network"), settings.network), toggle(mh("gpu"), settings.gpu)]),
         ...(machine.host ? [capability(mh("computerUse"), machine.host.computer), capability(mh("browserUse"), machine.host.browser)] : []),
         ...(machine.host?.desktop ? [chip(mh("desktop"), mh("onInContainer"), true)] : []),
@@ -71,7 +75,7 @@ function machineCard(machine, canManage, connector) {
         && `${mh("updateAvailable", { version: connector.latestVersion })} <code>${esc(connector.command)} update</code>`,
   ].filter(Boolean);
   const removeLabel = esc(`${m("remove")} ${machine.name}`);
-  // The remote desktop: every member may watch (msc set desktop on at the computer).
+  // The remote desktop: every member may watch (container mode).
   const desktop = machine.online && machine.host?.desktop
     ? `<a class="btn sm secondary" href="/spaces/${esc(spaceIdOf())}/desktop?machine=${esc(machine.id)}">${mh("openDesktop")}</a>`
     : "";

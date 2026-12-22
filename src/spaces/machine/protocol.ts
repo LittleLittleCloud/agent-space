@@ -26,17 +26,21 @@ export type MachineMethod = "status" | "exec" | "exec_output" | "exec_kill" | "p
 /**
  * Where a machine's commands run: "docker" (a sandboxed container, the default) or "host" (directly on the
  * computer, for a VM or a dedicated computer; works only while the person at the computer allows it with
- * msc allow shell). "host-sandbox" is planned (issue #78). The connector reports the backends it supports
+ * msc set mode host). "host-sandbox" is planned (issue #78). The connector reports the backends it supports
  * in hello (HostInfo.backends).
  */
 export const MACHINE_BACKENDS = ["docker", "host"] as const;
 export type MachineBackend = (typeof MACHINE_BACKENDS)[number];
 
 /**
- * desktop: a desktop in the work container (msc set desktop on), for computer use and the remote desktop; docker backend only.
+ * desktop: a desktop in the work container, for computer use and the remote desktop; container mode (always, msc 0.24+).
  * browser: Chrome on that desktop for the browser tool (msc set browser on; reported only while the desktop is on too).
  */
-export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend; desktop: boolean; browser: boolean };
+/**
+ * backend: docker (container mode) or host (host mode). desktop/browser: the container has them (always in container
+ * mode since msc 0.24). shell: whether host mode runs commands (msc 0.24+; absent before, when host meant it did).
+ */
+export type MachineSettings = { network: boolean; gpu: boolean; backend: MachineBackend; desktop: boolean; browser: boolean; shell?: boolean };
 export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { network: true, gpu: false, backend: "docker", desktop: false, browser: false };
 
 /** Who asked for a job; the connector keeps it with the job and echoes it in job_finished. */
@@ -56,8 +60,8 @@ export type HostInfo = {
   backends?: string[];
   /**
    * Set only while computer / browser use is available: "host" when it acts on the computer itself
-   * (the person there turned it on with msc allow), "vm" when it acts inside the machine's VM,
-   * "container" for the desktop in the work container (msc set desktop on; the browser: msc set browser on, msc 0.23+).
+   * (host mode: the person there turned it on with msc set computer|browser on), "vm" when it acts inside the machine's VM,
+   * "container" for the desktop and Chrome in the work container (container mode).
    */
   computer?: "host" | "vm" | "container";
   browser?: "host" | "vm" | "container";

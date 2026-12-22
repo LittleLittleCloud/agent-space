@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the desktop inside the work container, idempotently (the container's command runs it, and msc runs it
+# Starts the desktop inside the work container, idempotently (msc runs it on the first computer or browser action, and
 # again before each remote desktop session, which restarts whatever stopped): Xvnc on :1 (1280x800) serving
 # VNC for control on loopback 5900, jwm, x11vnc view-only on loopback 5901, and PulseAudio with one virtual
 # output ("desk") on /tmp/pulse/native. Logs go to /tmp/desktop/*.log.

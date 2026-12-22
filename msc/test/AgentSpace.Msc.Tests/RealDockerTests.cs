@@ -90,7 +90,7 @@ public class RealDockerTests
             Directory.CreateDirectory(Paths.JobsDir);
             Directory.CreateDirectory(Paths.WorkspaceDir(config.Name));
             // Network off: the desktop needs none.
-            await backend.Ensure(config, new MachineSettings { Network = false, Desktop = true }, _ => { });
+            await backend.Ensure(config, new MachineSettings { Mode = Modes.Container, Network = false }, _ => { });
             Assert.Equal("container", backend.Desktop);
             var computer = Assert.IsType<ContainerComputer>(backend.Computer);
             Assert.Equal("container", computer.Where);
@@ -164,7 +164,9 @@ public class RealDockerTests
             Directory.CreateDirectory(Paths.JobsDir);
             Directory.CreateDirectory(Paths.WorkspaceDir(config.Name));
             // Network off: the pages are data: URLs.
-            await backend.Ensure(config, new MachineSettings { Network = false, Desktop = true, Browser = true }, _ => { });
+            await backend.Ensure(config, new MachineSettings { Mode = Modes.Container, Network = false }, _ => { });
+            // Chrome arrives after the container started (downloaded here on first use, mounted read-only): no recreate.
+            await Chrome.Ensure(await Docker.Arch());
             var browser = Assert.IsType<ContainerBrowser>(backend.Browser);
             Assert.Equal("container", browser.Where);
 

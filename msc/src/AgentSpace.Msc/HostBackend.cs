@@ -1,7 +1,7 @@
 // The "host" backend: commands run directly on the computer as the user msc runs as, with no container.
-// Meant for a VM or a dedicated computer, where the machine itself is the sandbox. Like computer use it is
-// off until the person at the computer runs msc allow shell (the space can choose the backend, never the
-// grant). Jobs use the same files as in the container (meta.json + out in ~/.agent-space/jobs/<id>),
+// Meant for a VM or a dedicated computer, where the machine itself is the sandbox (host mode). Like computer
+// use it is off until the person at the computer runs msc set shell on (the space can never turn it on), and
+// while off the computer runs no commands. Jobs use the same files as in the container (meta.json + out in ~/.agent-space/jobs/<id>),
 // written by msc jobrun instead of jobrun.py, so Jobs, the protocol and the server stay the same.
 // Commands are bash on macOS and Linux and PowerShell 7 (pwsh) on Windows.
 using System.Diagnostics;
@@ -25,11 +25,11 @@ public sealed class HostBackend : IExecutionBackend
     private static bool Allowed(ConnectorConfig config) => Grants.Active(Grants.Shell, config.MachineId) is not null;
 
     public static string OffMessage =>
-        "Running commands directly on this computer is off. Only the person at the computer can turn it on, with: msc allow shell (meant for a VM or a dedicated computer).";
+        "This computer doesn't run commands: it is in host mode with shell off. Only the person at the computer can turn it on, with: msc set shell on (meant for a VM or a dedicated computer).";
 
+    /// <summary>Nothing to start: with shell off the computer simply runs no commands (exec says so).</summary>
     public Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null)
     {
-        if (!Allowed(config)) throw new UserError(OffMessage);
         Directory.CreateDirectory(Workspace);
         return Task.FromResult(false);
     }
@@ -91,7 +91,7 @@ public sealed class HostBackend : IExecutionBackend
         {
             Allowed(config)
                 ? Check.Ok("host", "Commands", $"Run directly on this computer as {Environment.UserName}, starting in {Workspace}")
-                : Check.Fail("host", "Commands", "The space runs commands directly on this computer, but that is off here.", "In a VM or on a dedicated computer: msc allow shell. Otherwise choose Docker for this computer on the space page."),
+                : Check.Ok("host", "Commands", "Off: this computer runs no commands (host mode, shell off). To turn them on: msc set shell on; to run them in a container instead: msc set mode container"),
         };
         if (OperatingSystem.IsWindows())
         {

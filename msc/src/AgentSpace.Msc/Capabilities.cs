@@ -1,7 +1,7 @@
-// Computer use and browser use: optional abilities next to exec. A backend offers them where its
-// environment has a desktop (a VM, later); until the VM and host-sandbox backends exist, msc offers
-// them on the host itself, and only after the person at the computer allowed it there
-// (msc allow computer|browser, or the TUI). The space can never turn them on.
+// Computer use and browser use, next to exec. The mode decides where they act: in container mode the work
+// container's own desktop and Chrome (always there); in host mode this computer's own screen (cua) and ego lite,
+// each only after the person at the computer turned it on there (msc set computer|browser on, or the TUI). The
+// space can never turn them on. One never stands in for the other.
 using System.Text.Json.Nodes;
 
 namespace AgentSpace.Msc;
@@ -54,7 +54,7 @@ public interface IBrowserUse
     Task<List<Check>> Diagnose();
 }
 
-/// <summary>What the person at the computer allowed, in ~/.agent-space/local.json. Never synced to the server.</summary>
+/// <summary>Host mode's switches the person at the computer turned on, in ~/.agent-space/local.json. Never synced to the server.</summary>
 public sealed record Grant(string MachineId, long GrantedAt, long? Until)
 {
     public bool Active(string machineId, long now) => MachineId == machineId && (Until is null || Until > now);
@@ -64,7 +64,7 @@ public static class Grants
 {
     public const string Computer = "computer";
     public const string Browser = "browser";
-    /// <summary>Commands run directly on this computer (the host backend), with no container. For VMs and dedicated computers.</summary>
+    /// <summary>Host mode: commands run directly on this computer, with no container. For VMs and dedicated computers.</summary>
     public const string Shell = "shell";
     public static readonly string[] Kinds = [Computer, Browser, Shell];
 
@@ -72,7 +72,7 @@ public static class Grants
     {
         Computer => "Computer use",
         Browser => "Browser use",
-        _ => "Running commands directly on this computer",
+        _ => "Shell (commands on this computer)",
     };
 
     public static string File => Path.Combine(Paths.Home, "local.json");
@@ -116,19 +116,21 @@ public static class Grants
 }
 
 /// <summary>
-/// Picks who serves computer and browser calls: the backend when it has a desktop, else the host
-/// when the person allowed it. Remembers when each was last used, for the TUI's "being controlled" line.
+/// Picks who serves computer and browser calls: the container in container mode, this computer in host mode when
+/// the person turned it on. Remembers when each was last used, for the TUI's "being controlled" line.
 /// </summary>
 public static class Capabilities
 {
     private static long lastComputerUse;
     private static long lastBrowserUse;
 
+    private static bool OnHost(IExecutionBackend backend) => backend.Id == HostBackend.Name;
+
     public static IComputerUse? Computer(IExecutionBackend backend, ConnectorConfig config) =>
-        backend.Computer ?? (Grants.Active(Grants.Computer, config.MachineId) is not null ? CuaComputer.Host : null);
+        OnHost(backend) ? (Grants.Active(Grants.Computer, config.MachineId) is not null ? CuaComputer.Host : null) : backend.Computer;
 
     public static IBrowserUse? Browser(IExecutionBackend backend, ConnectorConfig config) =>
-        backend.Browser ?? (Grants.Active(Grants.Browser, config.MachineId) is not null ? EgoBrowser.ForMachine(config) : null);
+        OnHost(backend) ? (Grants.Active(Grants.Browser, config.MachineId) is not null ? EgoBrowser.ForMachine(config) : null) : backend.Browser;
 
     /// <summary>Facts for hello: what the space may call and where it acts.</summary>
     public static void Describe(JsonObject info, IExecutionBackend backend, ConnectorConfig config)
@@ -141,8 +143,13 @@ public static class Capabilities
     public static long LastComputerUse => Interlocked.Read(ref lastComputerUse);
     public static long LastBrowserUse => Interlocked.Read(ref lastBrowserUse);
 
-    private static JobError Off(string kind) => new("unsupported",
-        $"{(kind == Grants.Computer ? "Computer" : "Browser")} use is off on this computer. Only the person at the computer can turn it on, with: msc allow {kind} (or in the msc terminal UI).");
+    private static JobError Off(IExecutionBackend backend, string kind)
+    {
+        var what = kind == Grants.Computer ? "Computer" : "Browser";
+        return OnHost(backend)
+            ? new("unsupported", $"{what} use is off on this computer (host mode). Only the person at the computer can turn it on, with: msc set {kind} on (or in the msc terminal UI).")
+            : new("unavailable", $"{what} use runs in this computer's work container, which isn't ready yet; status shows why.");
+    }
 
     private static int Int(JsonObject p, string name) => (int?)p[name] ?? throw new JobError("invalid_input", $"{name} is required.");
     private static string Str(JsonObject p, string name) => (string?)p[name] is { Length: > 0 } s ? s : throw new JobError("invalid_input", $"{name} is required.");
@@ -157,7 +164,7 @@ public static class Capabilities
     /// <summary>The `computer` method: { action, x, y, toX, toY, button, count, dx, dy, text, keys }.</summary>
     public static async Task<JsonObject> HandleComputer(IExecutionBackend backend, ConnectorConfig config, JsonObject p)
     {
-        var computer = Computer(backend, config) ?? throw Off(Grants.Computer);
+        var computer = Computer(backend, config) ?? throw Off(backend, Grants.Computer);
         var action = (string?)p["action"] ?? "";
         Interlocked.Exchange(ref lastComputerUse, Jobs.Now);
         Log.Write($"computer: {action}{((string?)p["actor"]?["displayName"] is { } by ? $" by {by}" : "")}");
@@ -202,7 +209,7 @@ public static class Capabilities
     /// <summary>The `browser` method: { action, url, target, value, selector, timeoutMs, full, expression }.</summary>
     public static async Task<JsonObject> HandleBrowser(IExecutionBackend backend, ConnectorConfig config, JsonObject p)
     {
-        var browser = Browser(backend, config) ?? throw Off(Grants.Browser);
+        var browser = Browser(backend, config) ?? throw Off(backend, Grants.Browser);
         var action = (string?)p["action"] ?? "";
         Interlocked.Exchange(ref lastBrowserUse, Jobs.Now);
         Log.Write($"browser: {action}{((string?)p["actor"]?["displayName"] is { } by ? $" by {by}" : "")}");
@@ -222,9 +229,13 @@ public static class Capabilities
         };
     }
 
-    /// <summary>Turns one on for this pairing after preparing it (installs computer-server; checks ego lite is there).</summary>
+    /// <summary>Turns one of host mode's switches on for this pairing after preparing it (installs computer-server; checks ego lite and pwsh are there).</summary>
     public static async Task Allow(string kind, ConnectorConfig config, long? until, Action<string> progress)
     {
+        if (MachineSettings.Chosen(config).Mode != Modes.Host)
+            throw new UserError(kind == Grants.Shell
+                ? "In container mode, commands always run in the work container. To run them directly on this computer: msc set mode host, then msc set shell on."
+                : $"In container mode, {(kind == Grants.Computer ? "computer" : "browser")} use is always on, inside the work container. To use this computer's own {(kind == Grants.Computer ? "screen" : "browser and logins")}: msc set mode host, then msc set {kind} on.");
         if (kind == Grants.Computer)
         {
             await CuaComputer.Install(progress);
@@ -240,25 +251,29 @@ public static class Capabilities
         Grants.Set(kind, new Grant(config.MachineId, Jobs.Now, until));
     }
 
-    /// <summary>Checks for doctor: only for what is turned on.</summary>
+    /// <summary>Checks for doctor: the container's desktop and browser, or in host mode what is turned on.</summary>
     public static async Task<List<Check>> Diagnose(IExecutionBackend backend, ConnectorConfig config)
     {
         var checks = new List<Check>();
+        if (!OnHost(backend))
+        {
+            if (backend.Computer is { } bc) checks.AddRange(await bc.Diagnose());
+            if (backend.Browser is { } bb) checks.AddRange(await bb.Diagnose());
+            return checks;
+        }
         var computerGrant = Grants.Get(Grants.Computer);
-        if (backend.Computer is { } bc) checks.AddRange(await bc.Diagnose());
-        else if (computerGrant is not null)
+        if (computerGrant is not null)
         {
             if (!computerGrant.Active(config.MachineId, Jobs.Now))
-                checks.Add(Check.Warn("computer", "Computer use", "The permission expired or belongs to an earlier pairing.", "Run: msc allow computer (or msc deny computer)."));
+                checks.Add(Check.Warn("computer", "Computer use", "It was on for a while and that time is up, or it belongs to an earlier pairing.", "Run: msc set computer on (or msc set computer off)."));
             else
                 checks.AddRange(await CuaComputer.Host.Diagnose());
         }
         var browserGrant = Grants.Get(Grants.Browser);
-        if (backend.Browser is { } bb) checks.AddRange(await bb.Diagnose());
-        else if (browserGrant is not null)
+        if (browserGrant is not null)
         {
             if (!browserGrant.Active(config.MachineId, Jobs.Now))
-                checks.Add(Check.Warn("browser", "Browser use", "The permission expired or belongs to an earlier pairing.", "Run: msc allow browser (or msc deny browser)."));
+                checks.Add(Check.Warn("browser", "Browser use", "It was on for a while and that time is up, or it belongs to an earlier pairing.", "Run: msc set browser on (or msc set browser off)."));
             else
                 checks.AddRange(await EgoBrowser.ForMachine(config).Diagnose());
         }

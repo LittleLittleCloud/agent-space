@@ -22,11 +22,11 @@
         }
     </Section>
     var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    var controlled = state is { IsFresh: true } && new[] { state.LastComputerUse, state.LastBrowserUse }.Any(t => t is { } at && now - at < 60_000);
+    var controlled = settings.IsHost && state is { IsFresh: true } && new[] { state.LastComputerUse, state.LastBrowserUse }.Any(t => t is { } at && now - at < 60_000);
     @if (controlled)
     {
         <Columns>
-            <Markup Content="● The space is using this computer's screen or browser right now." Foreground="@Theme.Warn" />
+            <Markup Content="● The space is using this computer's own screen or browser right now." Foreground="@Theme.Warn" />
             <Action Label="Stop" OnClick="StopAll" Primary="true" />
         </Columns>
     }
@@ -34,39 +34,39 @@
     {
         <Markup Content="@($"● {state.DesktopViewers} {(state.DesktopViewers == 1 ? "person is" : "people are")} watching the container's desktop from the space (remote desktop).")" Foreground="@Theme.Warn" />
     }
-    <Section Title="Work container">
+    <Section Title="What the space may use">
         <Columns>
-            <Field Label="Network" Value="@(settings.Network ? "on" : "off")" />
-            <Action Label="@(settings.Network ? "Turn off" : "Turn on")" OnClick="@(() => Flip("network", !settings.Network))" />
+            <Field Label="Mode" Value="@(settings.IsHost ? "host · directly on this computer" : "container · everything in the work container")" />
+            <Action Label="@(settings.IsHost ? "Switch to container" : "Switch to host")" OnClick="@(() => SwitchMode(settings.IsHost ? Modes.Container : Modes.Host))" />
         </Columns>
-        <Columns>
-            <Field Label="GPU" Value="@(settings.Gpu ? "on" : "off")" />
-            <Action Label="@(settings.Gpu ? "Turn off" : "Turn on")" OnClick="@(() => Flip("gpu", !settings.Gpu))" />
-        </Columns>
-        <Columns>
-            <Field Label="Desktop" Value="@(settings.Desktop ? "on" : "off")" />
-            <Action Label="@(settings.Desktop ? "Turn off" : "Turn on")" OnClick="@(() => Flip("desktop", !settings.Desktop))" />
-        </Columns>
-        <Columns>
-            <Field Label="Browser" Value="@(settings.Browser ? (settings.Desktop ? "on" : "on (needs the desktop)") : "off")" />
-            <Action Label="@(settings.Browser ? "Turn off" : "Turn on")" OnClick="@(() => Flip("browser", !settings.Browser))" />
-        </Columns>
-        <Markup Content="Chosen only here; the space page shows them. Desktop: a desktop in the container for computer use, which members can watch from the space (remote desktop). Browser: Chrome on that desktop for the browser tool (downloads Chrome for Testing, about 460 MB more). With Shell on, commands run directly on this computer instead, so these don't apply." Foreground="@Theme.Faint" />
-    </Section>
-    <Section Title="Computer, browser and shell">
-        <Columns>
-            <Field Label="Computer" Value="@(Grants.Describe(Grants.Active(Grants.Computer, config.MachineId)) + Used(state?.LastComputerUse))" />
-            <Action Label="@(Grants.Active(Grants.Computer, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Computer))" />
-        </Columns>
-        <Columns>
-            <Field Label="Browser" Value="@(Grants.Describe(Grants.Active(Grants.Browser, config.MachineId)) + Used(state?.LastBrowserUse))" />
-            <Action Label="@(Grants.Active(Grants.Browser, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Browser))" />
-        </Columns>
-        <Columns>
-            <Field Label="Shell" Value="@Grants.Describe(Grants.Active(Grants.Shell, config.MachineId))" />
-            <Action Label="@(Grants.Active(Grants.Shell, config.MachineId) is null ? "Allow" : "Turn off")" OnClick="@(() => Toggle(Grants.Shell))" />
-        </Columns>
-        <Markup Content="Lets the space's admins see and use this computer's screen, or browse with its logins (ego lite). Shell runs the space's commands directly here, with no container (for a VM or a dedicated computer). Only you can turn these on, here." Foreground="@Theme.Faint" />
+        @if (settings.IsHost)
+        {
+            @foreach (var kind in new[] { Grants.Shell, Grants.Computer, Grants.Browser })
+            {
+                var grant = Grants.Active(kind, config.MachineId);
+                var used = kind == Grants.Computer ? Used(state?.LastComputerUse) : kind == Grants.Browser ? Used(state?.LastBrowserUse) : "";
+                <Columns>
+                    <Field Label="@(kind switch { Grants.Shell => "Shell", Grants.Computer => "Computer", _ => "Browser" })" Value="@(Grants.Describe(grant) + used)" />
+                    <Action Label="@(grant is null ? "Turn on" : "Turn off")" OnClick="@(() => Toggle(kind))" />
+                </Columns>
+            }
+            <Markup Content="Directly on this computer, for a VM or a dedicated computer. Shell: the space's commands run here (off: it runs none). Computer: this screen, mouse and keyboard. Browser: an ego lite Space with your logins. Only you can turn these on, here." Foreground="@Theme.Faint" />
+        }
+        else
+        {
+            <Field Label="Commands" Value="on · in the container" />
+            <Field Label="Computer" Value="@("on · the container's desktop" + Used(state?.LastComputerUse))" />
+            <Field Label="Browser" Value="@("on · Chrome on that desktop" + Used(state?.LastBrowserUse))" />
+            <Columns>
+                <Field Label="Network" Value="@(settings.Network ? "on" : "off")" />
+                <Action Label="@(settings.Network ? "Turn off" : "Turn on")" OnClick="@(() => Flip("network", !settings.Network))" />
+            </Columns>
+            <Columns>
+                <Field Label="GPU" Value="@(settings.Gpu ? "on" : "off")" />
+                <Action Label="@(settings.Gpu ? "Turn off" : "Turn on")" OnClick="@(() => Flip("gpu", !settings.Gpu))" />
+            </Columns>
+            <Markup Content="Commands, the desktop (which members can watch from the space as a remote desktop) and Chrome (downloaded the first time it is used, about 210 MB) are all inside the work container; this computer's own screen and logins aren't used. Chosen only here; the space page shows them." Foreground="@Theme.Faint" />
+        }
     </Section>
     <Section Title="@($"Running jobs · {Model.Jobs.Count}")">
         @if (Model.Jobs.Count == 0)
@@ -116,7 +116,7 @@
         if (Grants.Active(kind, config.MachineId) is null)
         {
             Model.Say(kind switch { Grants.Computer => "Installing cua's computer-server (first time: a minute or two)…", Grants.Browser => "Checking ego lite…", _ => "Turning it on…" });
-            await AgentSpace.Msc.Capabilities.Allow(kind, config, null, line => Log.Write($"allow {kind}: {line}"));
+            await AgentSpace.Msc.Capabilities.Allow(kind, config, null, line => Log.Write($"set {kind} on: {line}"));
             Model.Say($"{Grants.Label(kind)} is on until you turn it off.");
         }
         else
@@ -129,7 +129,16 @@
     private Task Flip(string name, bool value) => Act(() =>
     {
         Settings.Set(Model.Config!, name, value);
-        Model.Say($"{name switch { "gpu" => "GPU", "desktop" => "The desktop", "browser" => "The browser", _ => "Network access" }} is {(value ? "on" : "off")}; the service applies it within seconds{(name is "desktop" or "browser" ? " (the container is recreated)" : "")}.");
+        Model.Say($"{(name == "gpu" ? "GPU" : "Network access")} is {(value ? "on" : "off")}; the service applies it within seconds (the container is recreated).");
+        return Task.CompletedTask;
+    });
+
+    private Task SwitchMode(string mode) => Act(() =>
+    {
+        Settings.SetMode(Model.Config!, mode);
+        Model.Say(mode == Modes.Host
+            ? "Host mode: the space works directly on this computer. Shell, computer and browser are off until you turn them on."
+            : "Container mode: commands, the desktop and the browser are in the work container; the service switches within seconds.");
         return Task.CompletedTask;
     });
 
