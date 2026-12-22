@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.26.4",
+    date: "2026-12-22",
+    notes: {
+      en: ["Machine Space has a light mode. The button in the title bar switches between auto (follow the system), light and dark, and this browser remembers your choice."],
+      "zh-CN": ["Machine Space 有浅色模式了。标题栏上的按钮可以在自动（跟随系统）、浅色和深色之间切换，这个浏览器会记住你的选择。"],
+    },
+  },
+  {
     version: "v0.26.3",
     date: "2026-12-22",
     notes: {

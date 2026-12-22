@@ -20,7 +20,8 @@ export type SiteInfo = {
   icon: string;
   /** Loaded after /styles.css. */
   stylesheet?: string;
-  themeColor?: string;
+  /** Browser chrome colour per colour scheme; without it the Agent Space pair is used. */
+  themeColor?: { light: string; dark: string };
 };
 
 const SITES: Record<SiteId, SiteInfo> = {
@@ -32,7 +33,7 @@ const SITES: Record<SiteId, SiteInfo> = {
     manifest: "/machine/manifest.webmanifest",
     icon: "/machine/icon.svg",
     stylesheet: "/machine/machine.css",
-    themeColor: "#0a0e0b",
+    themeColor: { light: "#f6f7f5", dark: "#0a0e0b" },
   },
 };
 

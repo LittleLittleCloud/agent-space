@@ -187,14 +187,8 @@ export const Head: FC<{ locale: Locale; title: string; description?: string | un
       </>
     ) : null}
     <link rel="manifest" href={site.manifest} />
-    {site.themeColor ? (
-      <meta name="theme-color" content={site.themeColor} />
-    ) : (
-      <>
-        <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)" />
-      </>
-    )}
+    <meta name="theme-color" content={site.themeColor?.light ?? "#f6f4ef"} media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content={site.themeColor?.dark ?? "#0e1311"} media="(prefers-color-scheme: dark)" />
     <link rel="icon" href={site.icon} type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     {site.stylesheet ? <link rel="stylesheet" href={site.stylesheet} /> : null}

@@ -1,8 +1,38 @@
 import type { FC } from "hono/jsx";
+import { raw } from "hono/html";
+
+import type { Locale } from "../../i18n";
 
 import { messagesFor } from "../../i18n/messages";
 import { AccountMenu, Footer, Head, Icon, LangLinks, type LayoutProps, navItems, Scripts, type ShellNav, SpaceSwitcherMenu } from "../../ui";
-import { brandOf } from "..";
+import { brandOf, site } from "..";
+import { machineSiteMessages } from "./messages";
+
+/**
+ * Light or dark. The choice (auto, light, dark) lives in localStorage; auto follows the system. This runs
+ * first thing in <body>, before anything paints: it puts the resolved scheme on <html data-theme> (what
+ * machine.css keys on) and the choice on data-theme-choice (which label the toggle shows), keeps the
+ * browser's theme-color in step, and cycles the choice when a [data-theme-toggle] is clicked.
+ */
+const THEME_SCRIPT = `(function(){var d=document.documentElement,q=matchMedia("(prefers-color-scheme: light)"),K="machine-theme",C=${JSON.stringify(site.themeColor ?? { light: "#f6f7f5", dark: "#0a0e0b" })};
+function get(){try{var t=localStorage.getItem(K);return t==="light"||t==="dark"?t:"auto"}catch(e){return"auto"}}
+function apply(){var c=get(),r=c==="auto"?(q.matches?"light":"dark"):c;d.dataset.theme=r;d.dataset.themeChoice=c;
+document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=c==="auto"?C[m.media.indexOf("dark")>=0?"dark":"light"]:C[r]})}
+apply();q.addEventListener("change",apply);
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-theme-toggle]");if(!b)return;
+var n={auto:"light",light:"dark",dark:"auto"}[get()];try{n==="auto"?localStorage.removeItem(K):localStorage.setItem(K,n)}catch(e){}apply()});})();`;
+
+/** Cycles auto → light → dark. Every label is rendered; machine.css shows the one for the current choice. */
+const ThemeToggle: FC<{ locale: Locale }> = ({ locale }) => {
+  const t = machineSiteMessages[locale].theme;
+  return (
+    <button type="button" class="theme-toggle" data-theme-toggle title={t.label} aria-label={t.label}>
+      <span class="t-auto">◐ {t.auto}</span>
+      <span class="t-light">☀ {t.light}</span>
+      <span class="t-dark">☾ {t.dark}</span>
+    </button>
+  );
+};
 
 /**
  * The machine site's shell: one terminal window instead of Agent Space's sidebar. A title bar with the
@@ -23,9 +53,11 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
       <html lang={locale}>
         <Head locale={locale} title={title} description={description} />
         <body data-page={page ?? ""} class="site-machine plain" {...dataAttrs}>
+          <script>{raw(THEME_SCRIPT)}</script>
           <header class="term-bar">
             {brand}
             <span class="term-right">
+              <ThemeToggle locale={locale} />
               <LangLinks locale={locale} />
               {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
             </span>
@@ -46,6 +78,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
     <html lang={locale}>
       <Head locale={locale} title={title} description={description} />
       <body data-page={page ?? ""} class={`site-machine${hasTabs ? " has-tabbar" : ""}`} {...dataAttrs}>
+        <script>{raw(THEME_SCRIPT)}</script>
         <div class="term">
           <header class="term-bar">
             {brand}
@@ -55,6 +88,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
               ))}
             </nav>
             <span class="term-right">
+              <ThemeToggle locale={locale} />
               <AccountMenu locale={locale} user={user} align="right" />
             </span>
           </header>
