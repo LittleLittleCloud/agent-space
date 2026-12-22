@@ -3,7 +3,8 @@ name: msc
 # msc, the machine connector (msc/), has its own version: msc/VERSION. Native AOT compiles per OS, so
 # each target builds on its own runner; Linux builds on 22.04 so the binaries run on glibc 2.35 and newer.
 #
-#   pull request (msc changes) → run the tests (Linux, plus the Windows-only ones) and build every target,
+#   pull request (msc changes) → run the tests (Linux, the Windows-only ones, and the Docker backend with the
+#                                Linux builds on x64 and arm64) and build every target,
 #                                kept as workflow artifacts so they can be tried before they ship; a notice if
 #                                msc/ changed but msc/VERSION didn't
 #   push to main (msc changes) → the same; when msc/VERSION isn't published yet and the tests pass, upload them to
@@ -177,8 +178,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The Docker backend for real, on both Linux architectures: builds the work image with the msc just built in it,
+  # starts the hardened container (as the runner's uid, like on any Linux computer) and runs jobs with msc jobrun.
+  test-docker:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: msc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - uses: actions/download-artifact@v4
+        with:
+          name: msc-${{ matrix.target }}
+          path: msc/dist # actions don't use working-directory
+      - run: chmod +x dist/msc-${{ matrix.target }}
+      - run: dotnet test --project test/AgentSpace.Msc.Tests --filter-class "*RealDockerTests" --output detailed
+        env:
+          MSC_REAL_DOCKER: "1"
+          AGENTSPACE_LINUX_MSC: ${{ github.workspace }}/msc/dist/msc-${{ matrix.target }}
+
   publish:
-    needs: [version, test, test-windows, build]
+    needs: [version, test, test-windows, test-docker, build]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: preview

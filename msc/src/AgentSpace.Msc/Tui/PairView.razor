@@ -104,7 +104,7 @@
         {
             status = $"{pairedLine} Building the work container (a few minutes the first time)…";
             StateHasChanged();
-            await Docker.EnsureImage(line => InvokeAsync(() =>
+            await Docker.EnsureImage(config.Server, line => InvokeAsync(() =>
             {
                 progress = line.Length > 110 ? line[..110] : line;
                 StateHasChanged();

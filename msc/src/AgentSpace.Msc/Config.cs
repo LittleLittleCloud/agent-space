@@ -34,6 +34,8 @@ public static class Paths
     public static string StateFile => Path.Combine(Home, "state.json");
     public static string PidFile => Path.Combine(Home, "connector.pid");
     public static string ImageCacheDir => Path.Combine(Home, "image");
+    /// <summary>Downloads kept between runs: the Linux msc that goes into the work image.</summary>
+    public static string CacheDir => Path.Combine(Home, "cache");
 
     /// <summary>The machine's shared folder, mounted at /workspace in the container.</summary>
     public static string WorkspaceDir(string name)

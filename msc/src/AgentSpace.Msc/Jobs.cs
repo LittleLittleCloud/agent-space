@@ -1,6 +1,6 @@
 // Jobs: every exec is a job whose files live in ~/.agent-space/jobs/<id> (mounted at /jobs).
-// The container's jobrun.py writes `out` and meta.json; the connector only reads them,
-// plus flag files of its own: `background` (exec returned before the end), `notified` and `kill`.
+// msc jobrun (in the container, or on the computer for the host backend) writes `out` and meta.json; the connector
+// only reads them, plus flag files of its own: `background` (exec returned before the end), `notified` and `kill`.
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;

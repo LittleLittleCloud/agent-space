@@ -1,5 +1,5 @@
 // Execution backends: where a machine's commands run. The server only speaks exec / exec_kill /
-// power; the connector decides how. Every backend runs jobs with the jobrun.py protocol (job files
+// power; the connector decides how. Every backend runs jobs with msc jobrun (job files
 // in a jobs folder: meta.json + out), so Jobs, the protocol and the server stay the same.
 // Today: "docker" (one hardened Linux container per machine, the default) and "host" (directly on the
 // computer, no container, only while the person at the computer allows it with msc allow shell; for a VM
@@ -15,7 +15,7 @@ public interface IExecutionBackend
     /// <summary>The settings value that selects it ("docker").</summary>
     string Id { get; }
 
-    /// <summary>Where a job's folder is, as the command sees it (jobrun.py gets this path).</summary>
+    /// <summary>Where a job's folder is, as the command sees it (msc jobrun gets this path).</summary>
     string JobPath(string jobId);
 
     /// <summary>The working directory when exec gives none, and the base for relative ones.</summary>
@@ -27,7 +27,7 @@ public interface IExecutionBackend
     /// <summary>Whether the environment is up right now (cheap; called before every exec).</summary>
     Task<bool> IsRunning(ConnectorConfig config);
 
-    /// <summary>Starts jobrun.py for one job, detached.</summary>
+    /// <summary>Starts msc jobrun for one job, detached.</summary>
     Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command);
 
     /// <summary>Sends TERM or KILL to a job's process group.</summary>
@@ -82,14 +82,14 @@ public sealed class DockerBackend : IExecutionBackend
 
     public async Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null)
     {
-        if (progress is not null) await Docker.EnsureImage(progress);
+        if (progress is not null) await Docker.EnsureImage(config.Server, progress);
         return await Docker.EnsureContainer(config, settings);
     }
 
     public async Task<bool> IsRunning(ConnectorConfig config) => (await Docker.Inspect(config.MachineId))?.Running == true;
 
     public Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command) =>
-        Docker.Run(["exec", "-d", Docker.ContainerName(config.MachineId), "python3", "/opt/agentspace/jobrun.py", JobPath(jobId), cwd, command], TimeSpan.FromSeconds(30));
+        Docker.Run(["exec", "-d", Docker.ContainerName(config.MachineId), "/opt/agentspace/msc", "jobrun", JobPath(jobId), cwd, command], TimeSpan.FromSeconds(30));
 
     public Task Signal(ConnectorConfig config, long pid, string signal) =>
         Docker.Run(["exec", Docker.ContainerName(config.MachineId), "kill", $"-{signal}", "--", $"-{pid}"], TimeSpan.FromSeconds(15));

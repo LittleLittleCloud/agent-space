@@ -1,4 +1,5 @@
 // The work container: built from the embedded image files, started hardened, recreated when its settings change.
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,7 +12,10 @@ public sealed record ContainerInfo(bool Running, string Status, long StartedAt, 
 public static class Docker
 {
     private const string Repo = "agentspace-work";
-    private static readonly string[] ImageFiles = ["Dockerfile", "setup.sh", "jobrun.py"];
+    private static readonly string[] ImageFiles = ["Dockerfile", "setup.sh"];
+
+    /// <summary>A Linux msc to put into the image instead of the published one (for unreleased builds).</summary>
+    public const string LinuxMscVariable = "AGENTSPACE_LINUX_MSC";
 
     public static Task<ProcResult> Run(IEnumerable<string> args, TimeSpan? timeout = null, Action<string>? onLine = null) =>
         Proc.Run("docker", args, timeout, onLine);
@@ -31,17 +35,22 @@ public static class Docker
         return memory.ToArray();
     }
 
-    /// <summary>Changes whenever the Dockerfile, the setup script or the job runner changes (same tag as the npx connector built).</summary>
+    /// <summary>
+    /// Changes whenever the Dockerfile, the setup script or msc's version changes: the image carries the Linux msc
+    /// of the same version, which runs every job (msc jobrun).
+    /// </summary>
     public static string ImageTag()
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var file in ImageFiles) hash.AppendData(ImageFile(file));
+        hash.AppendData(Encoding.UTF8.GetBytes($"msc {Versions.Connector}"));
+        if (Environment.GetEnvironmentVariable(LinuxMscVariable) is { Length: > 0 } local && File.Exists(local)) hash.AppendData(SHA256.HashData(File.ReadAllBytes(local)));
         return $"{Repo}:{Convert.ToHexStringLower(hash.GetHashAndReset())[..12]}";
     }
 
     public static async Task<bool> ImageExists(string tag) => (await Run(["image", "inspect", tag], TimeSpan.FromSeconds(15))).Ok;
 
-    public static async Task<string> EnsureImage(Action<string>? progress = null)
+    public static async Task<string> EnsureImage(string server, Action<string>? progress = null)
     {
         var tag = ImageTag();
         if (await ImageExists(tag)) return tag;
@@ -49,6 +58,7 @@ public static class Docker
         var context = Path.Combine(Paths.ImageCacheDir, tag.Split(':')[1]);
         Directory.CreateDirectory(context);
         foreach (var file in ImageFiles) File.WriteAllBytes(Path.Combine(context, file), ImageFile(file));
+        File.Copy(await LinuxMsc(server, progress), Path.Combine(context, "msc"), overwrite: true);
         var built = await Run(["build", "--progress", "plain", "-t", tag, "-f", Path.Combine(context, "Dockerfile"), context], TimeSpan.FromHours(1), progress);
         if (!built.Ok)
         {
@@ -57,6 +67,47 @@ public static class Docker
         }
         try { Directory.Delete(context, recursive: true); } catch { /* cache only */ }
         return tag;
+    }
+
+    /// <summary>
+    /// The msc for the image, built for Docker's Linux architecture: this binary when msc itself runs there, else the
+    /// published release of this version (from the server, kept in ~/.agent-space/cache), or AGENTSPACE_LINUX_MSC.
+    /// </summary>
+    internal static async Task<string> LinuxMsc(string server, Action<string>? progress = null)
+    {
+        if (Environment.GetEnvironmentVariable(LinuxMscVariable) is { Length: > 0 } local)
+            return File.Exists(local) ? local : throw new UserError($"{LinuxMscVariable} names {local}, which doesn't exist.");
+        var reported = await Run(["version", "--format", "{{.Server.Arch}}"], TimeSpan.FromSeconds(15));
+        var arch = reported.Stdout.Trim() switch
+        {
+            "arm64" or "aarch64" => "arm64",
+            "amd64" or "x86_64" => "x64",
+            var other => throw new UserError($"Docker reports the architecture {(other.Length > 0 ? other : "(none)")}; msc has Linux builds for x64 and arm64 only."),
+        };
+        var self = Environment.ProcessPath;
+        if (OperatingSystem.IsLinux() && self is not null && Path.GetFileName(self) == "msc" && RuntimeInformation.OSArchitecture == (arch == "arm64" ? Architecture.Arm64 : Architecture.X64))
+            return self;
+
+        var version = Versions.Connector;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d+\.\d+\.\d+$"))
+            throw new UserError($"This msc ({version}) is not a release, so there is no Linux build of it to put into the work container. Set {LinuxMscVariable} to a Linux msc (dotnet publish -r linux-{arch}).");
+        var cached = Path.Combine(Paths.CacheDir, $"msc-{version}-linux-{arch}");
+        if (File.Exists(cached)) return cached;
+        Directory.CreateDirectory(Paths.CacheDir);
+        progress?.Invoke($"Downloading msc {version} for Linux ({arch}) for the work container…");
+        using var http = Http.Client(TimeSpan.FromMinutes(10));
+        using var response = await http.GetAsync($"{server.TrimEnd('/')}/connector/download/linux-{arch}?version={version}", HttpCompletionOption.ResponseHeadersRead);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new UserError($"msc {version} isn't published, so there is no Linux build of it for the work container yet. Set {LinuxMscVariable} to a Linux msc (dotnet publish -r linux-{arch}, or the msc-linux-{arch} artifact from CI).");
+        if (!response.IsSuccessStatusCode)
+            throw new UserError($"Couldn't download msc {version} for Linux ({arch}) from {server}: HTTP {(int)response.StatusCode}.");
+        // A server from before ?version= sends the latest instead; msc jobrun's files are the same in every version.
+        if (response.Headers.TryGetValues("x-msc-version", out var sent) && sent.FirstOrDefault() is { } got && got != version)
+            Log.Write($"the server sent msc {got} for Linux ({arch}) instead of {version}");
+        var tmp = cached + ".download";
+        await using (var file = File.Create(tmp)) await response.Content.CopyToAsync(file);
+        File.Move(tmp, cached, overwrite: true);
+        return cached;
     }
 
     public static string ContainerName(string machineId) => $"agentspace-{machineId[..Math.Min(8, machineId.Length)]}";
@@ -150,7 +201,7 @@ public static class Docker
     {
         if (await ServerVersion() is null) throw new UserError("Docker is not running on this computer");
         settings = await Effective(settings);
-        var tag = await EnsureImage();
+        var tag = await EnsureImage(config.Server);
         var wanted = ConfigHash(config, settings, tag);
         var current = await Inspect(config.MachineId);
         var name = ContainerName(config.MachineId);
