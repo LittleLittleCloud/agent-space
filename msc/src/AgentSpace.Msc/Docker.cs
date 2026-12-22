@@ -29,6 +29,27 @@ public static class Docker
         return result.Ok && result.Stdout.Length > 0 ? result.Stdout : null;
     }
 
+    /// <summary>
+    /// What Docker itself has (docker info): on macOS and Windows, Docker Desktop runs containers in a VM that has far
+    /// less than the computer (e.g. 8 GB of a 48 GB Mac), so the container's limits come from here. Null until known.
+    /// </summary>
+    public static (long MemoryMb, int Cpus)? Capacity { get; private set; }
+
+    public static async Task<(long MemoryMb, int Cpus)?> ReadCapacity()
+    {
+        var result = await Run(["info", "--format", "{{.MemTotal}} {{.NCPU}}"], TimeSpan.FromSeconds(15));
+        if (ParseCapacity(result.Ok ? result.Stdout : "") is { } capacity) Capacity = capacity;
+        return Capacity;
+    }
+
+    internal static (long MemoryMb, int Cpus)? ParseCapacity(string text)
+    {
+        var parts = text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 && long.TryParse(parts[0], out var bytes) && bytes > 0 && int.TryParse(parts[1], out var cpus) && cpus > 0
+            ? (bytes / 1048576, cpus)
+            : null;
+    }
+
     internal static byte[] ImageFile(string name)
     {
         using var stream = typeof(Docker).Assembly.GetManifestResourceStream($"image/{name}") ?? throw new InvalidOperationException($"image/{name} is not embedded");
@@ -253,6 +274,7 @@ public static class Docker
     public static async Task<bool> EnsureContainer(ConnectorConfig config, MachineSettings settings)
     {
         if (await ServerVersion() is null) throw new UserError("Docker is not running on this computer");
+        await ReadCapacity();
         settings = await Effective(settings);
         var tag = await EnsureImage(config.Server, settings);
         var wanted = ConfigHash(config, settings, tag);

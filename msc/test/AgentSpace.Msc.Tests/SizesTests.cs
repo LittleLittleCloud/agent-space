@@ -45,6 +45,15 @@ public class SizesTests
     public void ReadsMemorySizes(string text, long mb) => Assert.Equal(mb, Cli.ParseMemoryMb(text));
 
     [Fact]
+    public void ReadsWhatDockerHas()
+    {
+        // docker info under Docker Desktop on a 48 GB Mac: its VM has 8 GB.
+        Assert.Equal((7933L, 18), Docker.ParseCapacity("8319213568 18\n"));
+        Assert.Null(Docker.ParseCapacity(""));
+        Assert.Null(Docker.ParseCapacity("<no value> 18"));
+    }
+
+    [Fact]
     public void LimitsFollowTheMode()
     {
         var container = new MachineSettings { Mode = Modes.Container };
