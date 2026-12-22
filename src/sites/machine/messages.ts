@@ -36,6 +36,7 @@ const en = {
     ask: "run the tests on studio-mac",
   },
   prompt: "~",
+  theme: { label: "Colour theme: auto, light or dark", auto: "auto", light: "light", dark: "dark" },
 };
 
 const zh: typeof en = {
@@ -73,6 +74,7 @@ const zh: typeof en = {
     ask: "在 studio-mac 上跑一下测试",
   },
   prompt: "~",
+  theme: { label: "配色：跟随系统、浅色或深色", auto: "自动", light: "浅色", dark: "深色" },
 };
 
 export const machineSiteMessages: Record<Locale, typeof en> = { en, "zh-CN": zh };
