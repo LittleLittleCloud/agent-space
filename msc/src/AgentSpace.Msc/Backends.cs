@@ -102,12 +102,56 @@ public sealed class DockerBackend : IExecutionBackend
     {
         if (progress is not null) await Docker.EnsureImage(config.Server, settings, progress);
         var restarted = await Docker.EnsureContainer(config, settings);
+        Stopped = false;
         if (applied != config.MachineId) { computer = null; browser = null; }
         applied = config.MachineId;
         return restarted;
     }
 
     public async Task<bool> IsRunning(ConnectorConfig config) => (await Docker.Inspect(config.MachineId))?.Running == true;
+
+    /// <summary>
+    /// Stopped by power shutdown: the connection starts it again on the next command, computer or browser call or
+    /// remote desktop. Ensure clears it.
+    /// </summary>
+    public bool Stopped { get; private set; }
+
+    /// <summary>
+    /// Power acts on the work container only, never the computer: other work on it (another space's machine, the
+    /// person using it) isn't the space's. reboot restarts the container, shutdown stops it; sleep and lock are the
+    /// computer's own, so only host mode has them.
+    /// </summary>
+    public Task<JsonObject?> Power(string action)
+    {
+        if (action is not ("reboot" or "shutdown"))
+            throw new JobError("unsupported", $"In container mode, power acts on the work container only: reboot restarts it and shutdown stops it (it starts again on the next command). {action} acts on the computer itself, which only host mode allows (msc set mode host, at the computer).");
+        if (applied is not { } machineId)
+            throw new JobError("container", "This computer's work container isn't ready yet; status shows why.");
+        var name = Docker.ContainerName(machineId);
+        if (action == "shutdown") Stopped = true;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(Msc.Power.DelayMs);
+            Log.Write($"power: {action} the work container");
+            var at = Jobs.Now;
+            var result = await Docker.Run(action == "reboot" ? ["restart", "-t", "10", name] : ["stop", "-t", "10", name], TimeSpan.FromSeconds(60));
+            if (!result.Ok) Log.Write($"power {action} failed ({result.Code}): {result.Stderr}");
+            // Everything in the container ended: its jobs, the desktop and Chrome (both start again on first use).
+            Jobs.MarkLost(at + 1);
+            computer = null;
+            browser = null;
+        });
+        return Task.FromResult<JsonObject?>(new JsonObject
+        {
+            ["accepted"] = true,
+            ["action"] = action,
+            ["scope"] = "container",
+            ["inSeconds"] = Msc.Power.DelayMs / 1000,
+            ["note"] = action == "reboot"
+                ? "Restarts the work container (its jobs end; the desktop and Chrome start again on first use). The computer itself isn't restarted."
+                : "Stops the work container (its jobs end); it starts again on the next command, computer or browser call or remote desktop. The computer itself stays on.",
+        });
+    }
 
     public Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command) =>
         Docker.Run(["exec", "-d", Docker.ContainerName(config.MachineId), "/opt/agentspace/msc", "jobrun", JobPath(jobId), cwd, command], TimeSpan.FromSeconds(30));

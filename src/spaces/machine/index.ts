@@ -247,7 +247,7 @@ const power: ActionTool<{ machine: typeof machineRef; action: z.ZodEnum<{ [K in 
   name: "power",
   title: "Restart, shut down, sleep or lock the machine",
   description:
-    "Acts on the host computer itself, not the container. Confirm with the user first and pass confirm: true. Running jobs end on reboot and shutdown; after shutdown or sleep the machine stays offline until someone wakes it locally. Owner or admin only.",
+    "In container mode (status: settings.backend docker) it acts on the machine's work container only, never the computer: reboot restarts the container and shutdown stops it (it starts again on the next exec, computer or browser call or remote desktop); sleep and lock aren't available. In host mode (backend host) it acts on the computer itself: after shutdown or sleep the machine stays offline until someone wakes it there. Confirm with the user first and pass confirm: true. Running jobs end on reboot and shutdown. Owner or admin only.",
   input: { machine: machineRef, action: z.enum(POWER_ACTIONS), confirm: z.literal(true).describe("Must be true: the user confirmed.") },
   minRole: "admin",
   destructive: true,
