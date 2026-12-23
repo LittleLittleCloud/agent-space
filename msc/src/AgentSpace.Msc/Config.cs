@@ -17,21 +17,41 @@ public static class Versions
     public const int Protocol = 1;
 }
 
-/// <summary>~/.agent-space: config.json (the machine secret, 0600), the installed binary, job files, logs.</summary>
+/// <summary>
+/// ~/.agent-space: what the computer shares (the installed binary, caches, logs, computer.json) and one folder per
+/// instance under instances/ (its pairing in config.json, 0600, its switches, state and job files). Each instance is
+/// one machine in a space; the process works for one instance at a time (Instance), the service runs one process
+/// per instance.
+/// </summary>
 public static class Paths
 {
     public static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static string Home => Environment.GetEnvironmentVariable("AGENT_SPACE_HOME") is { Length: > 0 } h ? h : Path.Combine(UserHome, ".agent-space");
-    public static string ConfigFile => Path.Combine(Home, "config.json");
+
+    /// <summary>The instance this process works for: AGENT_SPACE_INSTANCE (the service's child processes), -i, or the only one.</summary>
+    public static string? Instance { get; set; } = Environment.GetEnvironmentVariable("AGENT_SPACE_INSTANCE") is { Length: > 0 } i ? i : null;
+
+    public static string InstancesDir => Path.Combine(Home, "instances");
+    public static string InstanceDir(string name) => Path.Combine(InstancesDir, name);
+    /// <summary>The current instance's folder; before one is chosen (nothing paired yet), the root, where nothing is read.</summary>
+    public static string Current => Instance is { } name ? InstanceDir(name) : Home;
+    /// <summary>The stable id of this computer, shared by its instances (computer.json).</summary>
+    public static string ComputerFile => Path.Combine(Home, "computer.json");
+
+    public static string ConfigFile => Path.Combine(Current, "config.json");
+    /// <summary>Before msc 0.27 the one pairing was here; Instances.Migrate moves it into instances/.</summary>
+    public static string LegacyConfigFile => Path.Combine(Home, "config.json");
     public static string BinDir => Path.Combine(Home, "bin");
     public static string InstalledBinary => Path.Combine(BinDir, OperatingSystem.IsWindows() ? "msc.exe" : "msc");
     /// <summary>Where the npx connector used to be copied; removed when the native one installs.</summary>
     public static string LegacyInstallDir => Path.Combine(Home, "connector");
-    public static string JobsDir => Path.Combine(Home, "jobs");
+    public static string JobsDir => Path.Combine(Current, "jobs");
     public static string LogDir => Path.Combine(Home, "logs");
     public static string LogFile => Path.Combine(LogDir, "connector.log");
     /// <summary>Written by the running connector every few seconds; read by status, doctor and the TUI.</summary>
-    public static string StateFile => Path.Combine(Home, "state.json");
+    public static string StateFile => Path.Combine(Current, "state.json");
+    /// <summary>The instance's switches in host mode (shell, computer, browser).</summary>
+    public static string LocalFile => Path.Combine(Current, "local.json");
     public static string PidFile => Path.Combine(Home, "connector.pid");
     public static string ImageCacheDir => Path.Combine(Home, "image");
     /// <summary>Downloads kept between runs: the Linux msc that goes into the work image.</summary>
@@ -75,8 +95,31 @@ public static class Settings
             throw new UserError($"{(name == "gpu" ? "GPU" : "Network")} is a setting of the work container, and this computer is in host mode. Switch with: msc set mode container");
         var saved = ConfigStore.Load() ?? config;
         var settings = (saved.Settings ?? new MachineSettings()).Clone();
-        if (name == "gpu") settings.Gpu = value;
+        if (name == "gpu") { settings.Gpu = value; settings.GpuShared = null; }
         else settings.Network = value;
+        saved.Settings = settings;
+        ConfigStore.Save(saved);
+    }
+
+    /// <summary>
+    /// The GPU: on, off or shared. Containers that all see the GPU share its memory with nothing keeping them apart
+    /// (one fills it, the others run out), so on is for one instance at a time; shared turns it on knowingly
+    /// alongside others.
+    /// </summary>
+    public static void SetGpu(ConnectorConfig config, string value)
+    {
+        if (value == "off") { Set(config, "gpu", false); return; }
+        var shared = value == "shared";
+        var users = Instances.Others(Paths.Instance ?? "").Where(i => !i.IsHost && i.Config.Settings?.Gpu == true).ToList();
+        if (shared && users.FirstOrDefault(u => u.Config.Settings?.GpuShared != true) is { } owner)
+            throw new UserError($"The GPU is on for {owner.Name} on this computer, which didn't choose to share it. Share it there first (msc set gpu shared -i {owner.Name}), or turn it off there.");
+        if (!shared && users.Count > 0)
+            throw new UserError($"The GPU is on for {string.Join(", ", users.Select(u => u.Name))} on this computer. Containers that share a GPU share its memory with nothing keeping them apart, so it's on for one at a time. Turn it off there (msc set gpu off -i {users[0].Name}), or share it knowingly: msc set gpu shared");
+        Set(config, "gpu", true);
+        if (!shared) return;
+        var saved = ConfigStore.Load() ?? config;
+        var settings = (saved.Settings ?? new MachineSettings()).Clone();
+        settings.GpuShared = true;
         saved.Settings = settings;
         ConfigStore.Save(saved);
     }
@@ -153,6 +196,8 @@ public sealed class MachineSettings
     [JsonPropertyName("mode")] public string? Mode { get; set; }
     [JsonPropertyName("network")] public bool Network { get; set; } = true;
     [JsonPropertyName("gpu")] public bool Gpu { get; set; }
+    /// <summary>The GPU on, knowingly alongside other instances (msc set gpu shared): their memory isn't kept apart.</summary>
+    [JsonPropertyName("gpuShared")] public bool? GpuShared { get; set; }
     /// <summary>The container's memory in MB and CPUs (msc set memory|cpus); null = automatic (Sizes).</summary>
     [JsonPropertyName("memoryMb")] public long? MemoryMb { get; set; }
     [JsonPropertyName("cpus")] public int? Cpus { get; set; }
@@ -164,9 +209,9 @@ public sealed class MachineSettings
     /// <summary>The backend that runs commands: docker in container mode, host in host mode.</summary>
     [JsonIgnore] public string BackendId => IsHost ? HostBackend.Name : Backends.Default;
 
-    public MachineSettings Clone() => new() { Mode = Mode, Network = Network, Gpu = Gpu, MemoryMb = MemoryMb, Cpus = Cpus, LegacyDesktop = LegacyDesktop, LegacyBrowser = LegacyBrowser };
+    public MachineSettings Clone() => new() { Mode = Mode, Network = Network, Gpu = Gpu, GpuShared = GpuShared, MemoryMb = MemoryMb, Cpus = Cpus, LegacyDesktop = LegacyDesktop, LegacyBrowser = LegacyBrowser };
     public bool SameAs(MachineSettings other) => BackendId == other.BackendId && (IsHost || (Network == other.Network && Gpu == other.Gpu && MemoryMb == other.MemoryMb && Cpus == other.Cpus));
-    public override string ToString() => IsHost ? "host" : $"container, network {(Network ? "on" : "off")}, gpu {(Gpu ? "on" : "off")}";
+    public override string ToString() => IsHost ? "host" : $"container, network {(Network ? "on" : "off")}, gpu {(Gpu ? GpuShared == true ? "shared" : "on" : "off")}";
 
     /// <summary>
     /// What this computer runs with, chosen only here: the mode, and in container mode the network and GPU
@@ -180,6 +225,7 @@ public sealed class MachineSettings
             Mode = Modes.Parse(saved.Mode) ?? Settings.Migrate(config, saved),
             Network = saved.Network,
             Gpu = saved.Gpu,
+            GpuShared = saved.GpuShared,
             MemoryMb = saved.MemoryMb,
             Cpus = saved.Cpus,
         };
@@ -213,11 +259,13 @@ public sealed class ConnectorConfig
 
 public static class ConfigStore
 {
-    public static ConnectorConfig? Load()
+    public static ConnectorConfig? Load() => LoadFrom(Paths.ConfigFile);
+
+    public static ConnectorConfig? LoadFrom(string file)
     {
         try
         {
-            return JsonSerializer.Deserialize(File.ReadAllText(Paths.ConfigFile), ConnectorJson.Default.ConnectorConfig);
+            return JsonSerializer.Deserialize(File.ReadAllText(file), ConnectorJson.Default.ConnectorConfig);
         }
         catch
         {
@@ -229,7 +277,9 @@ public static class ConfigStore
     {
         var config = Load();
         if (config is not { IsPaired: true })
-            throw new UserError($"Not paired: run \"msc pair --server <url>\" first ({Paths.ConfigFile}).");
+            throw new UserError(Paths.Instance is null && Instances.List().Count > 1
+                ? $"This computer has several instances ({string.Join(", ", Instances.List().Select(i => i.Name))}); say which with -i <name>."
+                : $"Not paired: run \"msc pair --server <url>\" first ({Paths.ConfigFile}).");
         return config;
     }
 
@@ -237,6 +287,8 @@ public static class ConfigStore
     {
         Directory.CreateDirectory(Paths.Home);
         Native.Chmod(Paths.Home, 0b111_000_000);
+        Directory.CreateDirectory(Paths.Current);
+        Native.Chmod(Paths.Current, 0b111_000_000);
         var tmp = Paths.ConfigFile + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(config, ConnectorJson.Default.ConnectorConfig));
         Native.Chmod(tmp, 0b110_000_000);
@@ -245,11 +297,12 @@ public static class ConfigStore
 
     public static void EnsureDirs(ConnectorConfig config)
     {
-        foreach (var dir in new[] { Paths.Home, Paths.JobsDir, Paths.LogDir })
+        foreach (var dir in new[] { Paths.Home, Paths.Current, Paths.JobsDir, Paths.LogDir })
         {
             Directory.CreateDirectory(dir);
         }
         Native.Chmod(Paths.Home, 0b111_000_000);
+        Native.Chmod(Paths.Current, 0b111_000_000);
         // The container writes job files here, possibly as another uid (Docker Desktop maps it).
         Native.Chmod(Paths.JobsDir, 0b111_111_111);
         Directory.CreateDirectory(Paths.WorkspaceDir(config.Name));
@@ -287,6 +340,8 @@ public static class HostFacts
         };
         if (config is not null)
         {
+            // Machines on the same computer: the server hashes this again with the space, so it only matches there.
+            try { info["computerKey"] = Instances.ComputerKey(config.Server); } catch { /* no ~/.agent-space to write to */ }
             info["workspace"] = Paths.WorkspaceDir(config.Name);
             info["shares"] = new JsonArray(config.Shares.Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["write"] = s.Write }).ToArray());
         }

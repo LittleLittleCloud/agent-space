@@ -16,9 +16,18 @@ public static class Cli
           msc pair <CODE> --server <url> [--no-service]
                                  Pair with the code from the space's page.
                                  Both build the work container and install a service that keeps it connected.
-          msc install            Install (or reinstall) the service for the saved pairing.
+          msc pair --container [--name <name>] | --host  [<CODE>] [--server <url>]
+                                 Add an instance: each is a machine of its own in a space (any space, any
+                                 server). --container: another work container (named default, sandbox-2…);
+                                 --host: directly on this computer, one per computer. -i <name> pairs that
+                                 instance again.
+          msc instances          List this computer's instances.
+          msc remove <name>      Remove an instance: its container and pairing (its shared folder is kept).
+          msc rename <name> <new name>
+                                 Rename an instance here (its name in the space stays).
+          msc install            Install (or reinstall) the service; it runs every instance.
           msc restart            Restart the service.
-          msc run                Connect and serve in the foreground.
+          msc run                Connect and serve in the foreground (every instance; -i <name> for one).
           msc supervise          Run, restarting it when it fails (what the Windows login item runs).
           msc status             Show this computer's pairing and connection.
           msc doctor [--json]    Check Docker, the work container, the service, the connection and the server.
@@ -29,6 +38,7 @@ public static class Cli
           msc unshare <name>     Stop sharing a folder.
           msc shares             List the shared folders.
           msc set mode container|host
+                                 (One instance only; with several, each keeps its mode.)
                                  Where the space's work happens on this computer. container (the default,
                                  needs Docker): commands, the mouse, keyboard and screen (a desktop that
                                  members can watch from the space as a remote desktop) and a browser (Chrome,
@@ -36,13 +46,16 @@ public static class Cli
                                  container. host: directly on this computer (for a VM or a dedicated
                                  computer), each turned on separately below. Switching turns shell, computer
                                  and browser off. (docker is accepted for container.)
-          msc set network|gpu on|off
-                                 Container mode: the work container's network access (default on) and GPU
-                                 (default off).
+          msc set network on|off Container mode: the work container's network access (default on).
+          msc set gpu on|off|shared
+                                 Container mode: the GPU (default off). On for one instance at a time, since
+                                 containers that share a GPU share its memory; shared turns it on alongside
+                                 others knowingly.
           msc set memory|cpus <value>|auto
                                  Container mode: the work container's memory (e.g. 8g) and CPUs; auto (the
                                  default) is 75% of the memory Docker has and all its CPUs but one (on macOS
-                                 and Windows, Docker Desktop's VM, set in its settings).
+                                 and Windows, Docker Desktop's VM, set in its settings), split evenly among
+                                 the container instances.
           msc set shell|computer|browser on|off [--for <minutes>]
                                  Host mode, all off by default. shell: the space's commands run on this
                                  computer (bash; PowerShell 7 on Windows); while off it runs no commands.
@@ -54,9 +67,11 @@ public static class Cli
                                  to ~/.agent-space/logs), a 10-point cursor nudge and back, and whether
                                  macOS allows clicks and typing. macOS checks the app that starts msc.
           msc update [--check]   Update to the version that matches the server (--check: only say whether one is available).
-          msc uninstall          Stop the service, remove the container and the pairing.
+          msc uninstall          Stop the service, remove every instance's container and pairing.
                                  The shared folder ~/AgentSpace/<name> is kept.
           msc version
+
+        With several instances, commands about one take -i <name> (status and doctor show them all).
         """;
 
     private static string? Option(string[] args, string name)
@@ -76,17 +91,43 @@ public static class Cli
         return null;
     }
 
+    /// <summary>Set by -i/--instance or AGENT_SPACE_INSTANCE: the command works for that instance only.</summary>
+    private static bool chosen;
+
+    /// <summary>Commands that run inside the work container or report the version: no instances there.</summary>
+    private static readonly HashSet<string> NoInstances = ["jobrun", "desktop", "browser", "version", "--version", "help", "--help", "-h", "permissions"];
+
     public static async Task<int> Run(string[] argv)
     {
         var command = argv.Length > 0 ? argv[0] : "help";
         var args = argv.Skip(1).ToArray();
         try
         {
+            if (!NoInstances.Contains(command))
+            {
+                var at = Array.FindIndex(args, a => a is "-i" or "--instance");
+                if (at >= 0)
+                {
+                    var name = at + 1 < args.Length ? args[at + 1] : throw new UserError("-i takes an instance's name (msc instances lists them).");
+                    args = args.Take(at).Concat(args.Skip(at + 2)).ToArray();
+                    Instances.Choose(name);
+                    chosen = true;
+                }
+                else if (Paths.Instance is not null)
+                {
+                    Instances.Migrate();
+                    chosen = true;
+                }
+                else Instances.Resolve();
+            }
             switch (command)
             {
+                case "instances": ListInstances(); return 0;
+                case "remove": await RemoveInstance(args); return 0;
+                case "rename": RenameInstance(args); return 0;
                 case "pair": await Pair(args); return 0;
                 case "install": await Install(); return 0;
-                case "restart": ConfigStore.RequirePaired(); await Service.Restart(); Console.WriteLine("Restarted the service."); return 0;
+                case "restart": RequireAny(); await Service.Restart(); Console.WriteLine("Restarted the service."); return 0;
                 case "run": return await RunConnector();
                 case "supervise": return await Supervise();
                 case "status": await Status(); return 0;
@@ -105,7 +146,7 @@ public static class Cli
                     Console.WriteLine(Native.MacPermissions() is var (screen, ax) ? $"{screen} {ax}" : "unknown");
                     return 0;
                 case "update": return await Update(args);
-                case "uninstall": await Uninstall(); return 0;
+                case "uninstall": await Uninstall(args); return 0;
                 case "version" or "--version": Console.WriteLine(Versions.Connector); return 0;
                 case "help" or "--help" or "-h": Console.WriteLine(Help); return 0;
                 default: Console.WriteLine(Help); return 1;
@@ -118,12 +159,46 @@ public static class Cli
         }
     }
 
+    /// <summary>
+    /// Which instance a pairing goes to: -i pairs an existing one again (keeping its mode); --host adds the host
+    /// instance (one per computer); --container adds a container instance. With no instance yet, a plain msc pair
+    /// makes the first container instance, as before.
+    /// </summary>
+    internal static (string Name, string Mode) PairTarget(string[] args, List<InstanceInfo> existing, string? instance, bool chosenInstance)
+    {
+        var host = args.Contains("--host");
+        var container = args.Contains("--container");
+        if (host && container) throw new UserError("Say one: --container or --host.");
+        var name = Option(args, "--name");
+        if (chosenInstance && instance is not null)
+        {
+            if (host || container || name is not null) throw new UserError("-i pairs that instance again, in its own mode; leave out --host, --container and --name.");
+            var again = existing.First(i => i.Name == instance);
+            return (again.Name, again.Mode);
+        }
+        var live = existing.Where(i => !i.Config.IsRemoved).ToList();
+        if (!host && !container && live.Count > 0)
+            throw new UserError($"This computer has {(live.Count == 1 ? "an instance" : "instances")} already ({string.Join(", ", live.Select(i => $"{i.Name}: {i.Mode}"))}). Add one with --container [--name <name>] or --host, or pair one again with -i <name>.");
+        if (host && live.FirstOrDefault(i => i.IsHost) is { } taken)
+            throw new UserError($"This computer has its host instance already ({taken.Name}); there is one per computer. Pair it again with -i {taken.Name}, or remove it first: msc remove {taken.Name}");
+        name ??= host ? (live.Any(i => i.Name == Instances.HostName) ? "host-2" : Instances.HostName) : Instances.NewContainerName();
+        if (!Instances.ValidName(name)) throw new UserError("An instance's name: lowercase letters, digits and dashes, up to 32.");
+        if (live.Any(i => i.Name == name)) throw new UserError($"There's an instance \"{name}\" already. Pick another with --name, or pair it again with -i {name}.");
+        return (name, host ? Modes.Host : Modes.Container);
+    }
+
     private static async Task Pair(string[] args)
     {
-        var code = Positional(args, "--server");
-        var server = Pairing.NormalizeServer(Option(args, "--server") ?? ConfigStore.Load()?.Server ?? "");
-        // Docker is optional: a VM or dedicated computer can work in host mode instead (msc set mode host).
-        var docker = await Docker.ServerVersion() is not null;
+        var code = Positional(args, "--server", "--name");
+        var existing = Instances.List();
+        var (instance, mode) = PairTarget(args, existing, Paths.Instance, chosen);
+        var others = Instances.Others(instance);
+        var server = Pairing.NormalizeServer(Option(args, "--server") ?? (chosen ? ConfigStore.Load()?.Server : null) ?? others.FirstOrDefault()?.Config.Server ?? "");
+        if (mode == Modes.Host && others.Count > 0 && !Confirm(args, HostWarning(others)))
+            throw new UserError("Cancelled.");
+        Paths.Instance = instance;
+        // Docker is optional: a VM or dedicated computer can work in host mode instead (msc pair --host).
+        var docker = mode == Modes.Container && await Docker.ServerVersion() is not null;
 
         Paired paired;
         if (code is not null)
@@ -152,8 +227,14 @@ public static class Cli
             }
         }
         var config = paired.Config;
-        Console.WriteLine($"Paired as \"{config.Name}\"{(paired.SpaceName is { } space ? $" in the space \"{space}\"" : "")}. Shared folder: {Paths.WorkspaceDir(config.Name)}");
-        if (docker)
+        if (mode == Modes.Host && !MachineSettings.Chosen(config).IsHost) Settings.SetMode(config, Modes.Host);
+        Console.WriteLine($"Paired as \"{config.Name}\"{(paired.SpaceName is { } space ? $" in the space \"{space}\"" : "")}{(existing.Count > 0 || instance != Instances.DefaultName ? $" (the instance {instance}, {mode} mode)" : "")}. Shared folder: {Paths.WorkspaceDir(config.Name)}");
+        if (mode == Modes.Host)
+        {
+            Console.WriteLine("Host mode: the space's work happens directly on this computer. Shell, computer and browser are off; turn on what");
+            Console.WriteLine($"the space may use: msc set shell|computer|browser on [--for <minutes>]{(Instances.List().Count > 1 ? $" -i {instance}" : "")}");
+        }
+        else if (docker)
         {
             Console.WriteLine("Building the work container (a few minutes the first time)…");
             await Docker.EnsureImage(config.Server);
@@ -161,15 +242,38 @@ public static class Cli
         else
         {
             Console.WriteLine("Docker is not available, so there is no work container. Either install Docker, or (in a VM or on a dedicated");
-            Console.WriteLine("computer) work directly on it: msc set mode host, then turn on what the space may use: msc set shell on (and computer, browser).");
+            Console.WriteLine("computer) work directly on it: msc remove, then msc pair --host, and turn on what the space may use: msc set shell on (and computer, browser).");
         }
         if (args.Contains("--no-service"))
         {
-            Console.WriteLine("Done. Start it with: msc run");
+            Console.WriteLine($"Done. Start it with: msc run{(Instances.List().Count > 1 ? $" -i {instance}" : "")}");
+            return;
+        }
+        if ((await Service.Status()).Running && existing.Count > 0)
+        {
+            Console.WriteLine("The service connects it within seconds (it runs every instance on this computer).");
             return;
         }
         Console.WriteLine($"Installed {await Service.Install()}. It connects now and at every login.");
         Console.WriteLine($"Log: {Paths.LogFile}");
+    }
+
+    /// <summary>What a host instance can reach: everything of the other instances on this computer.</summary>
+    internal static string HostWarning(List<InstanceInfo> others) =>
+        $"This computer also has {string.Join(", ", others.Select(o => $"{o.Name} ({o.Config.Server})"))}. With shell on, the host instance's space can run commands on this computer itself, so it can read those instances' files, containers and pairings too.";
+
+    /// <summary>Asks at a terminal; elsewhere only --yes says yes.</summary>
+    private static bool Confirm(string[] args, string warning)
+    {
+        Console.WriteLine(warning);
+        if (args.Contains("--yes")) return true;
+        if (Console.IsInputRedirected)
+        {
+            Console.WriteLine("Run it again with --yes to go ahead.");
+            return false;
+        }
+        Console.Write("Go ahead? [y/N] ");
+        return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
     }
 
     private static string Kind(string[] args) => Positional(args, "--for") is { } kind && Grants.Kinds.Contains(kind)
@@ -275,9 +379,11 @@ public static class Cli
     {
         var config = ConfigStore.RequirePaired();
         var name = args.ElementAtOrDefault(0);
-        const string usage = "Usage: msc set mode container|host, msc set network|gpu on|off, msc set memory|cpus <value>|auto (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
+        const string usage = "Usage: msc set mode container|host, msc set network on|off, msc set gpu on|off|shared, msc set memory|cpus <value>|auto (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
         if (name == "mode")
         {
+            if (Instances.List().Count > 1)
+                throw new UserError("With several instances, each keeps the mode it was paired in, so a machine in a space doesn't change what it is. Add an instance in the other mode instead (msc pair --container or --host), or remove this one: msc remove <name>");
             var mode = Modes.Parse(args.ElementAtOrDefault(1)) ?? throw new UserError("Usage: msc set mode container|host");
             var changed = Settings.SetMode(config, mode);
             Console.WriteLine(mode == Modes.Host
@@ -298,16 +404,26 @@ public static class Cli
             Console.WriteLine($"The work container may use {(name == "memory" ? Sizes.Gb(Sizes.MemoryMb(now)) + " of memory" : Sizes.Cpus(now) + " CPUs")}{(limit is null ? " (automatic)" : "")}. The running connector applies it within seconds (after running jobs end; the container is recreated).");
             return;
         }
+        if (name == "gpu" && args.ElementAtOrDefault(1) is "on" or "off" or "shared")
+        {
+            var gpu = args[1];
+            Settings.SetGpu(config, gpu);
+            Console.WriteLine($"GPU is {gpu} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
+            if (gpu == "shared") Console.WriteLine("Note: containers that share the GPU share its memory with nothing keeping them apart, and slow each other down.");
+            return;
+        }
         bool? value = args.ElementAtOrDefault(1) switch { "on" => true, "off" => false, _ => null };
         if (value is null) throw new UserError(usage);
         switch (name)
         {
-            case "network" or "gpu":
+            case "network":
                 Settings.Set(config, name, value.Value);
-                Console.WriteLine($"{(name == "gpu" ? "GPU" : "Network access")} is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
-                if (name == "network" && !value.Value) Console.WriteLine("Note: without the network, the container's browser can only open local pages.");
+                Console.WriteLine($"Network access is {(value.Value ? "on" : "off")} for the work container. The running connector applies it within seconds (after running jobs end; the container is recreated).");
+                if (!value.Value) Console.WriteLine("Note: without the network, the container's browser can only open local pages.");
                 return;
             case "shell" or "computer" or "browser":
+                if (value.Value && name == Grants.Shell && MachineSettings.Chosen(config).IsHost && Instances.Others(Paths.Instance ?? "") is { Count: > 0 } others && !Confirm(args, HostWarning(others)))
+                    throw new UserError("Cancelled; shell stays off.");
                 if (value.Value) await TurnOn(config, name, Until(args));
                 else
                 {
@@ -355,27 +471,33 @@ public static class Cli
         Console.WriteLine($"{Grants.Label(kind)} is off. (msc deny is now: msc set {kind} off)");
     }
 
+    private static void RequireAny()
+    {
+        if (Instances.List().Count == 0) throw new UserError("Not paired: run \"msc pair --server <url>\" first.");
+    }
+
     private static async Task Install()
     {
-        ConfigStore.RequirePaired();
+        RequireAny();
         Console.WriteLine($"Installed {await Service.Install()}. It connects now and at every login.");
         Console.WriteLine($"Log: {Paths.LogFile}");
     }
 
     private static async Task<int> RunConnector()
     {
+        if (!chosen) return await RunInstances();
         var config = ConfigStore.RequirePaired();
         if (config.IsRemoved)
         {
             Console.WriteLine("This machine was removed from its space; pair it again to reconnect.");
             return 0;
         }
-        Log.ToFile();
-        using var running = Service.TryLock("run.lock");
+        Log.ToFile(rotate: !Supervisor.IsChild);
+        using var running = Service.TryLockIn(Paths.Current, "run.lock");
         if (running is null)
         {
             // Two connectors with one pairing would keep replacing each other's connection.
-            const string message = "msc is already running for this computer (another msc run or the service holds ~/.agent-space/run.lock); not starting a second one.";
+            var message = $"msc is already running for the instance {Paths.Instance} (another msc run or the service holds its run.lock); not starting a second one.";
             Log.Write(message);
             Console.Error.WriteLine(message);
             return 2;
@@ -385,7 +507,29 @@ public static class Cli
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
+        if (Supervisor.IsChild) Supervisor.StopWithParent(cts);
         await new Connection(config).Run(cts.Token);
+        return 0;
+    }
+
+    /// <summary>msc run with no instance named (what the service runs): every instance, each in its own process.</summary>
+    private static async Task<int> RunInstances()
+    {
+        if (Instances.List().Count == 0) ConfigStore.RequirePaired(); // says how to pair
+        Paths.Instance = null; // the service itself works for no one instance
+        Log.ToFile();
+        using var running = Service.TryLock("run.lock");
+        if (running is null)
+        {
+            const string message = "msc is already running for this computer (another msc run or the service holds ~/.agent-space/run.lock); not starting a second one.";
+            Log.Write(message);
+            Console.Error.WriteLine(message);
+            return 2;
+        }
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
+        await new Supervisor().Run(cts.Token);
         return 0;
     }
 
@@ -409,10 +553,35 @@ public static class Cli
         return 0;
     }
 
+    /// <summary>Runs `each` for the chosen instance, or for every instance (with its name first) when none was chosen.</summary>
+    private static async Task ForEachInstance(Func<Task> each)
+    {
+        if (chosen || Instances.List().Count <= 1)
+        {
+            await each();
+            return;
+        }
+        var first = true;
+        foreach (var instance in Instances.List())
+        {
+            if (!first) Console.WriteLine();
+            first = false;
+            Paths.Instance = instance.Name;
+            Console.WriteLine($"── {instance.Name} ({instance.Mode}) ──");
+            await each();
+        }
+        Paths.Instance = null;
+    }
+
     private static async Task Status()
     {
-        var config = ConfigStore.Load();
         Console.WriteLine($"Connector: {Versions.Connector}");
+        await ForEachInstance(StatusOfOne);
+    }
+
+    private static async Task StatusOfOne()
+    {
+        var config = ConfigStore.Load();
         if (config is not { IsPaired: true })
         {
             Console.WriteLine("Not paired. Run: msc pair --server <url>");
@@ -443,6 +612,36 @@ public static class Cli
     }
 
     private static async Task<int> Doctor(bool json)
+    {
+        if (!chosen && Instances.List().Count > 1)
+        {
+            if (json)
+            {
+                var all = new JsonArray();
+                var failed = false;
+                foreach (var instance in Instances.List())
+                {
+                    Paths.Instance = instance.Name;
+                    var checks = await Diagnostics.Run();
+                    failed |= checks.Any(c => c.Status == CheckStatus.Fail);
+                    all.Add((JsonNode)new JsonObject
+                    {
+                        ["instance"] = instance.Name,
+                        ["summary"] = Diagnostics.Summary(checks),
+                        ["checks"] = new JsonArray(checks.Select(c => (JsonNode)c.ToJson()).ToArray()),
+                    });
+                }
+                Console.WriteLine(new JsonObject { ["connectorVersion"] = Versions.Connector, ["instances"] = all }.ToJsonString(new() { WriteIndented = true }));
+                return failed ? 2 : 0;
+            }
+            var code = 0;
+            await ForEachInstance(async () => code = Math.Max(code, await DoctorOfOne(false)));
+            return code;
+        }
+        return await DoctorOfOne(json);
+    }
+
+    private static async Task<int> DoctorOfOne(bool json)
     {
         if (json)
         {
@@ -521,17 +720,65 @@ public static class Cli
         return 0;
     }
 
-    private static async Task Uninstall()
+    private static async Task Uninstall(string[] args)
     {
+        var all = Instances.List();
+        if (all.Count > 1 && !Confirm(args, $"This removes every instance on this computer: {string.Join(", ", all.Select(i => $"{i.Name} ({i.Mode}, {i.Config.Server})"))}. To remove one, use msc remove <name>."))
+            throw new UserError("Cancelled.");
         await Service.Uninstall();
-        var config = ConfigStore.Load();
-        if (config is { MachineId.Length: > 0 })
-        {
-            try { await Backends.For(config.Settings ?? new MachineSettings()).Remove(config.MachineId); } catch { /* unknown backend */ }
-        }
-        File.Delete(Paths.ConfigFile);
-        File.Delete(Paths.StateFile);
-        Console.WriteLine("Removed the service, the container and the pairing. Your files in ~/AgentSpace are kept.");
+        foreach (var instance in all) await Instances.Remove(instance);
+        File.Delete(Paths.LegacyConfigFile);
+        File.Delete(Path.Combine(Paths.Home, "state.json"));
+        Console.WriteLine($"Removed the service, {(all.Count > 1 ? "the containers and the pairings" : "the container and the pairing")}. Your files in ~/AgentSpace are kept.");
         Console.WriteLine($"The program itself is {Paths.InstalledBinary}; delete it if you like.");
+    }
+
+    private static void ListInstances()
+    {
+        var all = Instances.List();
+        if (all.Count == 0)
+        {
+            Console.WriteLine("No instances yet. Pair one with: msc pair --server <url>");
+            return;
+        }
+        foreach (var instance in all)
+        {
+            var saved = Paths.Instance;
+            Paths.Instance = instance.Name;
+            var state = ConnectorState.Load();
+            var online = instance.Config.IsRemoved ? "removed from its space" : DescribeConnection(instance.Config);
+            Console.WriteLine($"{instance.Name,-14} {instance.Mode,-10} {instance.Config.Name} on {instance.Config.Server}");
+            Console.WriteLine($"{"",-14} connected: {online}");
+            if (state is { IsFresh: true, Sizes: { } sizes }) Console.WriteLine($"{"",-14} size: {sizes}");
+            Paths.Instance = saved;
+        }
+    }
+
+    private static async Task RemoveInstance(string[] args)
+    {
+        var name = Positional(args) ?? throw new UserError("Usage: msc remove <name> (msc instances lists them)");
+        var instance = Instances.List().FirstOrDefault(i => i.Name == name) ?? throw new UserError($"There's no instance \"{name}\".{Instances.Known()}");
+        if (!Confirm(args, $"This removes {name} ({instance.Mode}): \"{instance.Config.Name}\" on {instance.Config.Server} stops connecting, and its container and pairing go. Its shared folder ~/AgentSpace/{instance.Config.Name} is kept. The machine stays listed in its space until an admin removes it there."))
+            throw new UserError("Cancelled.");
+        await Instances.Remove(instance);
+        Console.WriteLine($"Removed {name}.{(Instances.List().Count == 0 ? " There are no instances left; the service has nothing to run (msc uninstall removes it)." : "")}");
+    }
+
+    private static void RenameInstance(string[] args)
+    {
+        if (args.Length < 2) throw new UserError("Usage: msc rename <name> <new name>");
+        var (from, to) = (args[0], args[1]);
+        if (!Instances.List().Any(i => i.Name == from)) throw new UserError($"There's no instance \"{from}\".{Instances.Known()}");
+        if (!Instances.ValidName(to)) throw new UserError("An instance's name: lowercase letters, digits and dashes, up to 32.");
+        if (Directory.Exists(Paths.InstanceDir(to))) throw new UserError($"There's an instance \"{to}\" already.");
+        try
+        {
+            Directory.Move(Paths.InstanceDir(from), Paths.InstanceDir(to));
+        }
+        catch (IOException error)
+        {
+            throw new UserError($"Couldn't rename {from}: {error.Message} (on Windows, stop the service first: it holds the instance's files).");
+        }
+        Console.WriteLine($"Renamed {from} to {to} on this computer (its name in the space stays as it is). The service picks it up within seconds.");
     }
 }

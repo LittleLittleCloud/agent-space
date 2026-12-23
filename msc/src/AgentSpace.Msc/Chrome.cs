@@ -71,6 +71,9 @@ public static class Chrome
         if (!Builds.TryGetValue(arch, out var build)) throw new UserError($"There is no Chrome for Linux {arch}.");
         var dir = Dir;
         if (Downloaded(arch)) return dir;
+        // One download for every instance on this computer: the others wait for it.
+        using var downloading = await FileLock.WaitAsync("chrome.lock", TimeSpan.FromMinutes(40));
+        if (Downloaded(arch)) return dir;
 
         Directory.CreateDirectory(Paths.ChromeDir);
         // msc 0.23 kept the same build for baking into the image: use it rather than downloading it again.

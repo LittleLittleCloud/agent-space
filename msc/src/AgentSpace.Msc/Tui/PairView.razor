@@ -4,8 +4,8 @@
     @switch (step)
     {
         case Step.Choose:
-            <Markup Content="Connect this computer to a shared computer space" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
-            <Markup Content="Pairing installs a service that connects at every login, and builds the work container if Docker is running. Without Docker, allow Shell here afterwards to run commands directly (in a VM or on a dedicated computer)." Foreground="@Theme.Dim" />
+            <Markup Content="@Heading" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
+            <Markup Content="@Explanation" Foreground="@Theme.Dim" />
             <Markup Content=" " />
             <TextInput Label="Address" FillWidth="true" Value="@server" ValueChanged="@((string v) => server = v)" Placeholder="https://agentspace.example.com" FocusOrder="1"
                        BorderColor="@Theme.Rule" FocusedBorderColor="@Theme.Accent" LabelColor="@Theme.Dim" />
@@ -54,6 +54,43 @@
 
 @code {
     [Parameter] public EventCallback OnPaired { get; set; }
+    /// <summary>again: pair the current instance again (or the first one); container or host: add an instance.</summary>
+    [Parameter] public string Target { get; set; } = "again";
+
+    private string Heading => Target switch
+    {
+        "container" => "Add a container instance: another machine, in its own work container",
+        "host" => "Add the host instance: a machine that works directly on this computer",
+        _ => Model.Paired ? $"Pair {Paths.Instance ?? "this computer"} again" : "Connect this computer to a shared computer space",
+    };
+
+    private string Explanation => Target switch
+    {
+        "container" => "It is paired on its own (possibly with another space or server) and gets its own container, home and shared folder. Containers on this computer split Docker's memory and CPUs.",
+        "host" => "Directly on this computer, with shell, computer and browser off until you turn them on. With shell on, its space can see this computer's other instances too.",
+        _ => "Pairing installs a service that connects at every login, and builds the work container if Docker is running.",
+    };
+
+    /// <summary>The instance this pairing goes to, chosen when it starts; the one shown before, to go back to.</summary>
+    private string? instance;
+    private string? before;
+
+    private void Aim()
+    {
+        before = Paths.Instance;
+        instance = Target switch
+        {
+            "container" => Instances.NewContainerName(),
+            "host" => Instances.List().Any(i => i.Name == Instances.HostName) ? "host-2" : Instances.HostName,
+            _ => Paths.Instance ?? Instances.DefaultName,
+        };
+        Paths.Instance = instance;
+    }
+
+    private void Back()
+    {
+        if (Target != "again") Paths.Instance = before;
+    }
 
     /// <summary>Where the pairing flow is (constants, not an enum: a Razor @switch on an enum trips an AOT warning).</summary>
     private static class Step { public const int Choose = 0, Waiting = 1, Working = 2, Done = 3; }
@@ -72,6 +109,7 @@
         await Guard(async () =>
         {
             var url = Pairing.NormalizeServer(server);
+            Aim();
             request = await Pairing.RequestCode(url, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
             step = Step.Waiting;
             StateHasChanged();
@@ -97,9 +135,12 @@
     {
         var config = paired.Config;
         step = Step.Working;
-        var pairedLine = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}.";
+        var host = Target == "host";
+        if (host && !MachineSettings.Chosen(config).IsHost) Settings.SetMode(config, Modes.Host);
+        before = Paths.Instance; // stays on the new instance
+        var pairedLine = $"Paired as “{config.Name}”{(paired.SpaceName is { } space ? $" in “{space}”" : "")}{(Target == "again" ? "" : $" (the instance {instance})")}.";
         // Docker is optional: without it the computer can still run commands directly (Shell) or offer computer and browser use.
-        var docker = await Docker.ServerVersion() is not null;
+        var docker = !host && await Docker.ServerVersion() is not null;
         if (docker)
         {
             status = $"{pairedLine} Building the work container (a few minutes the first time)…";
@@ -111,11 +152,16 @@
             }));
             progress = null;
         }
-        status = "Installing the service…";
-        StateHasChanged();
-        var installed = await Service.Install();
-        status = $"Done: “{config.Name}” is set up and connects through {installed}."
-            + (docker ? "" : " Docker isn't running, so there is no work container: install Docker, or (in a VM or on a dedicated computer) allow Shell on the Status page and choose “Run commands directly” for this computer on the space page.");
+        string through;
+        if ((await Service.Status()).Running && Instances.List().Count > 1) through = "the service, within seconds";
+        else
+        {
+            status = "Installing the service…";
+            StateHasChanged();
+            through = await Service.Install();
+        }
+        status = $"Done: “{config.Name}” is set up and connects through {through}."
+            + (host ? " Turn on what the space may use on the Status page." : docker ? "" : " Docker isn't running, so there is no work container: install Docker, or (in a VM or on a dedicated computer) add the host instance instead.");
         step = Step.Done;
         await Model.Refresh(force: true);
     }
@@ -123,6 +169,7 @@
     private void Cancel()
     {
         waiting?.Cancel();
+        Back();
         step = Step.Choose;
     }
 
@@ -135,11 +182,13 @@
         }
         catch (OperationCanceledException)
         {
+            Back();
             step = Step.Choose;
         }
         catch (Exception error)
         {
             Model.Say(error.Message, error: true);
+            Back();
             step = Step.Choose;
         }
     }

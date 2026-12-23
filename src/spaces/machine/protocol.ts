@@ -79,6 +79,11 @@ export type HostInfo = {
    * shared folder; freeMb is the computer's free space.
    */
   disk?: { imageMb?: number; homeMb?: number; folderMb?: number; freeMb?: number };
+  /**
+   * Machines on the same computer (msc 0.27+, one computer can hold several instances). msc sends a hash of the
+   * computer's id; the server stores that hashed again with the space, so it matches only within one space.
+   */
+  computerKey?: string;
 };
 
 export type FinishedJob = {

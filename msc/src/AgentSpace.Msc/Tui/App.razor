@@ -16,6 +16,25 @@
                 <Action Label="@(updating ? "Updating…" : "Update now")" OnClick="RunUpdate" Primary="true" />
             </Columns>
         }
+        @if (instances.Count > 1)
+        {
+            <Columns>
+                <Markup Content="Instances " Foreground="@Theme.Faint" />
+                @foreach (var instance in instances)
+                {
+                    var name = instance.Name;
+                    <TextButton Content="@($" {name} · {instance.Mode} ")"
+                                OnClick="() => Show(name)"
+                                BackgroundColor="@(Paths.Instance == name ? Theme.Surface : Color.Default)"
+                                HoverColor="@Theme.SurfaceHover"
+                                FocusedColor="@Theme.AccentStrong" />
+                }
+            </Columns>
+        }
+        @if (HostSeesOthers is { } warning)
+        {
+            <Markup Content="@warning" Foreground="@Theme.Warn" />
+        }
         <Markup Content=" " />
         <Columns>
             @foreach (var tab in Tabs)
@@ -38,6 +57,12 @@
                 break;
             case "pair":
                 <PairView OnPaired="Paired" />
+                break;
+            case "add-container":
+                <PairView OnPaired="Paired" Target="container" />
+                break;
+            case "add-host":
+                <PairView OnPaired="Paired" Target="host" />
                 break;
             case "shares":
                 <SharesView Tick="tick" />
@@ -64,16 +89,54 @@
     private int tick;
     private Timer? timer;
 
-    private IEnumerable<Tab> Tabs => Model.Paired
-        ? [new("status", "Status"), new("shares", "Shared folders"), new("doctor", "Doctor"), new("log", "Log"), new("pair", "Pair again")]
-        : [new("pair", "Pair"), new("doctor", "Doctor"), new("log", "Log")];
+    private List<InstanceInfo> instances = [];
+
+    private IEnumerable<Tab> Tabs
+    {
+        get
+        {
+            List<Tab> tabs = Model.Paired
+                ? [new("status", "Status"), new("shares", "Shared folders"), new("doctor", "Doctor"), new("log", "Log"), new("pair", "Pair again")]
+                : [new("pair", "Pair"), new("doctor", "Doctor"), new("log", "Log")];
+            if (instances.Count > 0)
+            {
+                tabs.Add(new("add-container", "+ Container"));
+                if (!instances.Any(i => i.IsHost && !i.Config.IsRemoved)) tabs.Add(new("add-host", "+ Host"));
+            }
+            return tabs;
+        }
+    }
+
+    /// <summary>A host instance with shell on can reach every other instance here: said on every page while it is so.</summary>
+    private string? HostSeesOthers
+    {
+        get
+        {
+            if (instances.FirstOrDefault(i => i.IsHost && !i.Config.IsRemoved) is not { } host || instances.Count < 2) return null;
+            var shell = System.IO.File.Exists(System.IO.Path.Combine(Paths.InstanceDir(host.Name), "local.json"))
+                && System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Paths.InstanceDir(host.Name), "local.json")))?["shell"] is System.Text.Json.Nodes.JsonObject g
+                && ((long?)g["until"] is not { } until || until > Jobs.Now);
+            return shell ? $"● {host.Name} has shell on: its space can run commands on this computer, so it can see the other instances' files and pairings too." : null;
+        }
+    }
+
+    private async Task Show(string name)
+    {
+        Paths.Instance = name;
+        Model.Message = null;
+        await Model.Refresh(force: true);
+        if (current is "add-container" or "add-host") current = "status";
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        instances = Instances.List();
+        if (Paths.Instance is null && instances.Count > 0) Paths.Instance = instances[0].Name;
         await Model.Refresh(force: true);
         if (!Model.Paired) current = "pair";
         timer = new Timer(_ => InvokeAsync(async () =>
         {
+            try { instances = Instances.List(); } catch { /* keep the last list */ }
             await Model.Refresh();
             tick++;
             StateHasChanged();
@@ -88,6 +151,7 @@
 
     private async Task Paired()
     {
+        instances = Instances.List();
         await Model.Refresh(force: true);
         current = "status";
     }

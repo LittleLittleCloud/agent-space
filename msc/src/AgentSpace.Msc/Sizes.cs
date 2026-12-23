@@ -13,11 +13,17 @@ public static class Sizes
     public static long DockerMemoryMb => Docker.Capacity?.MemoryMb ?? Native.TotalMemoryMb;
     public static int DockerCpus => Docker.Capacity?.Cpus ?? Environment.ProcessorCount;
 
-    /// <summary>The container's memory when not set: 75% of what Docker has, at least 1 GB.</summary>
-    public static long AutoMemoryMb => Math.Max(1024, (long)(DockerMemoryMb * 0.75));
+    /// <summary>
+    /// The container instances on this computer that share Docker's memory and CPUs (1 with one). Their automatic
+    /// limits split what Docker has evenly; a limit is a cap, not a reservation.
+    /// </summary>
+    public static int Sharing => Instances.ContainerCount();
 
-    /// <summary>The container's CPUs when not set: all of Docker's but one.</summary>
-    public static int AutoCpus => Math.Max(1, DockerCpus - 1);
+    /// <summary>The container's memory when not set: 75% of what Docker has, split among the container instances, at least 1 GB.</summary>
+    public static long AutoMemoryMb => Math.Max(1024, (long)(DockerMemoryMb * 0.75 / Sharing));
+
+    /// <summary>The container's CPUs when not set: all of Docker's but one, split among the container instances.</summary>
+    public static int AutoCpus => Math.Max(1, (DockerCpus - 1) / Sharing);
 
     /// <summary>A limit set by hand can't be more than Docker has (under Docker Desktop: its VM).</summary>
     public static long MemoryMb(MachineSettings settings) => Math.Min(settings.MemoryMb ?? AutoMemoryMb, DockerMemoryMb);

@@ -239,12 +239,14 @@ public static class Service
     /// ends, however it ends), or returns null when another process holds it: one supervisor and one connector per
     /// pairing, across terminal, SSH and desktop sessions alike.
     /// </summary>
-    public static FileStream? TryLock(string name)
+    public static FileStream? TryLock(string name) => TryLockIn(Paths.Home, name);
+
+    public static FileStream? TryLockIn(string dir, string name)
     {
-        Directory.CreateDirectory(Paths.Home);
+        Directory.CreateDirectory(dir);
         try
         {
-            return new FileStream(Path.Combine(Paths.Home, name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return new FileStream(Path.Combine(dir, name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
         catch (IOException)
         {

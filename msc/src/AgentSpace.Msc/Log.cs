@@ -7,9 +7,11 @@ public static class Log
     private static bool toConsole = true;
 
     /// <summary>From `run` on, lines also go to ~/.agent-space/logs/connector.log (kept under ~5 MB).</summary>
-    public static void ToFile()
+    public static void ToFile(bool rotate = true)
     {
         Directory.CreateDirectory(Paths.LogDir);
+        toFile = true;
+        if (!rotate) return; // the service's instances write to the one log; only the service rotates it
         try
         {
             if (new FileInfo(Paths.LogFile) is { Exists: true, Length: > 5 * 1024 * 1024 })
@@ -19,7 +21,6 @@ public static class Log
         {
             // Rotating is best effort.
         }
-        toFile = true;
     }
 
     /// <summary>The TUI owns the terminal: lines must not be printed over it.</summary>
@@ -27,14 +28,17 @@ public static class Log
 
     public static void Write(string message)
     {
-        var line = $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ} {message}";
+        var line = $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ} {(toFile && Paths.Instance is { } instance ? $"[{instance}] " : "")}{message}";
         lock (Gate)
         {
             if (toConsole) Console.WriteLine(line);
             if (!toFile) return;
             try
             {
-                File.AppendAllText(Paths.LogFile, line + Environment.NewLine);
+                // Shared with the service's other instances (other processes): append, and let them write too.
+                using var stream = new FileStream(Paths.LogFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(line + Environment.NewLine);
+                stream.Write(bytes);
             }
             catch
             {
