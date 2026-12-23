@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.30.2",
+    date: "2026-12-23",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27.2): on macOS, msc finds Docker Desktop when it was installed for one user, with docker only in ~/.docker/bin. Before, container mode said Docker was not running even though it was.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27.2）：在 macOS 上，Docker Desktop 按用户安装、docker 只在 ~/.docker/bin 里时，msc 也能找到它。之前 container mode 会报 Docker 没有运行，其实它在运行。",
+      ],
+    },
+  },
+  {
     version: "v0.30.1",
     date: "2026-12-23",
     notes: {

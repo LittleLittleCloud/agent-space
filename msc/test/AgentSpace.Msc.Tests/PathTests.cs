@@ -12,6 +12,18 @@ public class PathTests
     }
 
     [Fact]
+    public void OnMacOSDockerDesktopsOwnFoldersAreAdded()
+    {
+        // Docker Desktop installed for one user: docker is only in ~/.docker/bin, and launchd's PATH lacks it.
+        var existing = new HashSet<string> { "/Users/me/.docker/bin", "/opt/homebrew/bin" };
+        Assert.Equal("/usr/bin:/bin:/opt/homebrew/bin:/Users/me/.docker/bin",
+            Proc.MacPath("/usr/bin:/bin", existing.Contains, "/Users/me"));
+        // Folders already on PATH stay where they are and are not added twice.
+        Assert.Equal("/Users/me/.docker/bin:/usr/bin:/opt/homebrew/bin",
+            Proc.MacPath("/Users/me/.docker/bin:/usr/bin", existing.Contains, "/Users/me"));
+    }
+
+    [Fact]
     public void RefreshAddsTheRegistryPathOnWindows()
     {
         var before = Environment.GetEnvironmentVariable("PATH");
@@ -20,7 +32,9 @@ public class PathTests
             if (!OperatingSystem.IsWindows())
             {
                 Proc.RefreshPath();
-                Assert.Equal(before, Environment.GetEnvironmentVariable("PATH")); // no-op on macOS and Linux
+                var after = Environment.GetEnvironmentVariable("PATH")!;
+                if (OperatingSystem.IsMacOS()) Assert.StartsWith(before ?? "", after); // only adds folders at the end
+                else Assert.Equal(before, after); // no-op on Linux
                 return;
             }
             // Pretend the service started before anything was installed: only system32 on PATH.

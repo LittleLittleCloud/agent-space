@@ -94,10 +94,20 @@ public static class Proc
     /// <summary>
     /// On Windows the service keeps the environment from logon (it starts from the Startup folder), so a program
     /// installed later (ego lite, uv, pwsh) adds itself to the registry PATH but not to ours, and not to the jobs we
-    /// start. Re-read PATH from the registry into this process, so lookups and every child see it. No-op elsewhere.
+    /// start. Re-read PATH from the registry into this process, so lookups and every child see it.
+    /// On macOS, add the folders Docker Desktop and Homebrew put programs in when they exist: launchd's PATH has none
+    /// of them, and Docker Desktop installed for one user puts docker in ~/.docker/bin only, not in /usr/local/bin.
+    /// No-op on Linux.
     /// </summary>
     public static void RefreshPath()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            var path = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+            var merged = MacPath(path, Directory.Exists);
+            if (merged != path) Environment.SetEnvironmentVariable("PATH", merged);
+            return;
+        }
         if (!OperatingSystem.IsWindows()) return;
         try
         {
@@ -109,6 +119,27 @@ public static class Proc
         {
             // Keep the PATH we have.
         }
+    }
+
+    /// <summary>Where Docker Desktop and Homebrew put programs on macOS, in the order they are tried.</summary>
+    internal static IEnumerable<string> MacProgramFolders(string home) =>
+    [
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+        Path.Combine(home, ".docker", "bin"),
+        "/Applications/Docker.app/Contents/Resources/bin",
+    ];
+
+    /// <summary>PATH with the macOS program folders that exist added at the end, each once.</summary>
+    internal static string MacPath(string path, Func<string, bool> exists, string? home = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var entries = path.Split(':', StringSplitOptions.RemoveEmptyEntries).ToList();
+        foreach (var folder in MacProgramFolders(home))
+        {
+            if (!entries.Contains(folder) && exists(folder)) entries.Add(folder);
+        }
+        return string.Join(':', entries);
     }
 
     [SupportedOSPlatform("windows")]
