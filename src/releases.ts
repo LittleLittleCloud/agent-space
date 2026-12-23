@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.30.1",
+    date: "2026-12-23",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27.1): with several instances on a computer, the terminal UI no longer offers to switch an instance between container and host mode, as msc set mode already refused; each instance keeps the mode it was paired in.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27.1）：一台电脑上有多个实例时，终端界面不再提供在 container 和 host 之间切换的按钮（msc set mode 本来就会拒绝），每个实例保持配对时的模式。",
+      ],
+    },
+  },
+  {
     version: "v0.30.0",
     date: "2026-12-23",
     notes: {

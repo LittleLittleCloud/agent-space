@@ -27,6 +27,20 @@ public class InstancesTests
     }
 
     [Fact]
+    public void TheModeIsFixedOnceThereAreSeveralInstances()
+    {
+        Clean();
+        try
+        {
+            Add("default", Config("m1", Modes.Container));
+            Assert.Null(Instances.ModeLocked());
+            Add("sandbox-2", Config("m2", Modes.Container));
+            Assert.NotNull(Instances.ModeLocked());
+        }
+        finally { Clean(); }
+    }
+
+    [Fact]
     public void AnOldPairingMovesIntoAnInstance()
     {
         Clean();
