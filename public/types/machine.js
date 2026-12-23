@@ -30,7 +30,7 @@ export function olderVersion(a, b) {
   return a.includes("-") && !b.includes("-");
 }
 
-function machineCard(machine, canManage, connector) {
+function machineCard(machine, canManage, connector, all = []) {
   const state = stateOf(machine);
   const host = machine.host ? [machine.host.hostname, machine.host.os, machine.host.arch].filter(Boolean).join(" · ") : "";
   const dot = state.tone === "on" ? "var(--ok, #2f9e44)" : "var(--ink-3, #999)";
@@ -80,9 +80,13 @@ function machineCard(machine, canManage, connector) {
           : limits.scope === "host" && typeof disk?.freeMb === "number" && mh("diskFree", { free: gb(disk.freeMb) }),
       ].filter(Boolean).join(" · ")
     : "";
+  // Machines on the same computer (msc 0.27+ instances): they share its memory, CPUs and GPU.
+  const key = machine.host?.computerKey;
+  const neighbours = key ? all.filter((other) => other.id !== machine.id && other.host?.computerKey === key).map((other) => esc(other.name)) : [];
   const lines = [
     host && esc(host),
     sizeLine,
+    neighbours.length && mh("sameComputer", { names: neighbours.join(", ") }),
     machine.host?.workspace && mh("folder", { path: machine.host.workspace }),
     machine.host?.shares?.length
       ? `${mh("shares")} ${machine.host.shares.map((s) => `<code>/shares/${esc(s.name)}</code>${s.write ? "" : ` ${mh("readOnly")}`}`).join(", ")}`
@@ -182,7 +186,7 @@ function renderHome(ctx) {
     }
     connector = data.connector;
     $("#m-list").innerHTML = machines.length
-      ? machines.map((machine) => machineCard(machine, canManage, data.connector)).join("")
+      ? machines.map((machine) => machineCard(machine, canManage, data.connector, machines)).join("")
         // The same for every computer, so it is said once, under the list.
         + (canManage && machines.some((x) => x.paired) ? `<p class="small muted" style="margin:0 4px">${mh("settingsAtComputer")}</p>` : "")
       : `<section class="card list-empty">${mh("none")} ${canManage ? mh("noneOwner") : mh("noneMember")}</section>`;

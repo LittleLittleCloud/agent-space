@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.30.0",
+    date: "2026-12-23",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27): one computer can hold several machines, each paired on its own and possibly in a different space: at most one in host mode and any number of work containers. msc pair --container adds another container (msc pair --host the host one), msc instances lists them, msc remove and msc rename manage them, and commands about one take -i <name>. The service runs them all, one process each, and they share msc's downloads.",
+        "Containers on one computer split Docker's memory and CPUs evenly unless set by hand, and the GPU is on for one at a time (msc set gpu shared turns it on alongside others knowingly, since their GPU memory isn't kept apart). Cards and status show which machines of a space are on the same computer; machines in different spaces can't be matched up. With shell on, a host instance can see the computer's other instances, so msc asks first and the terminal UI says so.",
+        "An existing pairing moves into the new layout by itself. Its container keeps its name and is recreated once (as with every msc update); an older msc started afterwards finds it moved and says so instead of reconnecting.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27）：一台电脑可以放多台机器，每台单独配对，可以加入不同的 space：最多一个主机模式，工作容器不限个数。msc pair --container 再加一个容器（msc pair --host 加主机那台），msc instances 列出它们，msc remove 和 msc rename 管理它们，针对某一台的命令加 -i <名字>。后台服务把它们全部运行起来，每台一个进程，共用 msc 下载的东西。",
+        "同一台电脑上的容器默认平分 Docker 的内存和 CPU（手动设置的除外）；GPU 同一时间只给一台用（msc set gpu shared 可以明确地和其他容器共用，它们的显存互不隔离）。卡片和 status 会显示同一个 space 里哪些机器在同一台电脑上；不同 space 的机器对不上。主机实例开了 shell 就能看到这台电脑上的其他实例，所以 msc 会先确认，终端界面也会一直提示。",
+        "已有的配对会自动搬到新的目录结构。容器名字不变，会重建一次（和每次 msc 更新一样）；之后再启动旧版 msc，它会发现配对已搬走并给出提示，而不是重新连接。",
+      ],
+    },
+  },
+  {
     version: "v0.29.0",
     date: "2026-12-22",
     notes: {

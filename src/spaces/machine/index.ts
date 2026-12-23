@@ -81,21 +81,29 @@ const status: ReadTool<{ machine: typeof machineRef }> = {
   name: "status",
   title: "Machine status",
   description:
-    "Without machine: every machine in the space with whether it is online, whether computer / browser use is on (\"host\", \"vm\" or \"container\", null when off), whether it has a remote desktop (desktop: \"container\") and what it may use (limits: the work container's memory and CPUs when scope is \"container\", shared with other work on that computer; the whole computer when \"host\"). With machine: also host.disk (MB: the image, home volume and shared folder it takes, and the computer's free space), the work container's state, host load, the jobs that are running, and who is watching the remote desktop or has taken over its mouse and keyboard.",
+    "Without machine: every machine in the space with whether it is online, whether computer / browser use is on (\"host\", \"vm\" or \"container\", null when off), whether it has a remote desktop (desktop: \"container\") and what it may use (limits: the work container's memory and CPUs when scope is \"container\", shared with other work on that computer; the whole computer when \"host\"); sameComputerAs lists the other machines of this space on the same computer, which share its memory, CPUs and GPU. With machine: also host.disk (MB: the image, home volume and shared folder it takes, and the computer's free space), the work container's state, host load, the jobs that are running, and who is watching the remote desktop or has taken over its mouse and keyboard.",
   input: { machine: machineRef },
   minRole: "viewer",
   async run(ctx, input) {
     if (!input.machine) {
       const machines = await listActiveMachines(ctx.env, ctx.space.id);
+      const hosts = new Map(machines.map((m) => [m.id, m.hostInfo ? (JSON.parse(m.hostInfo) as HostInfo) : null]));
+      // Machines on one computer (msc 0.27+ instances) share its memory, CPUs and GPU.
+      const sameComputer = (id: string) => {
+        const key = hosts.get(id)?.computerKey;
+        return key ? machines.filter((o) => o.id !== id && hosts.get(o.id)?.computerKey === key).map((o) => o.name) : [];
+      };
       return {
         machines: await Promise.all(
           machines.map(async (m) => {
             const live = m.pairedAt ? await machineStub(ctx.env, m.id).status() : { online: false };
-            const host = m.hostInfo ? (JSON.parse(m.hostInfo) as HostInfo) : null;
+            const host = hosts.get(m.id) ?? null;
+            const neighbours = sameComputer(m.id);
             return {
               id: m.id, name: m.name, paired: Boolean(m.pairedAt), online: live.online, host: host ? hostLine(host) : null, shares: sharesOf(host), settings: settingsOf(m),
               computer: host?.computer ?? null, browser: host?.browser ?? null, desktop: host?.desktop ?? null,
               limits: host?.limits ?? null,
+              ...(neighbours.length ? { sameComputerAs: neighbours } : {}),
             };
           }),
         ),

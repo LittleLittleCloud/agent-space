@@ -14,6 +14,68 @@ namespace AgentSpace.Msc.Tests;
 [Collection("agent-space home")]
 public class RealDockerTests
 {
+    /// <summary>
+    /// Two container instances on one computer (msc 0.27): each its own container, shared folder and jobs, neither
+    /// seeing the other's, and the automatic limits split between them.
+    /// </summary>
+    [Fact]
+    public async Task TwoInstancesKeepApart()
+    {
+        if (Environment.GetEnvironmentVariable("MSC_REAL_DOCKER") != "1") return;
+        var server = Environment.GetEnvironmentVariable("MSC_REAL_DOCKER_SERVER") ?? "http://localhost";
+        ConnectorConfig Make(string tag) => new()
+        {
+            MachineId = "rt" + tag + Guid.NewGuid().ToString("N")[..8],
+            Name = $"msc-real-{tag}-" + Guid.NewGuid().ToString("N")[..6],
+            Secret = "s",
+            Server = server,
+            Settings = new MachineSettings { Mode = Modes.Container, Network = false },
+        };
+        var (a, b) = (Make("a"), Make("b"));
+        var (ia, ib) = ("rt-a-" + Guid.NewGuid().ToString("N")[..6], "rt-b-" + Guid.NewGuid().ToString("N")[..6]);
+        var (backendA, backendB) = (new DockerBackend(), new DockerBackend());
+        try
+        {
+            foreach (var (name, config) in new[] { (ia, a), (ib, b) })
+            {
+                Paths.Instance = name;
+                ConfigStore.Save(config);
+                ConfigStore.EnsureDirs(config);
+            }
+            Assert.True(Sizes.Sharing >= 2);
+            Paths.Instance = ia;
+            await backendA.Ensure(a, a.Settings!, _ => { });
+            Paths.Instance = ib;
+            await backendB.Ensure(b, b.Settings!, _ => { });
+
+            Paths.Instance = ia;
+            var wrote = await Jobs.Start(backendA, a, "echo only-a > /workspace/a.txt && ls /jobs | wc -l", null, 30, null);
+            Assert.Equal(0, (int?)wrote["exitCode"]);
+            var jobA = (string)wrote["jobId"]!;
+
+            Paths.Instance = ib;
+            var looked = await Jobs.Start(backendB, b, $"test ! -e /workspace/a.txt && test ! -e /jobs/{jobA} && echo apart", null, 30, null);
+            Assert.Equal("apart\n", (string?)looked["output"]);
+            // B's job files are B's: A's job isn't in this instance's folder.
+            Assert.Throws<JobError>(() => Jobs.ReadMeta(jobA));
+
+            // The automatic memory is split between the container instances.
+            var memory = await Docker.Run(["inspect", "-f", "{{.HostConfig.Memory}}", Docker.ContainerName(b.MachineId)]);
+            Assert.Equal(Sizes.MemoryMb(b.Settings!) * 1024 * 1024, long.Parse(memory.Stdout.Trim()));
+            Assert.True(Sizes.MemoryMb(b.Settings!) <= Math.Max(1024, (long)(Sizes.DockerMemoryMb * 0.75 / 2)));
+        }
+        finally
+        {
+            foreach (var (name, config) in new[] { (ia, a), (ib, b) })
+            {
+                await Docker.RemoveContainer(config.MachineId);
+                try { Directory.Delete(Paths.InstanceDir(name), recursive: true); } catch { /* job files the container's user wrote */ }
+                try { Directory.Delete(Paths.WorkspaceDir(config.Name), recursive: true); } catch { /* same */ }
+            }
+            Paths.Instance = null;
+        }
+    }
+
     [Fact]
     public async Task RunsKillsAndCapsJobsInTheContainer()
     {

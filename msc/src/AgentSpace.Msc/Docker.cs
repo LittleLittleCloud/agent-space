@@ -91,6 +91,9 @@ public static class Docker
         var work = await EnsureImage(server, progress);
         var tag = DesktopTag();
         if (await ImageExists(tag)) return tag;
+        // The instances on this computer share the images: one builds, the others wait for it.
+        using var building = await FileLock.WaitAsync("image.lock", TimeSpan.FromHours(1));
+        if (await ImageExists(tag)) return tag;
         Log.Write($"building {tag} (the desktop: about a minute)");
         var context = Path.Combine(Paths.ImageCacheDir, "desktop-" + tag.Split(':')[1]);
         Directory.CreateDirectory(context);
@@ -108,6 +111,8 @@ public static class Docker
     public static async Task<string> EnsureImage(string server, Action<string>? progress = null)
     {
         var tag = ImageTag();
+        if (await ImageExists(tag)) return tag;
+        using var building = await FileLock.WaitAsync("image.lock", TimeSpan.FromHours(1));
         if (await ImageExists(tag)) return tag;
         Log.Write($"building {tag} (first run takes a few minutes)");
         var context = Path.Combine(Paths.ImageCacheDir, tag.Split(':')[1]);
@@ -222,6 +227,8 @@ public static class Docker
         // Limits set by hand (msc set memory|cpus); automatic ones follow the computer and change no hash.
         if (settings.MemoryMb is { } memory) json.Append($",\"memory {memory}\"");
         if (settings.Cpus is { } cpus) json.Append($",\"cpus {cpus}\"");
+        // Automatic limits are split among the container instances: a new or removed one changes them.
+        if (desktop && (settings.MemoryMb is null || settings.Cpus is null) && Sizes.Sharing is var n and > 1) json.Append($",\"share {n}\"");
         json.Append(']');
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToString())))[..12];
     }

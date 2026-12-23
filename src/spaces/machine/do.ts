@@ -263,7 +263,7 @@ export class MachineDO extends DurableObject<Env> {
       this.pending.delete(frame.id);
       waiting.resolve(frame.error ? { ok: false, error: frame.error } : { ok: true, result: frame.result ?? null });
     } else if (frame.type === "hello") {
-      await this.recordHello(machineId, frame.info);
+      await this.recordHello(machineId, frame.info, spaceId);
     } else if (frame.type === "job_finished") {
       await this.recordFinishedJob(machineId, spaceId, frame.job);
     }
@@ -321,8 +321,13 @@ export class MachineDO extends DurableObject<Env> {
     await this.env.DB.prepare("UPDATE machine SET last_seen_at = ? WHERE id = ?").bind(at, machineId).run();
   }
 
-  private async recordHello(machineId: string, info: HostInfo) {
+  private async recordHello(machineId: string, info: HostInfo, spaceId: string) {
     const clean: HostInfo = {};
+    // The computer's key, hashed with the space: machines on one computer match in their space, never across spaces.
+    if (typeof info?.computerKey === "string" && /^[0-9a-f]{16,64}$/.test(info.computerKey)) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${spaceId}:${info.computerKey}`));
+      clean.computerKey = [...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
     for (const key of ["hostname", "os", "arch", "connectorVersion", "workspace"] as const) {
       if (typeof info?.[key] === "string") clean[key] = info[key]!.slice(0, 120);
     }

@@ -75,7 +75,7 @@ public static class Grants
         _ => "Shell (commands on this computer)",
     };
 
-    public static string File => Path.Combine(Paths.Home, "local.json");
+    public static string File => Paths.LocalFile;
 
     private static JsonObject Load()
     {
@@ -103,7 +103,7 @@ public static class Grants
         var all = Load();
         all[kind] = grant is null ? null : new JsonObject { ["machineId"] = grant.MachineId, ["grantedAt"] = grant.GrantedAt, ["until"] = grant.Until };
         if (grant is null) all.Remove(kind);
-        Directory.CreateDirectory(Paths.Home);
+        Directory.CreateDirectory(Paths.Current);
         var tmp = File + ".tmp";
         System.IO.File.WriteAllText(tmp, all.ToJsonString());
         Native.Chmod(tmp, 0b110_000_000);
