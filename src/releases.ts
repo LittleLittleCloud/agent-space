@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.28.1",
+    date: "2026-12-22",
+    notes: {
+      en: [
+        "Machine Space (msc 0.25.1): on macOS and Windows, the work container's memory and CPUs come from Docker Desktop's VM, not the whole computer. A 48 GB Mac whose Docker VM has 8 GB now shows (and limits the container to) about 6 GB, not 36 GB that the container could never get. Give the VM more in Docker Desktop's settings.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.25.1）：在 macOS 和 Windows 上，工作容器的内存和 CPU 按 Docker Desktop 虚拟机的大小来算，而不是整台电脑。一台 48 GB 的 Mac，如果 Docker 虚拟机只有 8 GB，现在会显示（并限制容器使用）约 6 GB，而不是容器根本拿不到的 36 GB。要更多，在 Docker Desktop 的设置里给虚拟机加。",
+      ],
+    },
+  },
+  {
     version: "v0.28.0",
     date: "2026-12-22",
     notes: {

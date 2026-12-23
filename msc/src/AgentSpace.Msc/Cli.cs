@@ -41,7 +41,8 @@ public static class Cli
                                  (default off).
           msc set memory|cpus <value>|auto
                                  Container mode: the work container's memory (e.g. 8g) and CPUs; auto (the
-                                 default) is 75% of this computer's memory and all CPUs but one.
+                                 default) is 75% of the memory Docker has and all its CPUs but one (on macOS
+                                 and Windows, Docker Desktop's VM, set in its settings).
           msc set shell|computer|browser on|off [--for <minutes>]
                                  Host mode, all off by default. shell: the space's commands run on this
                                  computer (bash; PowerShell 7 on Windows); while off it runs no commands.
@@ -289,8 +290,9 @@ public static class Cli
         if (name is "memory" or "cpus")
         {
             var text = args.ElementAtOrDefault(1) ?? throw new UserError("Usage: msc set memory <size, e.g. 8g>|auto, msc set cpus <count>|auto");
-            long? limit = text == "auto" ? null : name == "memory" ? ParseMemoryMb(text) : int.TryParse(text, out var n) && n >= 1 && n <= Environment.ProcessorCount ? n : throw new UserError($"CPUs: a whole number from 1 to {Environment.ProcessorCount} (this computer's), or auto.");
-            if (name == "memory" && limit is { } mb && (mb < 512 || mb > Native.TotalMemoryMb)) throw new UserError($"Memory: from 512m to this computer's {Sizes.Gb(Native.TotalMemoryMb)}, or auto.");
+            await Docker.ReadCapacity();
+            long? limit = text == "auto" ? null : name == "memory" ? ParseMemoryMb(text) : int.TryParse(text, out var n) && n >= 1 && n <= Sizes.DockerCpus ? n : throw new UserError($"CPUs: a whole number from 1 to {Sizes.DockerCpus} (what Docker has{DockerDesktopNote}), or auto.");
+            if (name == "memory" && limit is { } mb && (mb < 512 || mb > Sizes.DockerMemoryMb)) throw new UserError($"Memory: from 512m to {Sizes.Gb(Sizes.DockerMemoryMb)} (what Docker has{DockerDesktopNote}), or auto.");
             Settings.SetLimit(config, name, limit);
             var now = MachineSettings.Chosen(config);
             Console.WriteLine($"The work container may use {(name == "memory" ? Sizes.Gb(Sizes.MemoryMb(now)) + " of memory" : Sizes.Cpus(now) + " CPUs")}{(limit is null ? " (automatic)" : "")}. The running connector applies it within seconds (after running jobs end; the container is recreated).");
@@ -324,6 +326,8 @@ public static class Cli
                 throw new UserError(usage);
         }
     }
+
+    private static string DockerDesktopNote => OperatingSystem.IsLinux() ? "" : "; Docker Desktop's settings give its VM more";
 
     /// <summary>"8g", "8gb", "512m", "2048" (MB) in MB.</summary>
     internal static long ParseMemoryMb(string text)
@@ -420,7 +424,9 @@ public static class Cli
         Console.WriteLine($"Folder:    {Paths.WorkspaceDir(config.Name)}");
         Console.WriteLine($"Settings:  {settings}");
         var state = ConnectorState.Load();
-        Console.WriteLine($"Size:      {(state is { IsFresh: true, Sizes: { } line } && state.MachineId == config.MachineId ? line : Sizes.Describe(settings, null))}");
+        var fresh = state is { IsFresh: true, Sizes: not null } && state.MachineId == config.MachineId;
+        if (!fresh && !settings.IsHost) await Docker.ReadCapacity();
+        Console.WriteLine($"Size:      {(fresh ? state!.Sizes : Sizes.Describe(settings, null))}");
         Console.WriteLine($"Shares:    {(config.Shares.Count == 0 ? "none" : string.Join(", ", config.Shares.Select(s => s.Name + (s.Write ? " (rw)" : ""))))}");
         var service = await Service.Status();
         Console.WriteLine($"Service:   {service.Kind}: {service.Detail}");

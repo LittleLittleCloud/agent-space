@@ -9,14 +9,19 @@ namespace AgentSpace.Msc;
 
 public static class Sizes
 {
-    /// <summary>The container's memory when not set: 75% of the computer's, at least 1 GB.</summary>
-    public static long AutoMemoryMb => Math.Max(1024, (long)(Native.TotalMemoryMb * 0.75));
+    /// <summary>What containers can get at most: Docker's own (its VM under Docker Desktop), else the computer's.</summary>
+    public static long DockerMemoryMb => Docker.Capacity?.MemoryMb ?? Native.TotalMemoryMb;
+    public static int DockerCpus => Docker.Capacity?.Cpus ?? Environment.ProcessorCount;
 
-    /// <summary>The container's CPUs when not set: all but one.</summary>
-    public static int AutoCpus => Math.Max(1, Environment.ProcessorCount - 1);
+    /// <summary>The container's memory when not set: 75% of what Docker has, at least 1 GB.</summary>
+    public static long AutoMemoryMb => Math.Max(1024, (long)(DockerMemoryMb * 0.75));
 
-    public static long MemoryMb(MachineSettings settings) => settings.MemoryMb ?? AutoMemoryMb;
-    public static int Cpus(MachineSettings settings) => settings.Cpus ?? AutoCpus;
+    /// <summary>The container's CPUs when not set: all of Docker's but one.</summary>
+    public static int AutoCpus => Math.Max(1, DockerCpus - 1);
+
+    /// <summary>A limit set by hand can't be more than Docker has (under Docker Desktop: its VM).</summary>
+    public static long MemoryMb(MachineSettings settings) => Math.Min(settings.MemoryMb ?? AutoMemoryMb, DockerMemoryMb);
+    public static int Cpus(MachineSettings settings) => Math.Min(settings.Cpus ?? AutoCpus, DockerCpus);
 
     /// <summary>What the agent can use: the container's limits, or in host mode the whole computer.</summary>
     public static JsonObject Limits(MachineSettings settings)

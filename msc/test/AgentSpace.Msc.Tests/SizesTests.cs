@@ -45,6 +45,15 @@ public class SizesTests
     public void ReadsMemorySizes(string text, long mb) => Assert.Equal(mb, Cli.ParseMemoryMb(text));
 
     [Fact]
+    public void ReadsWhatDockerHas()
+    {
+        // docker info under Docker Desktop on a 48 GB Mac: its VM has 8 GB.
+        Assert.Equal((7933L, 18), Docker.ParseCapacity("8319213568 18\n"));
+        Assert.Null(Docker.ParseCapacity(""));
+        Assert.Null(Docker.ParseCapacity("<no value> 18"));
+    }
+
+    [Fact]
     public void LimitsFollowTheMode()
     {
         var container = new MachineSettings { Mode = Modes.Container };
@@ -70,10 +79,11 @@ public class SizesTests
     [Fact]
     public void TheLineSaysWhatTheDiskHolds()
     {
-        var container = new MachineSettings { Mode = Modes.Container, MemoryMb = 8000, Cpus = 6 };
-        Assert.Equal("8 GB memory · 6 CPUs", Sizes.Describe(container, null));
+        // Small enough for any runner: limits set by hand are capped at what Docker (or the computer) has.
+        var container = new MachineSettings { Mode = Modes.Container, MemoryMb = 1000, Cpus = 1 };
+        Assert.Equal("1 GB memory · 1 CPUs", Sizes.Describe(container, null));
         var disk = new JsonObject { ["imageMb"] = 1490, ["homeMb"] = 594, ["folderMb"] = 12, ["freeMb"] = 200_000 };
-        Assert.Equal("8 GB memory · 6 CPUs · disk 2.1 GB (image 1.5 GB · home 594 MB · folder 12 MB)", Sizes.Describe(container, disk));
+        Assert.Equal("1 GB memory · 1 CPUs · disk 2.1 GB (image 1.5 GB · home 594 MB · folder 12 MB)", Sizes.Describe(container, disk));
         Assert.EndsWith("(this computer) · 200 GB free", Sizes.Describe(new MachineSettings { Mode = Modes.Host }, disk));
     }
 
