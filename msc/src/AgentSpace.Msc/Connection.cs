@@ -47,7 +47,11 @@ public sealed class Connection(ConnectorConfig initial)
         }
     }
 
-    /// <summary>A failure is recorded for status and logged, not retried: the machine stays on the old settings until the next change or restart.</summary>
+    /// <summary>
+    /// A failure is recorded for status and logged. The machine then has no backend until one starts with the new
+    /// settings (the next call tries again): it never keeps working on settings the person changed away from, such
+    /// as host mode after switching back to container mode while Docker isn't running.
+    /// </summary>
     private async Task ApplySettingsChecked(MachineSettings next)
     {
         try
@@ -60,6 +64,8 @@ public sealed class Connection(ConnectorConfig initial)
             lastBackendError = error.Message;
             lastBackendErrorAt = Jobs.Now;
             Log.Write($"backend: {error.Message}");
+            settings = next.Clone();
+            backendOk = false;
         }
     }
 

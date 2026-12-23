@@ -37,7 +37,10 @@
     <Section Title="What the space may use">
         <Columns>
             <Field Label="Mode" Value="@(settings.IsHost ? "host · directly on this computer" : "container · everything in the work container")" />
-            <Action Label="@(settings.IsHost ? "Switch to container" : "Switch to host")" OnClick="@(() => SwitchMode(settings.IsHost ? Modes.Container : Modes.Host))" />
+            @if (Instances.ModeLocked() is null)
+            {
+                <Action Label="@(settings.IsHost ? "Switch to container" : "Switch to host")" OnClick="@(() => SwitchMode(settings.IsHost ? Modes.Container : Modes.Host))" />
+            }
         </Columns>
         <Field Label="Size" Value="@(state is { IsFresh: true, Sizes: { } sizes } ? sizes : Sizes.Describe(settings, null))" />
         @if (settings.IsHost)
@@ -136,6 +139,7 @@
 
     private Task SwitchMode(string mode) => Act(() =>
     {
+        if (Instances.ModeLocked() is { } locked) throw new UserError(locked);
         Settings.SetMode(Model.Config!, mode);
         Model.Say(mode == Modes.Host
             ? "Host mode: the space works directly on this computer. Shell, computer and browser are off until you turn them on."

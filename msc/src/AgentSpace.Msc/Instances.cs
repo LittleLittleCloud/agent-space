@@ -39,6 +39,15 @@ public static partial class Instances
     }
 
     /// <summary>Instances in container mode that are still in their space: they share Docker's memory and CPUs.</summary>
+    /// <summary>
+    /// With several instances each keeps the mode it was paired in: a machine in a space doesn't change what it is,
+    /// and a computer never ends up with two host instances. msc set mode, the terminal UI and the old allow/deny
+    /// shell aliases all ask this.
+    /// </summary>
+    public static string? ModeLocked() => List().Count(i => !i.Config.IsRemoved) > 1
+        ? "With several instances, each keeps the mode it was paired in, so a machine in a space doesn't change what it is. Add an instance in the other mode instead (msc pair --container or --host), or remove this one: msc remove <name>"
+        : null;
+
     public static int ContainerCount() => Math.Max(1, List().Count(i => !i.IsHost && !i.Config.IsRemoved));
 
     /// <summary>

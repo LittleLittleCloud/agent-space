@@ -297,6 +297,7 @@ public static class Cli
         var kind = Kind(args);
         if (kind == Grants.Shell && MachineSettings.Chosen(config).Mode != Modes.Host)
         {
+            if (Instances.ModeLocked() is { } locked) throw new UserError(locked);
             Settings.SetMode(config, Modes.Host);
             Console.WriteLine("This computer is in host mode now: the space's work happens directly on it, not in a container.");
         }
@@ -382,8 +383,7 @@ public static class Cli
         const string usage = "Usage: msc set mode container|host, msc set network on|off, msc set gpu on|off|shared, msc set memory|cpus <value>|auto (container mode), msc set shell|computer|browser on|off [--for <minutes>] (host mode)";
         if (name == "mode")
         {
-            if (Instances.List().Count > 1)
-                throw new UserError("With several instances, each keeps the mode it was paired in, so a machine in a space doesn't change what it is. Add an instance in the other mode instead (msc pair --container or --host), or remove this one: msc remove <name>");
+            if (Instances.ModeLocked() is { } locked) throw new UserError(locked);
             var mode = Modes.Parse(args.ElementAtOrDefault(1)) ?? throw new UserError("Usage: msc set mode container|host");
             var changed = Settings.SetMode(config, mode);
             Console.WriteLine(mode == Modes.Host
@@ -463,6 +463,7 @@ public static class Cli
         var kind = Kind(args);
         if (kind == Grants.Shell && MachineSettings.Chosen(config).IsHost)
         {
+            if (Instances.ModeLocked() is { } locked) throw new UserError(locked);
             Settings.SetMode(config, Modes.Container);
             Console.WriteLine("This computer is in container mode now: commands, the desktop and the browser are inside the work container. (msc deny shell is now: msc set mode container)");
             return;

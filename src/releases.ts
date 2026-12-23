@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.30.1",
+    date: "2026-12-23",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27.1): with several instances on a computer, the terminal UI no longer offers to switch an instance between container and host mode, as msc set mode already refused; each instance keeps the mode it was paired in.",
+        "When new settings can't be applied, for example switching back to container mode while Docker isn't running, the machine no longer keeps working on its previous settings (which could be host mode, directly on the computer). It has no backend until the new settings start, and stops retrying every few seconds.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27.1）：一台电脑上有多个实例时，终端界面不再提供在 container 和 host 之间切换的按钮（msc set mode 本来就会拒绝），每个实例保持配对时的模式。",
+        "新设置应用失败时（比如 Docker 没运行时切回 container mode），机器不再沿用之前的设置继续工作（之前可能是直接在电脑上的 host mode），而是在新设置启动前不运行任何东西，也不再每隔几秒重试一次。",
+      ],
+    },
+  },
+  {
     version: "v0.30.0",
     date: "2026-12-23",
     notes: {
