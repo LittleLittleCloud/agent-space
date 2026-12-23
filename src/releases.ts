@@ -14,6 +14,18 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.29.0",
+    date: "2026-12-22",
+    notes: {
+      en: [
+        "Machine Space (msc 0.26): in container mode, the power tool acts on the machine's work container only, never the computer. Restart restarts the container (its jobs end; the desktop and Chrome start again on first use) and shut down stops it until the next command, computer or browser call or remote desktop. Sleep and lock act on the computer itself, so only host mode has them, as before.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.26）：在容器模式下，电源操作只作用于这台机器的工作容器，不再影响整台电脑。重启只重启容器（里面的任务会结束，桌面和 Chrome 在下次使用时重新启动），关机只停止容器，下一次运行命令、电脑或浏览器操作、打开远程桌面时会自动启动。睡眠和锁屏作用于电脑本身，所以和以前一样只有主机模式才有。",
+      ],
+    },
+  },
+  {
     version: "v0.28.1",
     date: "2026-12-22",
     notes: {

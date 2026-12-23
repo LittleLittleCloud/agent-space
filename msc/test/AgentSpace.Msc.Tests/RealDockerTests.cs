@@ -62,6 +62,29 @@ public class RealDockerTests
             var meta = Jobs.ReadMeta((string)big["jobId"]!);
             Assert.True((long?)meta["base"] > 0);
             Assert.EndsWith("tail-end\n", Jobs.ReadOutput((string)big["jobId"]!, tail: true, maxBytes: 64).Text);
+
+            // power acts on the work container only: reboot restarts it (its jobs end), shutdown stops it until the
+            // next call starts it again; sleep and lock are the computer's.
+            var longJob = (string)(await Jobs.Start(backend, config, "sleep 300", null, 1, null))["jobId"]!;
+            var reboot = await backend.Power("reboot");
+            Assert.Equal("container", (string?)reboot!["scope"]);
+            for (var i = 0; i < 60 && (string?)Jobs.ReadMeta(longJob)["status"] != "lost"; i++) await Task.Delay(1000);
+            Assert.Equal("lost", (string?)Jobs.ReadMeta(longJob)["status"]);
+            Assert.True(await backend.IsRunning(config));
+            Assert.False(backend.Stopped);
+
+            await backend.Power("shutdown");
+            Assert.True(backend.Stopped);
+            for (var i = 0; i < 60 && await backend.IsRunning(config); i++) await Task.Delay(1000);
+            Assert.False(await backend.IsRunning(config));
+            await backend.Ensure(config, settings);
+            Assert.True(await backend.IsRunning(config));
+            Assert.False(backend.Stopped);
+            var after = await Jobs.Start(backend, config, "echo back", null, 30, null);
+            Assert.Equal("back\n", (string?)after["output"]);
+
+            var sleep = await Assert.ThrowsAsync<JobError>(() => backend.Power("sleep"));
+            Assert.Equal("unsupported", sleep.Code);
         }
         finally
         {

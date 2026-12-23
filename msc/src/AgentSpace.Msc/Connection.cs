@@ -136,6 +136,7 @@ public sealed class Connection(ConnectorConfig initial)
             case "diagnose":
                 return await Diagnostics.Remote();
             case "computer":
+                if (Backend is DockerBackend { Stopped: true }) await Ready();
                 return await Capabilities.HandleComputer(Backend, config, p);
             case "desktop_open":
                 if (Backend.Desktop is null)
@@ -143,6 +144,7 @@ public sealed class Connection(ConnectorConfig initial)
                 await Ready();
                 return await ContainerDesktop.Open(config, p);
             case "browser":
+                if (Backend is DockerBackend { Stopped: true }) await Ready();
                 return await Capabilities.HandleBrowser(Backend, config, p);
             default:
                 throw new JobError("unsupported", $"Unknown method {method}; update the connector.");
