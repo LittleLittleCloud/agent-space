@@ -7,7 +7,7 @@
 ## 目标
 
 1. 新建私有 monorepo `LittleLittleCloud/littlelittlecloud-platform`，放 auth、billing、llm 网关和 contracts。
-2. `agent-space` 保持公开、不改名、不改造；它公开只是为了免费 CI，不支持他人部署。
+2. `agent-space` 保持公开、不改名、不改造。
 3. 新建内部服务 `auth.littlelittlecloud.com`（认证）和 `billing`（计费）。
 4. 新服务（`llm.` 网关、Jade Shop）先接入；之后把 Agent Space 系列（machine → feed → agentspace）迁过去。
 5. 迁移对用户的影响限于：每个 MCP 连接重新授权一次，网页重新登录一次；空间和业务数据不变。
@@ -37,7 +37,7 @@
 4. `apps/llm-gateway` 与 Jade Shop 接入 auth。
 5. 建 `services/billing`，先只接 Agent Space。
 6. 接入支付（只在 billing）。
-7. 按 machine → feed → agentspace 迁移到 auth 和 billing。每个产品接入时，在 `agent-space` 里加入 contracts 副本和对 `auth.`、billing 的调用，并更新首页和 README 里"开源、可自行部署"的说法。
+7. 按 machine → feed → agentspace 迁移到 auth 和 billing。每个产品接入时，在 `agent-space` 里加入 contracts 副本和对 `auth.`、billing 的调用。
 
 ## Cloudflare 资源（账号 `c1175ba92905ae7eb4bf4f0f987ca8d2`，名称 LittleLittleCloud）
 

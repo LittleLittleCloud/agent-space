@@ -23,7 +23,6 @@
 - 不保证已连接的 MCP 客户端不掉线。目前一共 27 个连接，为它们兼容旧 token 不划算。
 - 不迁移计费历史。现有点数都是免费额度，按规则重新发放。
 - 不把 `agent-space` 改造成 monorepo，不转私有，不改名。三个产品迁移完成后再评估是否合并进 `littlelittlecloud-platform`。
-- 不支持他人部署 Agent Space。`agent-space` 公开只是为了使用免费的 GitHub Actions。
 
 ## 现状
 
@@ -102,8 +101,8 @@ rest · 无登录，暂不接入
 | billing 时机 | 在 auth 之后、接入支付之前 | 依赖统一 user\_id；现在的点数都是免费额度，无兼容包袱 |
 | 迁移顺序 | Machine Space → Baby Log → Agent Space | 按连接数从少到多灰度 |
 | Stock 500 | 不在范围内 | 没有外部用户，保留现状 |
-| 仓库 | 新服务进新建的私有仓库 `littlelittlecloud-platform`；`agent-space` 保持公开、维持现状 | auth 和 billing 不依赖改造旧仓库；`agent-space` 公开可继续免费使用 CI；三个线上产品的部署流程不动 |
-| Agent Space 认证方式 | 迁移后直接依赖 `auth.` 和 billing，不保留内置模式 | 不支持他人部署，无需兼容自部署 |
+| 仓库 | 新服务进新建的私有仓库 `littlelittlecloud-platform`；`agent-space` 保持公开、维持现状 | auth 和 billing 不依赖改造旧仓库；三个线上产品的部署流程不动 |
+| Agent Space 认证方式 | 迁移后直接依赖 `auth.` 和 billing，不保留内置模式 | 迁移后只保留一套认证和计费逻辑，代码更简单 |
 
 ## auth 服务设计
 
@@ -322,7 +321,6 @@ HANDOFF.md
 - 迁移后直接依赖 `auth.` 和 billing，内置的 Better Auth 和点数逻辑在三个 Worker 切换并稳定 30 天后删除。不保留“内置 / 外部”两种模式。
 - issuer 地址、billing 的 Service Binding 写在各自的 `wrangler` 配置里，不硬编码在代码里，这样 preview 环境可以接测试用的 auth。
 - 仓库是公开的：Cloudflare 资源 ID、用户数据、价格和白名单、内部设计文档都只放在 `littlelittlecloud-platform`，不进 `agent-space`。
-- 首页和 README 里“以 MIT 协议开源、可自行部署”的说法与“不支持他人部署”不符，要一起更新。是否把 `LICENSE` 从 MIT 换成源码可见类协议（如 PolyForm Strict、BSL）见待决问题；GitHub Actions 的免费额度只看仓库是否公开，与协议无关。已以 MIT 发布的历史版本仍是 MIT。
 
 **落地步骤**
 
@@ -405,7 +403,6 @@ HANDOFF.md
 - [ ] Jade Shop 是否需要用户登录？如果只是游客下单，第 2 阶段只接 `llm.`。
 - [ ] rest 是否会加登录？目前计划不接入。
 - [ ] 支付服务商选哪家（例如 Stripe），以及第一批收费的产品和计量项。
-- [ ] `agent-space` 的 `LICENSE` 是否从 MIT 换成源码可见类协议（如 PolyForm Strict、BSL），以配合“不支持他人部署”。
 - [ ] `littlelittlecloud-platform` 用 GitHub Actions 还是 Cloudflare Workers Builds 部署。
 - [ ] 已下线服务的残留资源（`commercekeep`、`seo-email-mvp`、`llm-bootstrap` Worker，`shop-mcp` D1）何时清理。
 
