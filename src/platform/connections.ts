@@ -14,6 +14,9 @@ export type McpAuthProps = {
   spaceId: string | null;
 };
 
+/** Enough to find a connection: its id, and whose it must be. */
+type ConnectionKey = Pick<McpAuthProps, "userId" | "connectionId">;
+
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function createConnection(
@@ -29,7 +32,7 @@ export async function createConnection(
  * Marks a connection used once its authorization code is exchanged. Until then it is only
  * an approved consent (the client may never redeem it) and is not listed.
  */
-export async function activateConnection(env: Env, props: McpAuthProps) {
+export async function activateConnection(env: Env, props: ConnectionKey) {
   await createDb(env)
     .update(agentConnection)
     .set({ lastUsedAt: new Date() })
@@ -37,7 +40,7 @@ export async function activateConnection(env: Env, props: McpAuthProps) {
 }
 
 /** Returns the live connection, or null once revoked; refreshes last_used_at at most every 5 minutes. */
-export async function checkConnection(env: Env, props: McpAuthProps) {
+export async function checkConnection(env: Env, props: ConnectionKey) {
   const db = createDb(env);
   const row = await db
     .select()
@@ -89,4 +92,11 @@ export async function revokeConnection(env: Env, userId: string, connectionId: s
     }
     cursor = page.cursor;
   } while (cursor);
+
+  // Grants auth issued. The row above already ended access, so a failure here is not the user's problem.
+  try {
+    await env.AUTH?.revokeGrants({ userId, resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`, reference: connectionId });
+  } catch (error) {
+    console.error("revoking the grant at auth failed", error);
+  }
 }

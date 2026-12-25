@@ -168,6 +168,7 @@ const defaultHandler: ExportedHandler<Env> = {
 };
 
 export { app };
+export { ProductRpc } from "./product-rpc";
 export { AppSpaceDO } from "./spaces/app/do";
 export { MachineDO } from "./spaces/machine/do";
 
