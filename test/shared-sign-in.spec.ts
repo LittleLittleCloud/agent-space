@@ -29,6 +29,7 @@ function fakeAuth() {
     async revokeGrants({ reference }) {
       for (const [token, props] of tokens) if (props.connectionId === reference) tokens.delete(token);
     },
+    listGrantReferences: async ({ userId }) => [...tokens.values()].filter((p) => p.userId === userId).map((p) => p.connectionId),
   };
   return { auth, tokens, users };
 }
@@ -84,6 +85,36 @@ describe("MCP with auth bound", () => {
     const one = await connect(mom.id, spaceId);
     expect((await listTools(env, one.token, `/mcp/spaces/${spaceId}`)).status).toBe(200);
     expect((await listTools(env, one.token)).status).toBe(403);
+  });
+
+  it("names a space's own address as the resource, so auth can preselect the space", async () => {
+    const { env } = setup();
+    const res = await listTools(env, null, "/mcp/spaces/space-1");
+    expect(res.status).toBe(401);
+    const metadata = new URL(/resource_metadata="([^"]+)"/.exec(res.headers.get("www-authenticate")!)![1]!);
+    expect(metadata.pathname).toBe("/.well-known/oauth-protected-resource/mcp/spaces/space-1");
+    expect(await (await send(env, metadata.pathname)).json()).toMatchObject({ resource: `${BASE}/mcp/spaces/space-1`, authorization_servers: [ISSUER] });
+    expect(await (await send(env, "/.well-known/oauth-protected-resource/mcp")).json()).toMatchObject({ resource: `${BASE}/mcp` });
+  });
+
+  it("stops listing a connection whose grant is gone at auth", async () => {
+    const { env, auth, connect, tokens } = setup();
+    const mom = await signUp("Mom");
+    const [kept, ended, fresh] = [await connect(mom.id, null), await connect(mom.id, null), await connect(mom.id, null)];
+    const old = Date.now() - 60 * 60 * 1000;
+    for (const { id } of [kept, ended]) await env.DB.prepare("UPDATE agent_connection SET created_at = ? WHERE id = ?").bind(old, id).run();
+    tokens.delete(ended.token);
+    // Too new for auth's list to be trusted about it.
+    tokens.delete(fresh.token);
+    const listed = async () => {
+      const res = await send(env, "/api/connections", { headers: { cookie: mom.cookie } });
+      return (await res.json<{ connections: { id: string }[] }>()).connections.map((c) => c.id).sort();
+    };
+    expect(await listed()).toEqual([kept.id, fresh.id].sort());
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    auth.listGrantReferences = () => Promise.reject(new Error("auth is down"));
+    expect(await listed()).toEqual([kept.id, ended.id, fresh.id].sort());
   });
 
   it("no longer accepts this app's own tokens, nor issues any", async () => {
