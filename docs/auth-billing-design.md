@@ -4,7 +4,7 @@
 
 ## 背景与目标
 
-结论：新建两个内部服务——`auth.littlelittlecloud.com`（认证）和 `billing`（计费），先供新服务使用，再把 Agent Space 系列三个应用迁移过去，迁移过程中已连接的 MCP 客户端不掉线。
+结论：新建两个内部服务——`auth.littlelittlecloud.com`（认证）和 `billing`（计费），先供新服务使用，再把 Agent Space 系列三个应用迁移过去。迁移时每个已连接的 MCP 客户端需要重新授权一次。
 
 现在 Agent Space、Baby Log、Machine Space 是同一份代码部署的三个独立 Worker，各有一套用户库、OAuth 存储和计费数据。同一个人在三个产品里是三个账号、三份余额。接下来还要上线 `llm.` 和 Jade Shop，并接入支付；如果不先抽离，每个新服务都要再写一遍认证和计费。
 
@@ -12,7 +12,7 @@
 
 - 所有服务共用一个认证服务器和一张用户表，一个人只有一个账号。
 - 所有服务共用一个计费服务，支付只接一次。
-- 迁移期间已连接的 MCP 客户端不需要重新授权。
+- 迁移对用户的影响限于：每个 MCP 连接重新授权一次，网页重新登录一次；空间、成员和业务数据不变。
 - 每一步都能按产品灰度、能回滚。
 - 仓库 `agent-space` 改名为 `littlelittlecloud-platform`，作为所有服务的私有 monorepo。
 
@@ -20,6 +20,7 @@
 
 - Stock 500 不在范围内，继续使用自己的 `stock500-auth`。
 - 本期不做身份属性（角色、组）。`llm.` 的白名单放在它自己的网关里，三个应用迁移完成后再考虑。
+- 不保证已连接的 MCP 客户端不掉线。目前一共 27 个连接，为它们兼容旧 token 不划算。
 - 不迁移计费历史。现有点数都是免费额度，按规则重新发放。
 
 ## 现状
@@ -39,9 +40,10 @@ littlelittlecloud.com 下有 6 个正式上线的服务，全部部署在 Cloudf
 
 - 三个 Worker 版本都是 v0.30.1，表结构完全一致，靠环境变量 `SPACE_TYPES`（`app` / `feeding` / `machine`）区分产品。
 - 各自绑定独立的 D1（`DB`）、独立的 `OAUTH_KV`、独立的通知队列和 VAPID 密钥，每个 Worker 都有自己的 `BETTER_AUTH_SECRET`。
+- 部署走 GitHub Actions（`deploy.yml`、`pr.yml`、`msc.yml`），不是 Cloudflare 的 Git 集成。
 - 三者是各自独立的 OAuth issuer，`/authorize`、`/oauth/token`、`/oauth/register` 都挂在各自的域名下，登录方式都是邮箱验证码。
 - 共用的只有 R2 存储桶 `agent-space-blobs` 和发件地址 `noreply@agentspace.littlelittlecloud.com`。
-- Baby Log 和 Machine Space 是 11 月下旬从 Agent Space 拆出来的：三个库最早的用户创建时间精确到秒一致，库里有 `space_moved` 表。
+- Baby Log 和 Machine Space 是 2026-12-17 从 Agent Space 拆出来的（PR #145，`scripts/split-sites.mjs`）。用户和用量是复制过去的，所以三个库最早的用户创建时间精确到秒一致；旧地址靠 `space_moved` 表跳转。
 
 **已下线但 Cloudflare 上仍有残留的资源**
 
@@ -81,15 +83,19 @@ rest · 无登录，暂不接入
 | billing | 付费主体、余额、账本、价格表、权益、支付 | 判断某个操作是否需要付费、额度不足时的处理 |
 | 各产品 | 业务数据、业务授权、产生计量事件 | 用户存储、支付 |
 
+授权页横跨两边：auth 负责登录和页面，产品负责提供可选的空间并创建连接，见“授权页与连接”。
+
 原则：事实放在内部服务（这个人是谁、余额多少），规则放在各产品（谁能进这个空间、`llm.` 允许谁用）。
 
 **关键决策**
 
 | 决策 | 选择 | 理由 |
 | --- | --- | --- |
-| issuer | 统一为 `https://auth.littlelittlecloud.com` | 新服务直接使用；旧应用迁移时按刷新换发过渡 |
-| 用户表 schema | 与 Agent Space 的四张 Better Auth 表完全一致 | 导入后 ID 不变，迁移时无需重映射 |
-| 首批用户 | 从 Agent Space 导入 16 人，保留原 ID | 另外两个库的重叠用户 ID 基本一致 |
+| issuer | 统一为 `https://auth.littlelittlecloud.com` | 新服务直接使用；旧应用按产品切换，切换后重新授权 |
+| 用户表 schema | 与 Agent Space 的四张 Better Auth 表完全一致 | 导入后 ID 不变，除 1 个冲突用户外无需重映射 |
+| 首批用户 | 导入三个库按邮箱去重后的 18 人，保留原 ID | 避免另外 2 人先在新服务注册而得到新 ID |
+| 已有 MCP 连接 | 切换时重新授权一次，不兼容旧 token | 只有 27 个连接、最多 8 个用户；省掉双重校验、刷新换发和旧端点转发 |
+| 授权页 | 页面在 auth，空间列表和连接记录由产品提供 | auth 不保存业务数据，产品不经手登录 |
 | 内部用户白名单 | 放在 `llm.` 网关，按 user\_id | 目前只有一个内部服务；身份属性等迁移完成后再放进 auth |
 | billing 时机 | 在 auth 之后、接入支付之前 | 依赖统一 user\_id；现在的点数都是免费额度，无兼容包袱 |
 | 迁移顺序 | Machine Space → Baby Log → Agent Space | 按连接数从少到多灰度 |
@@ -102,8 +108,10 @@ rest · 无登录，暂不接入
 **部署**
 
 - 新建 Worker `auth`，绑定域名 `auth.littlelittlecloud.com`。
-- 绑定：D1 `auth`、KV `OAUTH_KV`（OAuth 客户端、grant、token）、`EMAIL`（发验证码）、`BETTER_AUTH_SECRET`、`CONSENT_SECRET`。
-- 技术栈与 Agent Space 一致：Better Auth 负责用户和会话，`@cloudflare/workers-oauth-provider` 负责 OAuth。KV 格式因此与三个旧 `OAUTH_KV` 相同，迁移时可以直接读取。
+- 绑定：D1 `auth`、KV `OAUTH_KV`（OAuth 客户端、grant、token）、`EMAIL`（发验证码）、`BETTER_AUTH_SECRET`，以及指向各产品的 Service Binding（授权页用）。
+- 技术栈与 Agent Space 一致：Better Auth 负责用户和会话，`@cloudflare/workers-oauth-provider` 负责 OAuth。auth 用它的 `OAuthAuthorizationServer`，每个产品登记为一个 resource；产品端用 `OAuthResourceServer`。旧的三个 `OAUTH_KV` 不读取、不迁移。
+- 有效期沿用库的默认值（现在的代码也没有覆盖）：access token 1 小时，refresh token 30 天，客户端注册 90 天。
+- preview：单独的 Worker、D1、KV 和 secret，与现有三个站点一致。PR 预览的域名每次不同（`pr-<n>-…workers.dev`），不能逐个登记为 resource 和回跳地址，因此 PR 预览继续用内置的邮箱密码登录，与 auth 的联调在固定域名的 preview 环境做。
 
 **数据库 schema**
 
@@ -120,9 +128,22 @@ rest · 无登录，暂不接入
 
 **首次导入用户**
 
-- 从 Agent Space 的 D1 导入 `user` 表全部 16 行，`id` 和 `created_at` 原样保留。这是以后迁移时 ID 能对上的前提。
-- `account` 在 Agent Space 中为空，无需导入。
-- 不导入 `session` 和 `verification`：会话 cookie 绑定在 `agentspace.` 域名上，换域名后无效；验证码是临时数据。
+- 导入三个库按邮箱去重后的 18 人：Agent Space 的 16 人，加上只在 Baby Log 和只在 Machine Space 的各 1 人。`id` 和 `created_at` 原样保留。
+- 1 个用户在 Agent Space 和 Baby Log 的 ID 不同，以 Agent Space 的为准；Baby Log 里的旧 ID 在切换当天改写。
+- `account` 在三个库中都为空，无需导入。
+- 不导入 `session` 和 `verification`：会话 cookie 绑定在各产品域名上，换域名后无效；验证码是临时数据。
+
+**导入后到迁移完成前的新用户**
+
+- auth 提供“按邮箱取得或创建用户”的对内接口。从 auth 上线起，三个产品创建新用户前先向它取 ID，再写入本地 `user` 表。
+- 这样无论用户先在哪个产品注册，都只有一个 ID，不会再产生新的冲突。
+
+**产品库里的用户行**
+
+- 产品库的成员关系、活动记录等表都有指向 `user` 的外键，成员列表也要显示邮箱，所以产品库保留本地 `user` 表，作为 auth 的副本。
+- 用户第一次带着 auth 的身份访问某个产品时，产品按 `id` 创建或更新本地行。
+- 邮箱和名字以 auth 为准，每次网页登录时更新副本。
+- 删除账号由 auth 发起，通知各产品删除本地数据；全部成功后再删 auth 里的用户。
 
 **对外接口（公开）**
 
@@ -132,16 +153,32 @@ rest · 无登录，暂不接入
 
 **对内接口（仅 Service Binding）**
 
-- 校验 token：返回 user\_id、client\_id、audience、scope、过期时间。
-- 按 user\_id 查用户基本信息。
-- 不绑定任何域名路由，从公网访问不到。
+- 校验 token：返回 user\_id、client\_id、audience、scope、props、过期时间。
+- 按 user\_id 查用户基本信息；按邮箱取得或创建用户。
+- 撤销 grant。
+- auth 本身有公开域名，所以这些方法通过 `WorkerEntrypoint` 的 RPC 暴露，不能写成 HTTP 路由，否则公网也能访问。
+
+**网页登录**
+
+- 各产品的网页是 auth 的第一方 OAuth 客户端：未登录时跳到 auth，登录后带授权码回来，产品设置自己域名下的会话 cookie。第一方客户端跳过授权确认页。
+- 从 auth 退出不会自动退出各产品，第一版接受这一点。
+
+**授权页与连接**
+
+现在的授权页除了确认，还要让用户选择“全部空间”或某一个空间，在产品库写入 `agent_connection`，并把 `connectionId` 和 `spaceId` 放进 token 的 props。空间和连接都是业务数据，迁移后分工如下：
+
+1. auth 完成登录，根据 `resource` 参数确定是哪个产品。
+2. auth 通过 Service Binding 向该产品取这个用户可选的空间，并显示授权页。`/mcp/spaces/<id>` 形式的 `resource` 归到 `/mcp`，同时预选该空间，沿用现有行为。
+3. 用户同意后，auth 请产品创建连接；产品检查成员关系，写入 `agent_connection`，返回 props（`userId`、`connectionId`、`clientName`、`spaceId`）。auth 原样存入 grant，不解释其内容。
+4. 授权码兑换成功后，auth 通知产品激活该连接；没有兑换的连接不显示，与现在一致。
+5. 用户在产品里撤销连接时，产品先标记 `revoked_at`（每次 MCP 调用都会检查，立即生效），再请 auth 撤销对应的 grant。
+
+没有空间概念的服务（如 `llm.`）不提供第 2 步的接口，授权页只显示确认。auth 与产品互相绑定，首次部署时先部署不带绑定的一方。
 
 **安全要求**
 
 - token 按资源区分 audience（RFC 8707 resource 参数）。签给 Jade Shop 的 token 在 `llm.` 上无效，反之亦然。
 - 会话 cookie 只设在 `auth.littlelittlecloud.com`，不设成 `.littlelittlecloud.com`，避免所有子域名（包括开发中的站点）都能读到。
-- 存储层按“token 存在哪里”抽象，第一版只有统一存储；迁移阶段再加入读取三个旧 `OAUTH_KV` 的能力。
-- 校验逻辑按“先新后旧”的结构编写，为迁移预留旧 token 路径。
 
 ## llm 服务接入
 
@@ -163,7 +200,7 @@ rest · 无登录，暂不接入
 | 凭证 | 给谁用 | 签发方 | 校验方式 |
 | --- | --- | --- | --- |
 | 个人 API key | OpenAI 兼容 SDK、Cursor、命令行工具 | 网关：用户先通过 `auth.` 登录到网关的 key 管理页，确认在白名单后生成 | 网关查自己的存储，可吊销 |
-| OAuth access token | 支持 MCP 或 OAuth 的 agent 客户端 | `auth.`，audience 为 `llm.littlelittlecloud.com` | 网关通过 Service Binding 交给 `auth.` 校验，再查白名单 |
+| OAuth access token | 支持 MCP 或 OAuth 的 agent 客户端 | `auth.`，audience 为 `https://llm.littlelittlecloud.com`（必须是完整的 https 地址） | 网关通过 Service Binding 交给 `auth.` 校验，再查白名单 |
 
 推理是长时间的流式输出，只在请求开始时校验一次。
 
@@ -186,7 +223,7 @@ billing 必须在接入支付之前建好：现在的点数全部是免费额度
 **付费主体**
 
 - Agent Space 现在由空间所有者付费。billing 支持“用户”和“空间”两种付费主体，都以 `auth.` 的 `user_id` 为最终归属。
-- 因此 billing 依赖统一用户 ID，必须排在 `auth.` 之后。
+- 因此 billing 依赖统一用户 ID，必须排在 `auth.` 之后。Agent Space 先接 billing、后迁 auth 也成立，因为它的用户 ID 与 auth 一致。
 
 **计量事件**
 
@@ -197,22 +234,35 @@ billing 必须在接入支付之前建好：现在的点数全部是免费额度
 - `payer`：付费主体（用户或空间）。
 - `actor_user_id`、`space_id`（可选）：用于展示“哪个空间花了多少”。
 
+两种计量项不是单次事件：
+
+- `storage_byte_days`：各服务每天为每个空间上报一次当前存储量，幂等键为 `<service>:<space_id>:<day>`。
+- `app_days`：由 billing 从 `runs` 推出，某空间当天有运行即计 1，服务不上报。
+
 **价格表第一版**
 
 沿用 Agent Space 现有的 11 种计量项，单价从代码搬到 billing 里集中管理，再加上 `llm.` 的 token 计量：
 
-- 应用运行：`app_days`、`runs`、`run_ms`
-- 状态存储：`state_writes`、`state_bytes`、`storage_byte_days`
+- 应用运行：`app_days`、`runs`、`run_ms`、`fetches`
+- 状态存储：`state_writes`、`storage_byte_days`（文件加应用状态；`state_bytes` 只是计算它的输入，不单独计价）
 - 图片：`image_transforms`
 - Machine Space：`machine_calls`、`machine_do_messages`、`machine_do_seconds`、`desktop_seconds`
 - LLM（新增）：输入 token、输出 token
+
+其中 `fetches`、`machine_calls`、`machine_do_messages`、`machine_do_seconds` 目前只记录、不收费。现有单价都是草案，收费前要按生产数据重新定。
 
 **余额与账本**
 
 - 每个付费主体用一个 Durable Object 管理余额的加减，保证强一致，不会并发重复扣费。
 - 账本只追加，落到 D1：发放（grant）、扣费（usage）、充值（topup）、调整（adjustment）。余额可以随时从账本重算核对。
 - 贵的操作（如 `llm.` 推理）先预扣再结算：开始前冻结预估额度，结束后按实际用量结算。
-- 新用户自动发放 `starter` 额度 200 美分，沿用现有规则。
+- `starter` 额度 200 美分由 billing 发放：第一次遇到某个 user\_id 时写入一条 `starter:<user_id>` 的 grant，重复请求不会多发。auth 和各产品都不参与，Agent Space 现有的注册钩子在切换后删除。
+
+**billing 不可用时**
+
+- 用量事件走 Queue，billing 恢复后补记，不丢失。
+- 便宜的操作（如应用运行）放行，并记录日志；现在的余额判断本来就缓存几分钟，允许少量超额。
+- 贵的操作（如 `llm.` 推理）预扣失败就拒绝。
 
 **对内接口（仅 Service Binding）**
 
@@ -226,13 +276,14 @@ billing 必须在接入支付之前建好：现在的点数全部是免费额度
 
 ## 仓库与代码组织
 
-所有服务放进一个私有 monorepo：在现有的 `LittleLittleCloud/agent-space` 上改名为 `littlelittlecloud-platform` 并设为私有，保留全部 git 历史。Agent Space 改为闭源，不再支持自部署；auth、billing 和 llm 网关作为新目录加入这个仓库。
+所有服务放进一个私有 monorepo：在现有的 `LittleLittleCloud/agent-space` 上改名为 `littlelittlecloud-platform` 并设为私有，保留全部 git 历史。Agent Space 改为闭源，不再支持自部署；Claude 插件拆到单独的公开仓库；auth、billing 和 llm 网关作为新目录加入这个仓库。
 
 **目录结构**
 
 ```
 apps/
   agent-space/        # 现有代码，继续一份代码部署 agentspace / feed / machine 三个 Worker
+  msc/                # 现有的机器连接器（.NET），版本和发布流程不变
   llm-gateway/
 services/
   auth/
@@ -245,24 +296,34 @@ docs/
 
 **工具链**
 
-- pnpm workspaces + Turborepo，`packages/contracts` 按 workspace 引用，不发布。
+- pnpm workspaces + Turborepo（现在是 npm，要一并更换 lockfile 和各工作流里的 `npm ci`、缓存设置），`packages/contracts` 按 workspace 引用，不发布。
 - 每个 Worker 保留自己的 `wrangler` 配置。
 - CI 按目录过滤，只部署有改动的服务；各服务独立发版、独立回滚。改 billing 不触发三个 Agent Space Worker 重新部署。
+- 生产发布的 tag 按服务加前缀：`agent-space-v*`、`auth-v*`、`billing-v*`、`llm-gateway-v*`。现在一个 `v*` tag 会发布三个站点，且要求 `src/releases.ts` 有对应条目；改名后 `deploy.yml` 的触发条件、版本检查和 `APP_VERSION` 要一起改。msc 继续用 `VERSION` 文件和 `msc-v*`。
+- `msc.yml` 和 `.github/actions/msc-build` 里写死了 `msc/` 路径，移动目录时同步修改。
 
 **闭源带来的简化**
 
-- Agent Space 不再需要“内置认证 / 外部 issuer”两种模式。迁移期间保留内置的 Better Auth，三个 Worker 都切到 `auth.` 之后删除。
+- Agent Space 不再需要“内置认证 / 外部 issuer”两种模式。迁移期间保留内置的 Better Auth，三个 Worker 都切到 `auth.` 并稳定 30 天后删除。
 - 点数逻辑同理，切到 billing 之后从 Agent Space 中删除。
 - 价格表和 `llm.` 白名单可以写在代码里；支付密钥等凭据仍然只放在 Cloudflare secrets。
 
 **落地步骤**
 
-1. 更新对外文案：agentspace 首页的“MIT 开源、可自部署”，以及 Baby Log 页面的“Built on Agent Space, which is open source”。
-2. 仓库设为私有，并改名为 `littlelittlecloud-platform`。GitHub 会把旧地址重定向到新地址，现有克隆和 CI 不受影响；Cloudflare 的 Git 集成如果绑定了旧仓库名，要一起检查。
-3. 现有代码移入 `apps/agent-space/`，建立 workspace 和按目录过滤的 CI，确认三个 Worker 仍能正常部署。
-4. 新建 `packages/contracts` 和 `services/auth`，进入迁移计划第 1 阶段。
+1. 把 `plugin/` 和 `.claude-plugin/` 拆到单独的公开仓库，更新安装命令、`plugin.json` 里的链接，以及已提交到 Claude 目录的仓库地址。现在的安装命令是 `claude plugin marketplace add LittleLittleCloud/agent-space`，仓库转私有后外部用户无法安装。
+2. 提供不依赖 GitHub 的联系方式（例如邮箱）。隐私政策现在让用户到本仓库的 issues 申请导出或删除数据，转私有后这个渠道会失效。
+3. 更新对外文案：
+   - 隐私政策（`src/privacy.tsx`，中英文）：“开源服务”“代码公开，可自行查看”和 issues 链接。
+   - 首页 FAQ（`src/i18n/messages.ts`，中英文）：以 MIT 协议开源。
+   - Baby Log 首页（`src/sites/feed/home.tsx`，中英文）：基于开源的 Agent Space 构建。
+   - `README.md`、`README.zh-CN.md`：开源、自部署和 issues 链接；`LICENSE` 和 `package.json` 的 `license` 字段。
+4. 确认 GitHub 账号方案。Free 方案的私有仓库不支持 environments，`production` 的部署分支限制会失效；Pro 可以保留。
+5. 以上改动上线后，仓库设为私有，并改名为 `littlelittlecloud-platform`。GitHub 会把旧地址重定向到新地址；检查 Actions 和本地 remote。
+6. 合并或关闭还开着的 PR（#137、#138、#139），再把现有代码移入 `apps/agent-space/`，否则它们都会冲突。
+7. 建立 workspace 和按目录过滤的 CI，确认三个 Worker 和 msc 仍能正常发布。
+8. 新建 `packages/contracts` 和 `services/auth`，进入迁移计划第 1 阶段。
 
-之前以 MIT 协议公开的代码，已获取者仍可按 MIT 使用；仓库没有 fork，实际影响为零。私有仓库的 GitHub Actions 有免费分钟数上限，按目录过滤部署后用量有限。
+之前以 MIT 协议公开的代码，已获取者仍可按 MIT 使用；仓库没有 fork，实际影响为零。私有仓库的 GitHub Actions 有免费分钟数上限，macOS 和 Windows runner 消耗更快，而 msc 每次要在两者上构建，需要留意用量。
 
 ## 迁移计划
 
@@ -270,71 +331,74 @@ docs/
 
 **阶段与验收条件**
 
-1. **上线 auth。** 建 Worker 和 D1，从 Agent Space 导入 16 个用户。验收：用导入的账号能登录，能完成一次完整的 OAuth 授权。
+1. **上线 auth。** 建 Worker 和 D1，导入去重后的 18 个用户，三个产品的新用户改为向 auth 取 ID。验收：用导入的账号能登录，能完成一次完整的 OAuth 授权。
 2. **新服务接入。** `llm.` 网关和 Jade Shop 使用 `auth.` 作为 issuer。验收：两者能各自拿到只对自己有效的 token；非白名单用户无法使用 `llm.`。
 3. **上线 billing。** 先只接 Agent Space：它改为向 billing 发送用量事件、查询余额。验收：Agent Space 的余额判断全部来自 billing，按天汇总与旧表核对一致。
 4. **接入支付。** 只接在 billing 上。
 5. **三个应用迁移到 auth。** 按 Machine Space、Baby Log、Agent Space 的顺序，每个产品跑稳几天再进行下一个。Baby Log 和 Machine Space 的点数在这一步并入 billing。
 
-**已连接的 MCP 客户端不掉线**
+**切换方式：每个连接重新授权一次**
 
-客户端存着三样东西：MCP 服务器地址、注册时记下的 token 端点和 client\_id、手里的 access token 和 refresh token。迁移期间这三样都保持有效：
+不兼容旧 token。某个产品切换后：
 
-- **旧端点保留。** `feed.../oauth/token` 等旧地址继续可用，内部转发给 `auth.`。
-- **双重校验。** 各产品的 `/mcp` 先按新 issuer 校验，失败再去旧 `OAUTH_KV` 里查。
-- **刷新时换发。** 客户端用旧 refresh token 刷新时，旧端点签发 `auth.` 的新 token。客户端陆续刷新后，就无感地迁到了新体系。
-- **新连接走新 issuer。** 各产品 `/.well-known/oauth-protected-resource` 的 `authorization_servers` 改为 `https://auth.littlelittlecloud.com`。
-- **观察旧 KV 清空。** 三个 KV 里 `token:` 的数量降到 0，或超过 refresh token 最长有效期后，下线旧端点。
+- `/mcp` 只接受 auth 签发的 token，旧 token 得到 401。
+- `/.well-known/oauth-protected-resource` 的 `authorization_servers` 改为 `https://auth.littlelittlecloud.com`，客户端据此重新注册并请用户授权。
+- 旧的 `/authorize`、`/oauth/token`、`/oauth/register` 停用。
+- 网页用户重新登录一次。
 
-注意事项：
+用户要做的是：在每个客户端里重新连接，用邮箱验证码登录，再选一次空间。空间、成员和业务数据不受影响。
 
-- `client_id` 原样保留，`agent_connection` 表按它记录连接。客户端重新授权后会拿到新的 client\_id，迁移逻辑要识别并把旧记录标记为已替换，避免界面上出现重复连接。
-- 那 1 个 ID 冲突的用户，旧 ID 保留为别名，因为 token 字符串和 grant 的 key 里都带着 user ID。
-- refresh token 轮换后，上一个 refresh token 还能再用一次。切换当天不清理、不重写旧 grant。
-- 网页会话不做兼容，用户用邮箱验证码重新登录一次。
+- **按连接计，不按人计。** 一共 27 个连接，最多涉及 8 个用户。
+- **无人值守的 agent 会停住**，直到有人授权。
+- **个别客户端可能不会自动弹出授权**，需要删除连接后重新添加。切换前用 Claude、ChatGPT、Codex、GitHub Copilot 等实际在用的客户端各测一次，把操作步骤写进通知。
+- **提前通知。** 切换前给有生效连接的用户发邮件，说明时间和步骤；该产品同时切换 billing 时，一并告知用量从零开始计。
 
-**用户数据同步（第 5 阶段当天）**
+**切换当天（每个产品）**
 
-- 按 `id` upsert，补进首次导入后新注册的 Agent Space 用户。
-- 补上 Baby Log 和 Machine Space 各自独有的 1 个用户。
-- 遇到 `email` 唯一索引冲突，进入人工确认，不自动覆盖。
+1. 核对本地 `user` 与 auth：`id` 和 `email` 都应一致；不一致的人工确认，不自动覆盖。
+2. 切换 Baby Log 时，把那 1 个冲突用户的旧 ID 在所有引用它的表里改写为统一 ID。漏掉的话，该用户重新登录后会看不到自己的空间。先在 preview 上演练。
+3. 打开该产品的 auth 开关。
+4. 把旧的 `agent_connection` 标记为已撤销，整批使用同一个 `revoked_at`，避免新旧连接重复显示，回滚时也能按它恢复。
 
 **计费数据迁移**
 
 - 不迁移历史用量，从迁移日开始重新计量。拆分前的历史在三个库里被复制过（12/13 到 12/16），直接相加会重复计算。
 - 不迁移点数余额，给每个统一后的用户重新发放一笔 `starter` 额度。
-- 迁移日从 R2 和应用状态重新扫描当前存储量，作为 `storage_byte_days` 和 `state_bytes` 的起点。
-- 应用代码里的余额判断切到 billing 之前，必须先在 billing 里发好额度，否则用户会被判定余额为零。
+- 迁移日从 R2 和应用状态重新扫描当前存储量，作为 `storage_byte_days` 的起点。
+- 应用代码里的余额判断切到 billing 之前，必须先确认 billing 已给现有用户发放 `starter`，否则用户会被判定余额为零。
 - 旧计费表保留只读一个月左右，再清理。
 
 **灰度与回滚**
 
-- “刷新时签发新 token”做成按产品打开的开关，先开 Machine Space（1 个客户端注册、3 个连接）。
-- 回滚只关开关，不退代码。产品端始终保留读取新 token 的能力，已经拿到新 token 的客户端不受影响。
+- 每个产品一个开关，决定用内置认证还是 auth。先切 Machine Space（3 个连接、1 个用户），稳定几天后再切下一个。
+- 回滚就是关开关，并恢复那批 `agent_connection`。没有过期的旧 token 随即恢复可用；切换后才重新授权的客户端要再授权一次。
+- 旧 `OAUTH_KV` 和内置 Better Auth 在产品稳定 30 天后删除。旧 refresh token 的有效期就是 30 天，之后保留也没有回滚价值。
 - billing 的切换同样按产品进行，切换前后核对一周的按天汇总。
 
 ## 风险与待决问题
 
-最大的风险是迁移时已连接的 agent 掉线；用户规模小（去重后 18 人），数据合并本身风险低。
+用户规模小（去重后 18 人），数据合并本身风险低。迁移时连接会断开一次，这是已接受的代价；主要风险是用户不知道要重新授权。
 
 **风险**
 
 | 风险 | 影响 | 应对 |
 | --- | --- | --- |
-| 切换时 MCP 客户端掉线 | 27 个生效中的 agent 连接需要重新授权 | 旧端点保留 + 双重校验 + 刷新时换发；按产品开关灰度 |
-| 1 个用户在 Agent Space 和 Baby Log 中 ID 不同 | 他的旧 token、成员关系和 agent 连接对不上 | 旧 ID 保留为别名，映射到统一用户 |
+| 切换时 MCP 客户端断开（已接受） | 27 个连接各需重新授权一次，无人值守的 agent 会停住 | 提前通知；实测常用客户端；按产品切换 |
+| 1 个用户在 Agent Space 和 Baby Log 中 ID 不同 | 该用户重新登录后看不到 Baby Log 里的空间 | 切换当天把旧 ID 改写为统一 ID，先在 preview 演练 |
 | 拆分前用量历史被复制 | 直接合并会重复计算 12/13–12/16 的用量 | 不迁移历史，从迁移日重新计量 |
 | 余额判断切换早于额度发放 | 用户被判定余额为零、应用停止 | 先在 billing 发额度，再切换应用代码 |
 | 三个应用共用 R2 桶 `agent-space-blobs` | 任一 Worker 在权限上都能读写其他产品的文件 | 本期不改；记录为后续事项 |
-| 回滚后持有新 token 的客户端失效 | 已刷新的客户端掉线 | 回滚只关签发开关，产品端始终保留读新 token 的能力 |
+| 切换后回滚 | 已重新授权的客户端要再授权一次 | 先切连接最少的 Machine Space；旧 KV 保留 30 天 |
+| auth 不可用 | 所有产品无法登录，MCP 调用也无法校验 token | auth 独立发布、改动从简；先在 preview 验证 |
+| 仓库转私有后插件无法安装、数据请求渠道失效 | 外部用户装不了插件，隐私政策的承诺落空 | 转私有前先拆出插件仓库并更换联系方式 |
 
 **待决问题**
 
 - [ ] Jade Shop 是否需要用户登录？如果只是游客下单，第 2 阶段只接 `llm.`。
 - [ ] rest 是否会加登录？目前计划不接入。
 - [ ] 支付服务商选哪家（例如 Stripe），以及第一批收费的产品和计量项。
-- [ ] refresh token 的最长有效期，它决定旧端点最早何时可以下线。
-- [ ] 是否提前通知 Agent Space 系列的用户迁移时间，以及用量页面会从零开始。
+- [ ] GitHub 账号是否为 Pro，它决定转私有后 `production` 的部署限制能否保留。
+- [ ] 插件公开仓库的名字，以及替代 GitHub issues 的联系邮箱。
 - [ ] 已下线服务的残留资源（`commercekeep`、`seo-email-mvp`、`llm-bootstrap` Worker，`shop-mcp` D1）何时清理。
 
 ## 附录：数据现状
