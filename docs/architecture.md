@@ -17,6 +17,7 @@ How Agent Space is built: the platform layer every space type shares, the space 
 | Endpoints | Root `/mcp` covers every space of the site's root types the user belongs to (tools are prefixed `app_…`, `spaceId` optional). `/mcp/spaces/:id` is limited to one space (unprefixed tools). |
 | Picking a space on root | explicit `spaceId` → the user's default for that type → the only space of that type → error `space_required` with candidates. |
 | Identity | Agents act **as the user**: every connection is an OAuth grant bound to a user; all of a user's agents share that user's role. |
+| Shared sign-in (not in use yet) | `ProductRpc` (`src/product-rpc.ts`) is what a separate sign-in service calls over a Service Binding to show the consent page: the user's spaces, creating and activating a connection. It is not reachable over HTTP, no deployment binds it, and sign-in is still this app's own. |
 | Roles | `owner` > `admin` > `member` > `viewer`, re-checked on every call. Governance (invite, remove, roles, delete) is web-only, never an MCP tool. |
 | Sync | The space is the single source of truth. Every write increments `space.seq` and writes an `activity` row; `get_activity(sinceSeq)` returns what changed. |
 | Notifications | Web Push to the PWA (no native app). `activity` doubles as the outbox: a Queue dispatches it; a cron sweep re-enqueues anything not yet dispatched. The actor is never notified; per-space mute and quiet hours apply. An activity can carry a thumbnail and a page to open (`data.push`), e.g. new album photos. |

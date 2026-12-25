@@ -28,6 +28,8 @@ export type Env = {
   /** Workers Rate Limiting for the pairing endpoints (wrangler.jsonc › ratelimits); absent → not limited. */
   PAIRING_LIMIT?: RateLimit;
   EMAIL: SendEmail;
+  /** The shared sign-in service; absent → this app signs users in itself (src/platform/auth-service.ts). */
+  AUTH?: import("./platform/auth-service").AuthService;
   APP_URL: string;
   APP_ENVIRONMENT: string;
   /** Comma-separated space type ids this deployment serves (src/spaces/registry.ts); unset → every type. */
