@@ -115,6 +115,7 @@
       ],
       "vars": {
         "APP_URL": "https://agent-space-preview.g2260578356.workers.dev",
+        "AUTH_ISSUER": "https://littlelittlecloud-auth-preview.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "preview",
         "SPACE_TYPES": "app",
         "EMAIL_FROM": "noreply@agentspace.littlelittlecloud.com",
@@ -122,6 +123,9 @@
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
       },
+      // The shared sign-in service issues and checks MCP tokens (src/platform/auth-service.ts). Not in
+      // "previews" below: it can't know each pull request's address, so those keep our own.
+      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" }],
       // Workers Previews (`wrangler preview --env preview --name pr-<n>`): one per pull request,
       // under this Worker. Previews inherit nothing, so every binding is listed again. They share
       // preview's D1, KV, R2 and queue (the deployed preview Worker consumes the queue; previews
