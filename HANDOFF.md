@@ -6,14 +6,15 @@
 
 ## 目标
 
-1. 把 `LittleLittleCloud/agent-space` 改造成私有 monorepo（不改名）。
-2. 新建内部服务 `auth.littlelittlecloud.com`（认证）和 `billing`（计费）。
-3. 新服务（`llm.` 网关、Jade Shop）先接入；之后把 Agent Space 系列（machine → feed → agentspace）迁过去。
-4. 迁移期间已连接的 MCP 客户端不掉线。
+1. 把 `LittleLittleCloud/agent-space` 改造成私有 monorepo。
+2. 仓库改名为 `littlelittlecloud-platform`。
+3. 新建内部服务 `auth.littlelittlecloud.com`（认证）和 `billing`（计费）。
+4. 新服务（`llm.` 网关、Jade Shop）先接入；之后把 Agent Space 系列（machine → feed → agentspace）迁过去。
+5. 迁移期间已连接的 MCP 客户端不掉线。
 
 ## 已定决策（不要重新讨论）
 
-- **仓库**：沿用 `agent-space`，不改名，设为私有，Agent Space 改为闭源；不再保留"内置 / 外部认证"两种模式（迁移期间暂留内置 Better Auth，切完后删除）。
+- **仓库**：在 `agent-space` 上改名为 `littlelittlecloud-platform`（保留 git 历史，GitHub 自动重定向旧地址），设为私有，Agent Space 改为闭源；不再保留"内置 / 外部认证"两种模式（迁移期间暂留内置 Better Auth，切完后删除）。
 - **目录**：`apps/agent-space`、`apps/llm-gateway`、`services/auth`、`services/billing`、`packages/contracts`、`docs/`。pnpm workspaces + Turborepo；每个 Worker 保留自己的 wrangler 配置；CI 按目录过滤部署。
 - **auth**：只管认证（你是谁），不管业务授权。schema 与 Agent Space 的四张 Better Auth 表完全一致（`user`、`account`、`session`、`verification`，snake_case，时间为 Unix 秒），不给 `user` 加字段。技术栈：Better Auth + `@cloudflare/workers-oauth-provider`。issuer = `https://auth.littlelittlecloud.com`。token 按资源区分 audience。会话 cookie 只设在 `auth.` 域名。对内接口只走 Service Binding。
 - **首批用户**：从 Agent Space 的 D1 导入 `user` 表 16 行，保留原 `id` 和 `created_at`；不导入 session / verification。
@@ -25,7 +26,7 @@
 
 ## 执行顺序
 
-0. **需要用户确认后才能做**：在 `agent-space` 里改掉对外文案（agentspace 首页"MIT 开源、可自部署"；Baby Log 页面"Built on Agent Space, which is open source"），合并后再把仓库设为私有。**改仓库可见性必须先得到用户明确同意。**
+0. **需要用户确认后才能做**：在 `agent-space` 里改掉对外文案（agentspace 首页"MIT 开源、可自部署"；Baby Log 页面"Built on Agent Space, which is open source"），合并后再把仓库设为私有，并改名为 `littlelittlecloud-platform`。改名后检查 Cloudflare 的 Git 集成、CI 和本地 remote 是否还指向旧名字（GitHub 会重定向，但最好更新）。**改仓库可见性和改名都必须先得到用户明确同意。**
 1. 现有代码移入 `apps/agent-space/`，建 workspace 和按目录过滤的 CI，确认 agentspace / feed / machine 三个 Worker 仍能正常部署。
 2. 建 `packages/contracts`（token 校验客户端、计量事件 schema、用户表 schema）。
 3. 建 `services/auth`：`0000_init.sql` = 从 Agent Space 迁移文件摘出的四张表 DDL；登录页（邮箱 6 位验证码）、OAuth 端点、对内校验接口；用户导入脚本。

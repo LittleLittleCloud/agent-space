@@ -14,6 +14,7 @@
 - 所有服务共用一个计费服务，支付只接一次。
 - 迁移期间已连接的 MCP 客户端不需要重新授权。
 - 每一步都能按产品灰度、能回滚。
+- 仓库 `agent-space` 改名为 `littlelittlecloud-platform`，作为所有服务的私有 monorepo。
 
 **非目标**
 
@@ -225,7 +226,7 @@ billing 必须在接入支付之前建好：现在的点数全部是免费额度
 
 ## 仓库与代码组织
 
-所有服务放进一个私有 monorepo：沿用现有的 `LittleLittleCloud/agent-space` 仓库，不改名，只设为私有，保留全部 git 历史。Agent Space 改为闭源，不再支持自部署；auth、billing 和 llm 网关作为新目录加入这个仓库。
+所有服务放进一个私有 monorepo：在现有的 `LittleLittleCloud/agent-space` 上改名为 `littlelittlecloud-platform` 并设为私有，保留全部 git 历史。Agent Space 改为闭源，不再支持自部署；auth、billing 和 llm 网关作为新目录加入这个仓库。
 
 **目录结构**
 
@@ -257,7 +258,7 @@ docs/
 **落地步骤**
 
 1. 更新对外文案：agentspace 首页的“MIT 开源、可自部署”，以及 Baby Log 页面的“Built on Agent Space, which is open source”。
-2. 仓库设为私有，名字保持 `agent-space` 不变。
+2. 仓库设为私有，并改名为 `littlelittlecloud-platform`。GitHub 会把旧地址重定向到新地址，现有克隆和 CI 不受影响；Cloudflare 的 Git 集成如果绑定了旧仓库名，要一起检查。
 3. 现有代码移入 `apps/agent-space/`，建立 workspace 和按目录过滤的 CI，确认三个 Worker 仍能正常部署。
 4. 新建 `packages/contracts` 和 `services/auth`，进入迁移计划第 1 阶段。
 
