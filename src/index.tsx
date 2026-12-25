@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 
-import { createAuth, getSessionUser } from "./auth";
+import { createAuth, getSessionUser, passwordSignIn } from "./auth";
 import type { Env, NotifyMessage } from "./env";
 import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
@@ -66,7 +66,7 @@ app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user
 app.get("/privacy", async (c) => c.html(<PrivacyPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
-  c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={c.env.APP_ENVIRONMENT !== "production"} />),
+  c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={passwordSignIn(c.env)} />),
 );
 
 // The link in the sign-in email. Opening it signs nothing in by itself: link

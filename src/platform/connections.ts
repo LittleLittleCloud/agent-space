@@ -82,6 +82,16 @@ export async function revokeConnection(env: Env, userId: string, connectionId: s
     .returning({ id: agentConnection.id });
   if (!updated.length) throw new SpaceError("not_found", "Connection not found");
 
+  if (env.AUTH) {
+    // The row above already ended access, so a failure here is not the user's problem.
+    try {
+      await env.AUTH.revokeGrants({ userId, resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`, reference: connectionId });
+    } catch (error) {
+      console.error("revoking the grant at auth failed", error);
+    }
+    return;
+  }
+
   let cursor: string | undefined;
   do {
     const page = await env.OAUTH_PROVIDER.listUserGrants(userId, cursor ? { cursor } : {});
@@ -92,11 +102,4 @@ export async function revokeConnection(env: Env, userId: string, connectionId: s
     }
     cursor = page.cursor;
   } while (cursor);
-
-  // Grants auth issued. The row above already ended access, so a failure here is not the user's problem.
-  try {
-    await env.AUTH?.revokeGrants({ userId, resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`, reference: connectionId });
-  } catch (error) {
-    console.error("revoking the grant at auth failed", error);
-  }
 }

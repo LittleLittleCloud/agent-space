@@ -15,6 +15,12 @@ export const SIGN_IN_NEXT_HEADER = "x-sign-in-next";
 export const SIGN_IN_CODE_MINUTES = 10;
 
 /**
+ * Off in production, and with AUTH: a password account exists before its email is proved, and auth
+ * must only be asked for a user whose address is.
+ */
+export const passwordSignIn = (env: Env) => env.APP_ENVIRONMENT !== "production" && !env.AUTH;
+
+/**
  * Sign-in is by a one-time code sent by email. The email also links to
  * /login/code, which fills the code in. A code rather than a magic link
  * because an agent app often runs the OAuth sign-in in its own embedded
@@ -33,7 +39,7 @@ export function createAuth(env: Env) {
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(createDb(env), { provider: "sqlite", schema }),
     emailAndPassword: {
-      enabled: env.APP_ENVIRONMENT !== "production",
+      enabled: passwordSignIn(env),
       requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION === "true",
     },
     plugins: [
@@ -56,8 +62,18 @@ export function createAuth(env: Env) {
       }),
     ],
     databaseHooks: {
-      // Every new account starts with the one-time starter credit.
-      user: { create: { after: async (created) => void (await grantStarterCredit(env, created.id)) } },
+      user: {
+        create: {
+          // One id per person across the sites that share auth. The emailed code has proved the address.
+          before: async (creating) => {
+            if (!env.AUTH) return;
+            const known = await env.AUTH.getOrCreateUser({ email: creating.email, name: creating.name });
+            return { data: { ...creating, id: known.id } };
+          },
+          // Every new account starts with the one-time starter credit.
+          after: async (created) => void (await grantStarterCredit(env, created.id)),
+        },
+      },
     },
     session: {
       expiresIn: 60 * 60 * 24 * 30,

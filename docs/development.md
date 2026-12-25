@@ -54,6 +54,18 @@ All changes go through pull requests; `main` only moves by merging one. Every PR
 
 The production job refuses a tag that has no entry in `src/releases.ts`. The footer of every page shows the running version (`APP_VERSION`, injected at deploy: the tag in production, `main@<sha>` on preview, `pr-<n>@<sha>` on PR previews, `dev` locally) and links to `/releases`.
 
+### Switching a site to the shared sign-in service
+
+Only the machine site's `preview` uses it so far (`AUTH` and `AUTH_ISSUER` in `wrangler.machine.jsonc`); its PR previews keep the built-in sign-in. Every MCP connection has to be authorized again after the switch, in either direction.
+
+An account that signed up here under another id than the service has for the same email is refused until its id is rewritten:
+
+```bash
+node scripts/rewrite-user-id.mjs -c wrangler.machine.jsonc --env preview --from <id here> --to <id at the service>
+```
+
+That only counts rows; add `--apply` to write.
+
 ### Releasing msc
 
 msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` runs msc's tests (on Linux, plus the Windows-only ones on Windows) and builds all six binaries (`.github/workflows/msc.yml`); site CI (`ci.yml`) runs on Linux only and leaves msc out; a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. The machine site serves it right away in every environment: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
