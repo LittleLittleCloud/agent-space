@@ -1,6 +1,6 @@
 # littlelittlecloud 统一认证与计费设计文档
 
-2026年12月24日 · @BigMiao · 状态：待审核
+2026年12月24日 · @BigMiao · 状态：待审核 · 本文档以 `littlelittlecloud-platform` 仓库中的版本为准
 
 ## 背景与目标
 
@@ -14,7 +14,7 @@
 - 所有服务共用一个计费服务，支付只接一次。
 - 迁移对用户的影响限于：每个 MCP 连接重新授权一次，网页重新登录一次；空间、成员和业务数据不变。
 - 每一步都能按产品灰度、能回滚。
-- 仓库 `agent-space` 改名为 `littlelittlecloud-platform`，作为所有服务的私有 monorepo。
+- 新建私有 monorepo `littlelittlecloud-platform`，放 auth、billing、llm 网关和共享的接口定义；`agent-space` 保持公开，不改名、不改造。
 
 **非目标**
 
@@ -22,6 +22,8 @@
 - 本期不做身份属性（角色、组）。`llm.` 的白名单放在它自己的网关里，三个应用迁移完成后再考虑。
 - 不保证已连接的 MCP 客户端不掉线。目前一共 27 个连接，为它们兼容旧 token 不划算。
 - 不迁移计费历史。现有点数都是免费额度，按规则重新发放。
+- 不把 `agent-space` 改造成 monorepo，不转私有，不改名。三个产品迁移完成后再评估是否合并进 `littlelittlecloud-platform`。
+- 不支持他人部署 Agent Space。`agent-space` 公开只是为了使用免费的 GitHub Actions。
 
 ## 现状
 
@@ -100,6 +102,8 @@ rest · 无登录，暂不接入
 | billing 时机 | 在 auth 之后、接入支付之前 | 依赖统一 user\_id；现在的点数都是免费额度，无兼容包袱 |
 | 迁移顺序 | Machine Space → Baby Log → Agent Space | 按连接数从少到多灰度 |
 | Stock 500 | 不在范围内 | 没有外部用户，保留现状 |
+| 仓库 | 新服务进新建的私有仓库 `littlelittlecloud-platform`；`agent-space` 保持公开、维持现状 | auth 和 billing 不依赖改造旧仓库；`agent-space` 公开可继续免费使用 CI；三个线上产品的部署流程不动 |
+| Agent Space 认证方式 | 迁移后直接依赖 `auth.` 和 billing，不保留内置模式 | 不支持他人部署，无需兼容自部署 |
 
 ## auth 服务设计
 
@@ -276,54 +280,58 @@ billing 必须在接入支付之前建好：现在的点数全部是免费额度
 
 ## 仓库与代码组织
 
-所有服务放进一个私有 monorepo：在现有的 `LittleLittleCloud/agent-space` 上改名为 `littlelittlecloud-platform` 并设为私有，保留全部 git 历史。Agent Space 改为闭源，不再支持自部署；Claude 插件拆到单独的公开仓库；auth、billing 和 llm 网关作为新目录加入这个仓库。
+新服务放进新建的私有仓库 `LittleLittleCloud/littlelittlecloud-platform`，它从第一天起就是 monorepo，因为 auth、billing 和网关会经常一起改。`agent-space` 保持公开、不改名、不改造，三个线上产品的部署流程不动。
 
-**目录结构**
+**两个仓库**
+
+| 仓库 | 可见性 | 内容 | 部署 |
+| --- | --- | --- | --- |
+| `littlelittlecloud-platform`（新建） | 私有 | `services/auth`、`services/billing`、`apps/llm-gateway`、`packages/contracts`、`docs/` | 每个 Worker 独立部署 |
+| `agent-space`（现有） | 公开 | Agent Space 代码，继续部署 agentspace / feed / machine 三个 Worker；msc；Claude 插件 | 现有 `deploy.yml` 和 `v*` tag 不变 |
+
+**目录结构（`littlelittlecloud-platform`）**
 
 ```
-apps/
-  agent-space/        # 现有代码，继续一份代码部署 agentspace / feed / machine 三个 Worker
-  msc/                # 现有的机器连接器（.NET），版本和发布流程不变
-  llm-gateway/
 services/
   auth/
   billing/
+apps/
+  llm-gateway/
 packages/
   contracts/          # token 校验客户端、计量事件 schema、用户表 schema
 docs/
   auth-billing-design.md
+HANDOFF.md
 ```
 
-**工具链**
+**工具链（`littlelittlecloud-platform`）**
 
-- pnpm workspaces + Turborepo（现在是 npm，要一并更换 lockfile 和各工作流里的 `npm ci`、缓存设置），`packages/contracts` 按 workspace 引用，不发布。
-- 每个 Worker 保留自己的 `wrangler` 配置。
-- CI 按目录过滤，只部署有改动的服务；各服务独立发版、独立回滚。改 billing 不触发三个 Agent Space Worker 重新部署。
-- 生产发布的 tag 按服务加前缀：`agent-space-v*`、`auth-v*`、`billing-v*`、`llm-gateway-v*`。现在一个 `v*` tag 会发布三个站点，且要求 `src/releases.ts` 有对应条目；改名后 `deploy.yml` 的触发条件、版本检查和 `APP_VERSION` 要一起改。msc 继续用 `VERSION` 文件和 `msc-v*`。
-- `msc.yml` 和 `.github/actions/msc-build` 里写死了 `msc/` 路径，移动目录时同步修改。
+- pnpm workspaces + Turborepo，`packages/contracts` 按 workspace 引用。
+- 每个 Worker 保留自己的 `wrangler` 配置；CI 按目录过滤，只部署有改动的服务，各服务独立发版、独立回滚。
+- 生产发布的 tag 按服务加前缀：`auth-v*`、`billing-v*`、`llm-gateway-v*`。
+- 私有仓库在 GitHub Free 方案下每月有 2,000 分钟免费 Actions 额度，这几个 Worker 的构建很快，预计够用。如需完全免费，可以改用 Cloudflare Workers Builds 部署，它支持私有仓库。
 
-**闭源带来的简化**
+**跨仓库的接口定义**
 
-- Agent Space 不再需要“内置认证 / 外部 issuer”两种模式。迁移期间保留内置的 Better Auth，三个 Worker 都切到 `auth.` 并稳定 30 天后删除。
-- 点数逻辑同理，切到 billing 之后从 Agent Space 中删除。
-- 价格表和 `llm.` 白名单可以写在代码里；支付密钥等凭据仍然只放在 Cloudflare secrets。
+- `packages/contracts` 是唯一来源：token 校验结果的类型、计量事件的 schema、用户表 schema。
+- 初期在 `agent-space` 里放一份副本（例如 `src/platform-contracts/`），文件头注明来源和版本号。改动时两边同步；内容不多，暂不发布成包。
+- 产品接入 auth 和 billing 时要改两个仓库、分两次发布：先发布 platform 侧（新接口向后兼容），再发布 `agent-space`。
+
+**`agent-space` 侧的约束**
+
+- 迁移后直接依赖 `auth.` 和 billing，内置的 Better Auth 和点数逻辑在三个 Worker 切换并稳定 30 天后删除。不保留“内置 / 外部”两种模式。
+- issuer 地址、billing 的 Service Binding 写在各自的 `wrangler` 配置里，不硬编码在代码里，这样 preview 环境可以接测试用的 auth。
+- 仓库是公开的：Cloudflare 资源 ID、用户数据、价格和白名单、内部设计文档都只放在 `littlelittlecloud-platform`，不进 `agent-space`。
+- 首页和 README 里“以 MIT 协议开源、可自行部署”的说法与“不支持他人部署”不符，要一起更新。是否把 `LICENSE` 从 MIT 换成源码可见类协议（如 PolyForm Strict、BSL）见待决问题；GitHub Actions 的免费额度只看仓库是否公开，与协议无关。已以 MIT 发布的历史版本仍是 MIT。
 
 **落地步骤**
 
-1. 把 `plugin/` 和 `.claude-plugin/` 拆到单独的公开仓库，更新安装命令、`plugin.json` 里的链接，以及已提交到 Claude 目录的仓库地址。现在的安装命令是 `claude plugin marketplace add LittleLittleCloud/agent-space`，仓库转私有后外部用户无法安装。
-2. 提供不依赖 GitHub 的联系方式（例如邮箱）。隐私政策现在让用户到本仓库的 issues 申请导出或删除数据，转私有后这个渠道会失效。
-3. 更新对外文案：
-   - 隐私政策（`src/privacy.tsx`，中英文）：“开源服务”“代码公开，可自行查看”和 issues 链接。
-   - 首页 FAQ（`src/i18n/messages.ts`，中英文）：以 MIT 协议开源。
-   - Baby Log 首页（`src/sites/feed/home.tsx`，中英文）：基于开源的 Agent Space 构建。
-   - `README.md`、`README.zh-CN.md`：开源、自部署和 issues 链接；`LICENSE` 和 `package.json` 的 `license` 字段。
-4. 确认 GitHub 账号方案。Free 方案的私有仓库不支持 environments，`production` 的部署分支限制会失效；Pro 可以保留。
-5. 以上改动上线后，仓库设为私有，并改名为 `littlelittlecloud-platform`。GitHub 会把旧地址重定向到新地址；检查 Actions 和本地 remote。
-6. 合并或关闭还开着的 PR（#137、#138、#139），再把现有代码移入 `apps/agent-space/`，否则它们都会冲突。
-7. 建立 workspace 和按目录过滤的 CI，确认三个 Worker 和 msc 仍能正常发布。
-8. 新建 `packages/contracts` 和 `services/auth`，进入迁移计划第 1 阶段。
+1. 用户在 GitHub 新建空的私有仓库 `LittleLittleCloud/littlelittlecloud-platform`。
+2. 提交本文档和 `HANDOFF.md`，建立 pnpm workspace、Turborepo 和按目录过滤的 CI。
+3. 新建 `packages/contracts` 和 `services/auth`，进入迁移计划第 1 阶段。
+4. 产品接入时，在 `agent-space` 加入 contracts 副本和对 `auth.`、billing 的调用。
 
-之前以 MIT 协议公开的代码，已获取者仍可按 MIT 使用；仓库没有 fork，实际影响为零。私有仓库的 GitHub Actions 有免费分钟数上限，macOS 和 Windows runner 消耗更快，而 msc 每次要在两者上构建，需要留意用量。
+**什么时候再合并**：三个产品迁移完成后，如果经常要同时改两边，再把 `agent-space` 连同历史并入 `littlelittlecloud-platform`。那时内置认证和计费代码已经删除，要搬的更少；是否转私有到时再单独决定。
 
 ## 迁移计划
 
@@ -390,15 +398,15 @@ docs/
 | 三个应用共用 R2 桶 `agent-space-blobs` | 任一 Worker 在权限上都能读写其他产品的文件 | 本期不改；记录为后续事项 |
 | 切换后回滚 | 已重新授权的客户端要再授权一次 | 先切连接最少的 Machine Space；旧 KV 保留 30 天 |
 | auth 不可用 | 所有产品无法登录，MCP 调用也无法校验 token | auth 独立发布、改动从简；先在 preview 验证 |
-| 仓库转私有后插件无法安装、数据请求渠道失效 | 外部用户装不了插件，隐私政策的承诺落空 | 转私有前先拆出插件仓库并更换联系方式 |
+| 两个仓库的接口定义不同步 | 产品和 auth / billing 对 token 或计量事件的理解不一致 | contracts 只在 platform 维护，`agent-space` 的副本注明版本号；platform 侧接口保持向后兼容，先于产品发布 |
 
 **待决问题**
 
 - [ ] Jade Shop 是否需要用户登录？如果只是游客下单，第 2 阶段只接 `llm.`。
 - [ ] rest 是否会加登录？目前计划不接入。
 - [ ] 支付服务商选哪家（例如 Stripe），以及第一批收费的产品和计量项。
-- [ ] GitHub 账号是否为 Pro，它决定转私有后 `production` 的部署限制能否保留。
-- [ ] 插件公开仓库的名字，以及替代 GitHub issues 的联系邮箱。
+- [ ] `agent-space` 的 `LICENSE` 是否从 MIT 换成源码可见类协议（如 PolyForm Strict、BSL），以配合“不支持他人部署”。
+- [ ] `littlelittlecloud-platform` 用 GitHub Actions 还是 Cloudflare Workers Builds 部署。
 - [ ] 已下线服务的残留资源（`commercekeep`、`seo-email-mvp`、`llm-bootstrap` Worker，`shop-mcp` D1）何时清理。
 
 ## 附录：数据现状
