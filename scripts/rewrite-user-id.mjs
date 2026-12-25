@@ -39,7 +39,8 @@ function d1(...args) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   });
-  return JSON.parse(out).flatMap((result) => result.results ?? []);
+  // With --file, wrangler prints its progress before the JSON.
+  return JSON.parse(out.slice(out.search(/^\[/m))).flatMap((result) => result.results ?? []);
 }
 
 const columns = d1("--command", TEXT_COLUMNS);
