@@ -56,12 +56,12 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### Switching a site to the shared sign-in service
 
-Only the machine site's `preview` uses it so far (`AUTH` and `AUTH_ISSUER` in `wrangler.machine.jsonc`); its PR previews keep the built-in sign-in. Every MCP connection has to be authorized again after the switch, in either direction.
+Every site's `preview` uses it (`AUTH` and `AUTH_ISSUER` in its wrangler config); production and the PR previews keep the built-in sign-in. Every MCP connection has to be authorized again after the switch, in either direction.
 
 An account that signed up here under another id than the service has for the same email is refused until its id is rewritten:
 
 ```bash
-node scripts/rewrite-user-id.mjs -c wrangler.machine.jsonc --env preview --from <id here> --to <id at the service>
+node scripts/rewrite-user-id.mjs -c <the site's wrangler config> --env preview --from <id here> --to <id at the service>
 ```
 
 That only counts rows; add `--apply` to write.
