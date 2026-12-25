@@ -2,9 +2,22 @@
  * The calls between this app and the shared sign-in service ("auth"), over Service Bindings.
  * A copy of the service's own definitions: change them there first, then here.
  *
- * Not in use yet: no deployment binds AUTH, and nothing binds ProductRpc (src/product-rpc.ts).
- * Sign-in and OAuth are still the ones in src/auth.ts and src/oauth.ts.
+ * A deployment that binds AUTH leaves MCP authorization to it: auth shows the consent page (asking
+ * ProductRpc in src/product-rpc.ts), issues the tokens and checks them. The web pages still sign
+ * people in here (src/auth.ts), under the ids auth gives out. Without AUTH this app does it all.
  */
+
+/** A valid access token. */
+export type ValidatedToken<Props> = {
+  props: Props;
+  /** The resource the token is bound to. */
+  audience: string;
+  /** Unix seconds. */
+  expiresAt: number;
+  scope: string[];
+  userId: string;
+  clientId: string;
+};
 
 export type AuthUser = {
   id: string;
@@ -18,7 +31,11 @@ export type AuthUser = {
 
 /** Implemented by auth. Only the methods used here. */
 export interface AuthService {
+  /** null when the token is not valid for `resource`. Throws when auth does not know `resource`. */
+  validateToken<Props>(resource: string, token: string): Promise<ValidatedToken<Props> | null>;
   getUser(userId: string): Promise<AuthUser | null>;
+  /** The user with this email, created when there is none. Only for an address its owner has proved. */
+  getOrCreateUser(input: { email: string; name: string }): Promise<AuthUser>;
   /** Revoke the user's grants on `resource` that carry `reference`. Succeeds when there are none left. */
   revokeGrants(input: { userId: string; resource: string; reference: string }): Promise<void>;
 }

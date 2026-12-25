@@ -1,7 +1,8 @@
-import { OAuthProvider, type OAuthProviderOptions, type OAuthResourceContext } from "@cloudflare/workers-oauth-provider";
+import { OAuthProvider, OAuthResourceServer, type OAuthProviderOptions, type OAuthResourceContext } from "@cloudflare/workers-oauth-provider";
 
 import type { Env } from "./env";
 import { handleMcpRequest } from "./mcp/server";
+import type { AuthService } from "./platform/auth-service";
 import { activateConnection, type McpAuthProps } from "./platform/connections";
 
 export const MCP_SCOPE = "spaces";
@@ -69,6 +70,12 @@ async function canonicalTokenRequest(env: Env, request: Request) {
   return new Request(request.url, { method: "POST", headers, body: params.toString() });
 }
 
+const resourceMetadata = (env: Env, issuer: string) => ({
+  resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`,
+  authorization_servers: [issuer],
+  resource_name: "Agent Space",
+});
+
 function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProviderOptions<Env> {
   const base = env.APP_URL.replace(/\/$/, "");
   return {
@@ -80,11 +87,7 @@ function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProv
     clientRegistrationEndpoint: "/oauth/register",
     scopesSupported: [MCP_SCOPE, "offline_access"],
     requiredScopes: [MCP_SCOPE],
-    resourceMetadata: {
-      resource: `${base}/mcp`,
-      authorization_servers: [base],
-      resource_name: "Agent Space",
-    },
+    resourceMetadata: resourceMetadata(env, base),
     clientIdMetadataDocumentEnabled: true,
     // A connection counts from the code exchange: consents the client never redeemed stay hidden.
     tokenExchangeCallback: async ({ grantType, props }) => {
@@ -93,7 +96,26 @@ function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProv
   };
 }
 
+/** With AUTH bound: /mcp accepts only tokens auth issued, and points clients there to get one. */
+function sharedSignIn(env: Env, auth: AuthService, defaultHandler: ExportedHandler<Env>) {
+  if (!env.AUTH_ISSUER) throw new Error("AUTH is bound but AUTH_ISSUER is not set");
+  const server = new OAuthResourceServer<Env, McpAuthProps>({
+    resourceMetadata: resourceMetadata(env, env.AUTH_ISSUER),
+    requiredScopes: [MCP_SCOPE],
+    validateToken: () => (resource, token) => auth.validateToken<McpAuthProps>(resource, token),
+    handler: apiHandler,
+  });
+  return {
+    async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+      const { pathname } = new URL(request.url);
+      if (/^\/(mcp|\.well-known\/oauth-protected-resource)(\/|$)/.test(pathname)) return server.fetch(request, env, ctx);
+      return defaultHandler.fetch!(request as Parameters<NonNullable<typeof defaultHandler.fetch>>[0], env, ctx);
+    },
+  };
+}
+
 export function createOAuthProvider(env: Env, defaultHandler: ExportedHandler<Env>) {
+  if (env.AUTH) return sharedSignIn(env, env.AUTH, defaultHandler);
   const provider = new OAuthProvider<Env>(oauthOptions(env, defaultHandler));
   return {
     async fetch(request: Request, env: Env, ctx: ExecutionContext) {

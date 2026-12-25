@@ -11,6 +11,7 @@ export type Env = {
   DB: D1Database;
   ASSETS: Fetcher;
   OAUTH_KV: KVNamespace;
+  /** Set per request by our own OAuth provider; absent when AUTH is bound. */
   OAUTH_PROVIDER: OAuthHelpers;
   NOTIFY_QUEUE: Queue<NotifyMessage>;
   /** Uploaded files, keyed spaces/<space_id>/<blob_id>/<variant>. */
@@ -30,6 +31,8 @@ export type Env = {
   EMAIL: SendEmail;
   /** The shared sign-in service; absent → this app signs users in itself (src/platform/auth-service.ts). */
   AUTH?: import("./platform/auth-service").AuthService;
+  /** auth's origin, where MCP clients are sent to authorize. Required with AUTH. */
+  AUTH_ISSUER?: string;
   APP_URL: string;
   APP_ENVIRONMENT: string;
   /** Comma-separated space type ids this deployment serves (src/spaces/registry.ts); unset → every type. */

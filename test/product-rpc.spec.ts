@@ -15,7 +15,10 @@ const OAUTH_PROVIDER = { listUserGrants: async () => ({ items: [] }) } as unknow
 
 /** This app's environment with auth bound, knowing these users. */
 function withAuth(users: AuthUser[] = [], revokeGrants: AuthService["revokeGrants"] = async () => {}): Env {
-  return { ...appEnv, OAUTH_PROVIDER, AUTH: { getUser: async (id) => users.find((u) => u.id === id) ?? null, revokeGrants } };
+  const unused = async () => {
+    throw new Error("not used here");
+  };
+  return { ...appEnv, AUTH: { getUser: async (id) => users.find((u) => u.id === id) ?? null, revokeGrants, validateToken: unused, getOrCreateUser: unused } };
 }
 
 const authUser = (email = `new-${crypto.randomUUID()}@example.com`): AuthUser => ({

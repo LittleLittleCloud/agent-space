@@ -12,6 +12,9 @@ import { ConsentPage, ErrorPage } from "../ui";
 
 export const authorize = new Hono<{ Bindings: Env }>();
 
+/** With AUTH bound, consent happens there: this address does not exist. */
+authorize.use("/authorize", async (c, next) => (c.env.AUTH ? c.notFound() : next()));
+
 function failure(error: unknown) {
   // A fresh Response: Response.redirect() has immutable headers, which secureHeaders() then fails to set.
   if (error instanceof AuthorizationError && error.redirectTo) return new Response(null, { status: 302, headers: { location: error.redirectTo } });

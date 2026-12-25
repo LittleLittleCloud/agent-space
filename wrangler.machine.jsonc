@@ -44,6 +44,7 @@
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
       "vars": {
         "APP_URL": "https://agent-space-machine-preview.g2260578356.workers.dev",
+        "AUTH_ISSUER": "https://littlelittlecloud-auth-preview.g2260578356.workers.dev",
         "APP_ENVIRONMENT": "preview",
         "SPACE_TYPES": "machine",
         "ROOT_SPACE_TYPES": "machine",
@@ -52,6 +53,9 @@
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BKoRfzdlzhN8qJeES8zkSBU2p3VU_b_8KsyU2hInLp9naAO98IubNnETi4UGvW53pWchDmEixOmixu1qkMth2rU"
       },
+      // The shared sign-in service issues and checks MCP tokens (src/platform/auth-service.ts). Not in
+      // "previews" below: it can't know each pull request's address, so those keep our own.
+      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" }],
       // Workers Previews, one per pull request (pr.yml): they share this environment's D1, KV and
       // queue and get their own Durable Object namespace, so computers never leak between them.
       // Secrets come from the Preview base config.
