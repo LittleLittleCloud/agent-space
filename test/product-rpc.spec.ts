@@ -18,7 +18,7 @@ function withAuth(users: AuthUser[] = [], revokeGrants: AuthService["revokeGrant
   const unused = async () => {
     throw new Error("not used here");
   };
-  return { ...appEnv, AUTH: { getUser: async (id) => users.find((u) => u.id === id) ?? null, revokeGrants, validateToken: unused, getOrCreateUser: unused } };
+  return { ...appEnv, AUTH: { getUser: async (id) => users.find((u) => u.id === id) ?? null, revokeGrants, validateToken: unused, getOrCreateUser: unused, listGrantReferences: unused } };
 }
 
 const authUser = (email = `new-${crypto.randomUUID()}@example.com`): AuthUser => ({

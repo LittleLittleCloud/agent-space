@@ -70,8 +70,8 @@ async function canonicalTokenRequest(env: Env, request: Request) {
   return new Request(request.url, { method: "POST", headers, body: params.toString() });
 }
 
-const resourceMetadata = (env: Env, issuer: string) => ({
-  resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`,
+const resourceMetadata = (env: Env, issuer: string, resource = `${env.APP_URL.replace(/\/$/, "")}/mcp`) => ({
+  resource,
   authorization_servers: [issuer],
   resource_name: "Agent Space",
 });
@@ -96,19 +96,34 @@ function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProv
   };
 }
 
-/** With AUTH bound: /mcp accepts only tokens auth issued, and points clients there to get one. */
+const METADATA_PATH = "/.well-known/oauth-protected-resource";
+
+/**
+ * With AUTH bound: /mcp accepts only tokens auth issued, and points clients there to get one.
+ * A space's own address names itself as the resource, so that auth can preselect that space on the
+ * consent page. Its tokens are still issued for, and checked against, /mcp.
+ */
 function sharedSignIn(env: Env, auth: AuthService, defaultHandler: ExportedHandler<Env>) {
   if (!env.AUTH_ISSUER) throw new Error("AUTH is bound but AUTH_ISSUER is not set");
-  const server = new OAuthResourceServer<Env, McpAuthProps>({
-    resourceMetadata: resourceMetadata(env, env.AUTH_ISSUER),
-    requiredScopes: [MCP_SCOPE],
-    validateToken: () => (resource, token) => auth.validateToken<McpAuthProps>(resource, token),
-    handler: apiHandler,
-  });
+  const issuer = env.AUTH_ISSUER;
+  const root = resourceMetadata(env, issuer).resource;
+  const serverFor = (path: string) => {
+    const space = /^\/mcp(\/spaces\/[A-Za-z0-9_-]+)\/?$/.exec(path)?.[1] ?? "";
+    return new OAuthResourceServer<Env, McpAuthProps>({
+      resourceMetadata: resourceMetadata(env, issuer, root + space),
+      requiredScopes: [MCP_SCOPE],
+      validateToken: () => async (resource, token) => {
+        const valid = await auth.validateToken<McpAuthProps>(root, token);
+        return valid && { ...valid, audience: resource };
+      },
+      handler: apiHandler,
+    });
+  };
   return {
     async fetch(request: Request, env: Env, ctx: ExecutionContext) {
       const { pathname } = new URL(request.url);
-      if (/^\/(mcp|\.well-known\/oauth-protected-resource)(\/|$)/.test(pathname)) return server.fetch(request, env, ctx);
+      const path = pathname.startsWith(`${METADATA_PATH}/`) ? pathname.slice(METADATA_PATH.length) : pathname;
+      if (/^\/(mcp|\.well-known\/oauth-protected-resource)(\/|$)/.test(path)) return serverFor(path).fetch(request, env, ctx);
       return defaultHandler.fetch!(request as Parameters<NonNullable<typeof defaultHandler.fetch>>[0], env, ctx);
     },
   };

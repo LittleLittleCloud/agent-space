@@ -19,6 +19,11 @@ type ConnectionKey = Pick<McpAuthProps, "userId" | "connectionId">;
 
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
+/** auth's list of grants can lag, so a connection this new counts as live without being on it. */
+const GRANT_LIST_LAG_MS = 5 * 60 * 1000;
+
+const mcpResource = (env: Env) => `${env.APP_URL.replace(/\/$/, "")}/mcp`;
+
 export async function createConnection(
   env: Env,
   input: { userId: string; clientId: string; clientName: string; spaceId: string | null },
@@ -56,7 +61,7 @@ export async function checkConnection(env: Env, props: ConnectionKey) {
 }
 
 export async function listConnections(env: Env, userId: string) {
-  return createDb(env)
+  const rows = await createDb(env)
     .select({
       id: agentConnection.id,
       clientName: agentConnection.clientName,
@@ -70,6 +75,16 @@ export async function listConnections(env: Env, userId: string) {
     // Never-used rows are consents whose code was never exchanged: nothing to revoke there.
     .where(and(eq(agentConnection.userId, userId), isNull(agentConnection.revokedAt), isNotNull(agentConnection.lastUsedAt)))
     .orderBy(desc(agentConnection.createdAt));
+  if (!env.AUTH || !rows.length) return rows;
+  // Grants also end at auth without us: the client revoked its token, or the grant expired.
+  // Only hidden, not marked revoked, so a wrong answer from auth can't cut anyone off.
+  try {
+    const live = new Set(await env.AUTH.listGrantReferences({ userId, resource: mcpResource(env) }));
+    return rows.filter((row) => live.has(row.id) || Date.now() - row.createdAt.getTime() < GRANT_LIST_LAG_MS);
+  } catch (error) {
+    console.error("listing the grants at auth failed", error);
+    return rows;
+  }
 }
 
 /** Revokes the connection row (checked on every MCP call) and its OAuth grants (so refresh fails too). */
@@ -85,7 +100,7 @@ export async function revokeConnection(env: Env, userId: string, connectionId: s
   if (env.AUTH) {
     // The row above already ended access, so a failure here is not the user's problem.
     try {
-      await env.AUTH.revokeGrants({ userId, resource: `${env.APP_URL.replace(/\/$/, "")}/mcp`, reference: connectionId });
+      await env.AUTH.revokeGrants({ userId, resource: mcpResource(env), reference: connectionId });
     } catch (error) {
       console.error("revoking the grant at auth failed", error);
     }

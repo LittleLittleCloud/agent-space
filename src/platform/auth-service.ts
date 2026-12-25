@@ -38,6 +38,8 @@ export interface AuthService {
   getOrCreateUser(input: { email: string; name: string }): Promise<AuthUser>;
   /** Revoke the user's grants on `resource` that carry `reference`. Succeeds when there are none left. */
   revokeGrants(input: { userId: string; resource: string; reference: string }): Promise<void>;
+  /** The references of the user's grants on `resource` that still exist. New ones can take a minute to appear. */
+  listGrantReferences(input: { userId: string; resource: string }): Promise<string[]>;
 }
 
 /** A space the user can choose on the consent page. */
