@@ -104,6 +104,7 @@
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }],
       "vars": {
         "APP_URL": "https://machine.littlelittlecloud.com",
+        "AUTH_ISSUER": "https://auth.littlelittlecloud.com",
         "APP_ENVIRONMENT": "production",
         "SPACE_TYPES": "machine",
         "ROOT_SPACE_TYPES": "machine",
@@ -111,7 +112,9 @@
         "AUTH_REQUIRE_EMAIL_VERIFICATION": "true",
         "VAPID_SUBJECT": "mailto:admin@littlelittlecloud.com",
         "VAPID_PUBLIC_KEY": "BBWSyPpCKytOYEYENEan-J82DZisqlWzCVCuuqShbYem5YMC5Wi4pjTHK-yZCTfJFnFvQUKewagKoXSB_ZdWTCo"
-      }
+      },
+      // As in preview. Without this and AUTH_ISSUER the site goes back to its own sign-in for MCP clients.
+      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth", "entrypoint": "AuthRpc" }]
     }
   }
 }
