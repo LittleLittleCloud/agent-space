@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.30.2",
+    date: "2026-12-25",
+    notes: {
+      en: ["Groundwork for one shared sign-in across Agent Space, Baby Log and Machine Space. It is not turned on: signing in and your connected agents work as before."],
+      "zh-CN": ["为 Agent Space、Baby Log 和 Machine Space 共用一套登录做准备。目前还没有启用，登录和已连接的 agent 都和以前一样。"],
+    },
+  },
+  {
     version: "v0.30.1",
     date: "2026-12-23",
     notes: {
