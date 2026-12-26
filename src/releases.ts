@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.33.0",
+    date: "2026-12-26",
+    notes: {
+      en: [
+        "Agent Space: agents now connect through one shared sign-in, auth.littlelittlecloud.com, as they already do for Machine Space and Baby Log. Every agent connected to Agent Space has to be connected again once: reconnect it in the agent's app, sign in with the email you use here and choose your spaces. If no sign-in page opens, remove the connector and add the same address again.",
+        "Your apps, their data, members and website sign-in stay as they are.",
+        "The privacy policy now covers the shared sign-in service: it keeps your email address and name, and the access tokens of the agents you connect.",
+      ],
+      "zh-CN": [
+        "Agent Space：agent 改为通过统一的登录服务 auth.littlelittlecloud.com 连接，和 Machine Space、Baby Log 一样。每个已连接 Agent Space 的 agent 都要重新连接一次：在它的应用里重新连接，用你在这里使用的邮箱登录，再选择空间。如果没有弹出登录页，请删除连接器，再用同一个地址重新添加。",
+        "应用、应用里的数据、成员和网页登录都不变。",
+        "隐私政策加入了统一登录服务的说明：它保存你的邮箱地址和名字，以及你连接的 agent 的访问令牌。",
+      ],
+    },
+  },
+  {
     version: "v0.32.0",
     date: "2026-12-26",
     notes: {

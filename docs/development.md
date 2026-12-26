@@ -56,7 +56,7 @@ The production job refuses a tag that has no entry in `src/releases.ts`. The foo
 
 ### Switching a site to the shared sign-in service
 
-Every site's `preview` and the production of Machine Space and Baby Log use it (`AUTH` and `AUTH_ISSUER` in the wrangler config); Agent Space's production and the PR previews keep the built-in sign-in. Every MCP connection has to be authorized again after the switch, in either direction.
+Every site's `preview` and production use it (`AUTH` and `AUTH_ISSUER` in the wrangler config); the PR previews and local development keep the built-in sign-in. Every MCP connection has to be authorized again after the switch, in either direction.
 
 An account that signed up here under another id than the service has for the same email is refused until its id is rewritten:
 
