@@ -7,8 +7,8 @@ import { installCommands } from "../../spaces/machine/routes";
 import { Layout } from "../../ui";
 import { Faq } from "../faq";
 import { PoweredBy } from "../powered-by";
+import { kelivoMessages } from "./kelivo-messages";
 import { machineSiteMessages } from "./messages";
-import { phoneMessages } from "./phone-messages";
 
 const env = workerEnv as unknown as Env;
 
@@ -67,7 +67,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
-      <p class="m-use-case"><a href="/use-cases/phone">{phoneMessages[locale].link}</a></p>
+      <p class="m-use-case"><a href="/use-cases/kelivo">{kelivoMessages[locale].link}</a></p>
       <Faq title={m.faqTitle} items={m.faq} />
       <PoweredBy />
     </Layout>

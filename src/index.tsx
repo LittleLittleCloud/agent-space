@@ -22,7 +22,7 @@ import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { SITE } from "./sites";
-import { PhoneUseCase } from "./sites/machine/phone";
+import { KelivoUseCase } from "./sites/machine/kelivo";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -66,7 +66,7 @@ app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.
 app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 if (SITE === "machine") {
-  app.get("/use-cases/phone", async (c) => c.html(<PhoneUseCase locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  app.get("/use-cases/kelivo", async (c) => c.html(<KelivoUseCase locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 }
 
 app.get("/privacy", async (c) => c.html(<PrivacyPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));

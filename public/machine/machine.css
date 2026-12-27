@@ -213,8 +213,5 @@ body.plain .term-bar { width: 100%; border-bottom: 0; background: transparent; p
 .m-article li > strong { color: var(--ink); }
 .m-article li p { margin: 2px 0 8px; }
 .m-article .copybox { margin-bottom: 8px; }
-.m-chat { border: 1px solid var(--line); border-radius: 10px; background: var(--code-bg); padding: 6px 18px; margin: 14px 0; }
-.m-chat p { margin: 12px 0; color: var(--ink); }
-.m-chat b { color: var(--muted); }
-.m-chat .m-agent b { color: var(--accent); }
+.m-article .m-ask { border: 1px solid var(--line); border-radius: 8px; background: var(--code-bg); padding: 12px 16px; color: var(--ink); }
 .m-address .copybox code::before { content: none; }
