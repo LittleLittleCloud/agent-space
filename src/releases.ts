@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.34.0",
+    date: "2026-12-27",
+    notes: {
+      en: ["Machine Space: a guide to developing on a remote machine from your phone with Kelivo, at /use-cases/kelivo. Agent Space and Baby Log have no changes."],
+      "zh-CN": ["Machine Space：新增教程，介绍如何在手机上用 Kelivo 在远程机器上开发，见 /use-cases/kelivo。Agent Space 和 Baby Log 没有变化。"],
+    },
+  },
+  {
     version: "v0.33.0",
     date: "2026-12-26",
     notes: {
