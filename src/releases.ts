@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.35.1",
+    date: "2026-12-27",
+    notes: {
+      en: ["Agent Space: shorter introduction page. App Space, Baby Log and Machine Space have no changes."],
+      "zh-CN": ["Agent Space：精简了介绍页。App Space、宝宝日志和 Machine Space 没有变化。"],
+    },
+  },
+  {
     version: "v0.35.0",
     date: "2026-12-27",
     notes: {

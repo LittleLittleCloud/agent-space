@@ -54,7 +54,7 @@ export const site: SiteInfo = SITES[SITE];
 export const brandOf = (locale: Locale, of = site) => of.brand[locale];
 
 /**
- * Agent Space, the open-source project the products are built on. App Space's Worker serves its
+ * Agent Space, the base the products are built on. App Space's Worker serves its
  * introduction page on PROJECT_URL, the address App Space used to have (src/index.tsx).
  */
 export const projectSite: SiteInfo = {

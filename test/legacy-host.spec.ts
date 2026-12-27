@@ -29,6 +29,8 @@ describe("the project's address, where App Space used to be", () => {
       // Nobody signs in here, and it is not an app to install.
       expect(html).not.toContain('href="/login"');
       expect(html).not.toContain('rel="manifest"');
+      // Agent Space is not presented as an open-source project.
+      expect(html).not.toMatch(/github|open.source|开源/i);
     }
     expect((await fetchFrom(`${PROJECT}/`, { headers: { "accept-language": "zh-CN" } })).headers.get("location")).toBe("/zh");
   });
