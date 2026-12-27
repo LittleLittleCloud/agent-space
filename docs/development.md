@@ -29,7 +29,7 @@ The same code runs as three sites, each a Worker with its own config, database, 
 
 | Site | Config | Serves | Production address |
 | --- | --- | --- | --- |
-| Agent Space | `wrangler.jsonc` | App spaces | `https://agentspace.littlelittlecloud.com` |
+| App Space | `wrangler.jsonc` | App spaces; the project's page on `PROJECT_URL` | `https://appspace.littlelittlecloud.com`, `https://agentspace.littlelittlecloud.com` |
 | Baby log | `wrangler.feed.jsonc` | feeding | `https://feed.littlelittlecloud.com` |
 | Shared computers | `wrangler.machine.jsonc` | machine (MachineDO, pairing, msc downloads) | `https://machine.littlelittlecloud.com` |
 
@@ -41,7 +41,7 @@ Each config has two remote environments under `env`:
 | `preview` | `agent-space-preview`, `agent-space-feed-preview`, `agent-space-machine-preview` | a PR is merged into `main` |
 | `production` | `agent-space`, `agent-space-feed`, `agent-space-machine` | a `v*` tag is pushed (`git tag v0.1.0 && git push --tags`) |
 
-The feed and machine sites deploy after Agent Space, and CI skips them while their config still has placeholder IDs (all zeros). Local dev and tests use `wrangler.jsonc`'s top level, which serves every type. To run one site locally as it is deployed, set `SPACE_TYPES` (and `ROOT_SPACE_TYPES`) in `.dev.vars`, e.g. `SPACE_TYPES=feeding`.
+The feed and machine sites deploy after App Space, and CI skips them while their config still has placeholder IDs (all zeros). Local dev and tests use `wrangler.jsonc`'s top level, which serves every type. To see the project's page locally, set `PROJECT_URL=http://127.0.0.1:8787` and open that address. To run one site locally as it is deployed, set `SPACE_TYPES` (and `ROOT_SPACE_TYPES`) in `.dev.vars`, e.g. `SPACE_TYPES=feeding`.
 
 URLs: PR previews at `https://pr-<n>-agent-space[-feed|-machine]-preview.g2260578356.workers.dev` (one comment on the PR lists all three), previews at `https://agent-space[-feed|-machine]-preview.g2260578356.workers.dev`.
 
@@ -84,7 +84,7 @@ The feed and machine sites need their own D1, KV and queue per environment, the 
 
 ### The 2026-12 split (one time)
 
-Baby logs and shared computers used to live in Agent Space's database. To move them, after the release that stops serving them on agentspace.* has deployed (with the feed and machine sites deployed too, so their migrations are in place):
+Baby logs and shared computers used to live in App Space's database. To move them, after the release that stops serving them on agentspace.* has deployed (with the feed and machine sites deployed too, so their migrations are in place):
 
 ```bash
 node scripts/split-sites.mjs --env production

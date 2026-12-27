@@ -1,8 +1,9 @@
 import type { Env } from "./env";
 import type { Locale } from "./i18n";
 import { messagesFor } from "./i18n/messages";
+import { brandOf, site } from "./sites";
 
-export type Email = { to: string; subject: string; text: string; html: string };
+export type Email = { /** Sender name: the product's. */ from: string; to: string; subject: string; text: string; html: string };
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -13,7 +14,7 @@ export async function sendEmail(env: Env, email: Email) {
     if (env.APP_ENVIRONMENT === "test") return;
   }
   await env.EMAIL.send({
-    from: { name: "Agent Space", email: env.EMAIL_FROM },
+    from: { name: email.from, email: env.EMAIL_FROM },
     to: email.to,
     subject: email.subject,
     text: email.text,
@@ -63,8 +64,8 @@ function layout({ locale, preheader, heading, blocks, footer }: { locale: Locale
 <tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
 <tr><td style="padding:0 4px 16px;">
-<span style="display:inline-block;width:28px;height:28px;border-radius:8px;background:${COLORS.accent};color:#ffffff;font-size:15px;font-weight:700;line-height:28px;text-align:center;vertical-align:middle;">A</span>
-<span style="font-size:16px;font-weight:700;color:${COLORS.ink};vertical-align:middle;padding-left:8px;">Agent Space</span>
+<span style="display:inline-block;width:28px;height:28px;border-radius:8px;background:${COLORS.accent};color:#ffffff;font-size:15px;font-weight:700;line-height:28px;text-align:center;vertical-align:middle;">${escape(site.mark)}</span>
+<span style="font-size:16px;font-weight:700;color:${COLORS.ink};vertical-align:middle;padding-left:8px;">${escape(brandOf(locale))}</span>
 </td></tr>
 <tr><td style="background:${COLORS.card};border:1px solid ${COLORS.line};border-radius:14px;padding:28px 28px 12px;">
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:700;color:${COLORS.ink};">${escape(heading)}</h1>
@@ -83,16 +84,18 @@ ${blocks.join("\n")}
 /** The code is in the subject too, so it can be read off a notification. */
 export function signInCodeEmail(to: string, code: string, url: string, locale: Locale): Email {
   const m = messagesFor(locale).email;
+  const brand = brandOf(locale);
   return {
+    from: brand,
     to,
-    subject: m.codeSubject(code),
-    text: [m.codeHeading, "", m.codeIntro, "", `    ${code}`, "", m.codeExpires, "", `${m.codeLinkIntro}`, url, "", m.ignore].join("\n"),
+    subject: m.codeSubject(code, brand),
+    text: [m.codeHeading, "", m.codeIntro, "", `    ${code}`, "", m.codeExpires, "", m.codeLinkIntro(brand), url, "", m.ignore(brand)].join("\n"),
     html: layout({
       locale,
-      preheader: m.codeSubject(code),
+      preheader: m.codeSubject(code, brand),
       heading: m.codeHeading,
-      blocks: [paragraph(m.codeIntro), codeBox(code), paragraph(m.codeExpires, true), paragraph(m.codeLinkIntro), button(m.codeButton, url), fallbackLink(m.linkFallback, url)],
-      footer: m.ignore,
+      blocks: [paragraph(m.codeIntro), codeBox(code), paragraph(m.codeExpires, true), paragraph(m.codeLinkIntro(brand)), button(m.codeButton(brand), url), fallbackLink(m.linkFallback, url)],
+      footer: m.ignore(brand),
     }),
   };
 }
@@ -100,16 +103,18 @@ export function signInCodeEmail(to: string, code: string, url: string, locale: L
 /** Sent in the space's language: the invitee has no locale of their own yet. */
 export function invitationEmail(to: string, inviter: string, spaceName: string, url: string, locale: Locale): Email {
   const m = messagesFor(locale).email;
+  const brand = brandOf(locale);
   return {
+    from: brand,
     to,
     subject: m.inviteSubject(inviter, spaceName),
-    text: `${m.inviteBody(inviter, spaceName)}\n\n${m.inviteAccept}: ${url}\n\n${m.inviteExpires}`,
+    text: `${m.inviteBody(inviter, spaceName, brand)}\n\n${m.inviteAccept}: ${url}\n\n${m.inviteExpires}`,
     html: layout({
       locale,
-      preheader: m.inviteBody(inviter, spaceName),
+      preheader: m.inviteBody(inviter, spaceName, brand),
       heading: m.inviteHeading,
-      blocks: [paragraph(m.inviteBody(inviter, spaceName)), button(m.inviteAccept, url), paragraph(m.inviteExpires, true), fallbackLink(m.linkFallback, url)],
-      footer: m.inviteFooter,
+      blocks: [paragraph(m.inviteBody(inviter, spaceName, brand)), button(m.inviteAccept, url), paragraph(m.inviteExpires, true), fallbackLink(m.linkFallback, url)],
+      footer: m.inviteFooter(brand),
     }),
   };
 }

@@ -79,7 +79,7 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-feed-notify" }],
         "consumers": [{ "queue": "agent-space-feed-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
-      // The same bucket as agentspace.*: objects are keyed by space id, so the sites never touch each
+      // The same bucket as appspace.*: objects are keyed by space id, so the sites never touch each
       // other's files, and the baby logs' photos did not have to be copied.
       "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-space-blobs" }],
       "images": { "binding": "IMAGES" },

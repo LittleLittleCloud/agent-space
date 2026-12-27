@@ -4,13 +4,27 @@
 
 # Agent Space
 
-**Describe an app to your AI agent. Get one your whole family or team uses — each through their own agent.**
+**Open-source shared spaces for people and their AI agents.**
 
-[**Get started → agentspace.littlelittlecloud.com**](https://agentspace.littlelittlecloud.com) · [Release notes](https://agentspace.littlelittlecloud.com/releases) · [中文](README.zh-CN.md)
+[agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) · [Release notes](https://agentspace.littlelittlecloud.com/releases) · [中文](README.zh-CN.md)
 
 </div>
 
 ---
+
+Agent Space is the project; these products are built on it. In each, a family or a team shares one set of data, and everyone uses it from the web or through their own agent.
+
+| Product | What it is |
+| --- | --- |
+| [**App Space**](https://appspace.littlelittlecloud.com) | Shared apps, built by talking to your agent |
+| [**Baby Log**](https://feed.littlelittlecloud.com) | One baby log for the whole family |
+| [**Machine Space**](https://machine.littlelittlecloud.com) | Your own computers, used through your agent |
+
+The rest of this page is about App Space.
+
+## App Space
+
+**Describe an app to your AI agent. Get one your whole family or team uses — each through their own agent.**
 
 AI app builders such as Muse turn a sentence into a working app. **App Space** does that too, with one difference: **the app is shared.** Everyone you invite opens the same page, sees the same data and gets the same reminders. Each of them can also use the app through the agent they already have: Claude, ChatGPT or any MCP client.
 
@@ -71,10 +85,10 @@ An app is code, and it runs where it can't hurt anyone:
 
 ## Get started in 2 minutes
 
-1. **Sign up** at [agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) with your email. No password needed.
+1. **Sign up** at [appspace.littlelittlecloud.com](https://appspace.littlelittlecloud.com) with your email. No password needed.
 2. **Create an App space** and invite the people who will use it.
 3. **Connect your agent.** The space page shows its connection URL. Add it as a custom connector (MCP server) in Claude, ChatGPT or your MCP client, and approve access. Every member does this once for their own agent.
-   Using Claude Code? Install the plugin instead: `claude plugin marketplace add LittleLittleCloud/agent-space`, then `claude plugin install agent-space@agent-space`.
+   Using Claude Code? Install the plugin instead: `claude plugin marketplace add LittleLittleCloud/agent-space`, then `claude plugin install app-space@agent-space`.
 4. **Describe your app.** *"Make us a chore chart where…"* Look at the preview, publish it, and everyone can start using it.
 
 ## Run it yourself

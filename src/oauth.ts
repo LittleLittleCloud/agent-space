@@ -2,6 +2,7 @@ import { OAuthProvider, OAuthResourceServer, type OAuthProviderOptions, type OAu
 
 import type { Env } from "./env";
 import { handleMcpRequest } from "./mcp/server";
+import { brandOf } from "./sites";
 import type { AuthService } from "./platform/auth-service";
 import { activateConnection, type McpAuthProps } from "./platform/connections";
 
@@ -73,7 +74,7 @@ async function canonicalTokenRequest(env: Env, request: Request) {
 const resourceMetadata = (env: Env, issuer: string, resource = `${env.APP_URL.replace(/\/$/, "")}/mcp`) => ({
   resource,
   authorization_servers: [issuer],
-  resource_name: "Agent Space",
+  resource_name: brandOf("en"),
 });
 
 function oauthOptions(env: Env, defaultHandler: ExportedHandler<Env>): OAuthProviderOptions<Env> {

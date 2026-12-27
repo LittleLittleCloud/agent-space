@@ -94,7 +94,7 @@ describe("app layer", () => {
     const types = await apiWith<{ types: { displayName: string }[] }>(mom, "GET", "/space-types", undefined, { "accept-language": "zh" });
     expect(types.body.types[0]!.displayName).toBe("宝宝喂养记录");
 
-    expect(signInCodeEmail("a@example.com", "123456", "https://x/l", "zh-CN").subject).toBe("Agent Space 登录验证码：123456");
+    expect(signInCodeEmail("a@example.com", "123456", "https://x/l", "zh-CN").subject).toBe("App Space 登录验证码：123456");
     expect(signInCodeEmail("a@example.com", "123456", "https://x/l", "en").text).toContain("expires in 10 minutes");
     const invite = invitationEmail("a@example.com", "妈妈", "小满", "https://x/i", "zh-CN");
     expect(invite.subject).toBe("妈妈 邀请你加入“小满”");

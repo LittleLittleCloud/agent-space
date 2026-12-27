@@ -16,10 +16,18 @@ const DARK = { bg: "#0a0e0b", ink: "#e2ebe5", muted: "#7d8b83", font: '"SF Mono"
 const SITES = [
   {
     dir: "",
+    host: "appspace.littlelittlecloud.com",
+    theme: { ...LIGHT, accent: "#2f6f5e" },
+    en: ["App Space", "Your agent builds small apps. Everyone uses them.", "Shared apps for a family or a team"],
+    zh: ["App Space", "让 Agent 写小应用，\n大家一起用", "一家人、一个团队共用的应用"],
+  },
+  {
+    dir: "project/",
+    icon: "icon.svg",
     host: "agentspace.littlelittlecloud.com",
     theme: { ...LIGHT, accent: "#2f6f5e" },
-    en: ["Agent Space", "Your agent builds small apps. Everyone uses them.", "Shared apps for a family or a team"],
-    zh: ["Agent Space", "让 Agent 写小应用，\n大家一起用", "一家人、一个团队共用的应用"],
+    en: ["Agent Space", "Shared spaces for people and their AI agents.", "App Space · Baby Log · Machine Space"],
+    zh: ["Agent Space", "大家和各自的 AI agent，\n共用一个空间", "App Space · 宝宝日志 · Machine Space"],
   },
   {
     dir: "feed/",
@@ -39,7 +47,7 @@ const SITES = [
 
 const out = mkdtempSync(join(tmpdir(), "og-"));
 for (const site of SITES) {
-  const icon = readFileSync(join(pub, site.dir, "icon.svg"), "utf8");
+  const icon = readFileSync(join(pub, site.icon ?? `${site.dir}icon.svg`), "utf8");
   const t = site.theme;
   for (const [lang, htmlLang] of [["en", "en"], ["zh", "zh-CN"]]) {
     const [name, heading, line] = site[lang];

@@ -12,7 +12,9 @@
         "--var",
         "SPACE_TYPES:app",
         "--var",
-        "APP_URL:http://localhost:8787"
+        "APP_URL:http://localhost:8787",
+        "--var",
+        "PROJECT_URL:http://127.0.0.1:8787"
       ],
       "port": 8787
     },

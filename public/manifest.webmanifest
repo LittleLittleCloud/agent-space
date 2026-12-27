@@ -1,6 +1,6 @@
 {
-  "name": "Agent Space",
-  "short_name": "Agent Space",
+  "name": "App Space",
+  "short_name": "App Space",
   "start_url": "/spaces",
   "scope": "/",
   "display": "standalone",

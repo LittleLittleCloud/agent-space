@@ -5,6 +5,7 @@ import { emailOTP } from "better-auth/plugins";
 import { createDb } from "./db/client";
 import { grantStarterCredit } from "./platform/billing";
 import * as schema from "./db/schema";
+import { brandOf } from "./sites";
 import { sendEmail, signInCodeEmail } from "./email";
 import type { Env } from "./env";
 import { DEFAULT_LOCALE, localeFromHeaders } from "./i18n";
@@ -33,7 +34,7 @@ export const passwordSignIn = (env: Env) => env.APP_ENVIRONMENT !== "production"
  */
 export function createAuth(env: Env) {
   return betterAuth({
-    appName: "Agent Space",
+    appName: brandOf("en"),
     baseURL: env.APP_URL,
     trustedOrigins: [env.APP_URL],
     secret: env.BETTER_AUTH_SECRET,

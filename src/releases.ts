@@ -14,6 +14,30 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.35.0",
+    date: "2026-12-27",
+    notes: {
+      en: [
+        "The app builder is now called App Space and lives at appspace.littlelittlecloud.com. Agent Space is the name of the open-source project it is built on, together with Baby Log and Machine Space; agentspace.littlelittlecloud.com introduces the project. Links to your apps and invitations on the old address lead to the new one.",
+        "App Space: sign in again on the new address. Your apps, their data and members are all there.",
+        "App Space: connect your agents again. Remove the old connector, add https://appspace.littlelittlecloud.com/mcp (or the address on the space's page) and approve access.",
+        "App Space on your phone: add appspace.littlelittlecloud.com to your home screen, turn on notifications there, and remove the old icon.",
+        "The Claude plugin is now app-space. If you installed it from our marketplace, update the marketplace and it changes over by itself; then sign in again. New installs: claude plugin install app-space@agent-space.",
+        "Public pages on every site have an address in each language: Chinese ones start with /zh.",
+        "Sign-in emails and invitations carry the name of the product they come from.",
+      ],
+      "zh-CN": [
+        "用 agent 写应用的产品改名为 App Space，地址是 appspace.littlelittlecloud.com。Agent Space 是开源项目的名字，App Space、宝宝日志和 Machine Space 都基于它构建；agentspace.littlelittlecloud.com 是项目介绍页。旧地址上的应用链接和邀请链接会转到新地址。",
+        "App Space：请在新地址重新登录。你的应用、数据和成员都在。",
+        "App Space：请重新连接 agent。删除旧的连接器，添加 https://appspace.littlelittlecloud.com/mcp（或空间页面上的地址），再授权。",
+        "手机上的 App Space：把 appspace.littlelittlecloud.com 添加到主屏幕，在那里开启通知，再删除旧图标。",
+        "Claude 插件改名为 app-space。从我们的市场安装的，更新市场后会自动换过来，然后重新登录即可。新安装：claude plugin install app-space@agent-space。",
+        "每个网站的公开页面都有各语言的地址：中文页面以 /zh 开头。",
+        "登录邮件和邀请邮件会写明来自哪个产品。",
+      ],
+    },
+  },
+  {
     version: "v0.34.0",
     date: "2026-12-27",
     notes: {

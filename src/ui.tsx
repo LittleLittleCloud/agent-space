@@ -11,7 +11,7 @@ import { PRIVACY } from "./privacy";
 import { RELEASES } from "./releases";
 import { SeoTags, localizedPath } from "./seo";
 import { spaceTypes } from "./spaces/registry";
-import { SITE, brandOf, site } from "./sites";
+import { SITE, type SiteInfo, brandOf, projectSite, site } from "./sites";
 import { Faq } from "./sites/faq";
 import { FeedHome } from "./sites/feed/home";
 import { MachineHome } from "./sites/machine/home";
@@ -25,6 +25,7 @@ const TIME_ZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
 /** Browser strings for this locale: platform ones plus each space type's, under `types.<id>.`. */
 function clientStrings(locale: Locale): Record<string, string> {
   const strings: Record<string, string> = { ...clientMessages[locale] };
+  for (const key in strings) strings[key] = strings[key]!.replace("{brand}", brandOf(locale));
   for (const type of spaceTypes.values()) {
     for (const [key, value] of Object.entries(type.uiMessages?.[locale] ?? {})) strings[`types.${type.id}.${key}`] = value;
     strings[`types.${type.id}.displayName`] = type.displayName[locale];
@@ -167,24 +168,24 @@ export const SpaceSwitcherMenu: FC<{ locale: Locale; nav: ShellNav }> = ({ local
   );
 };
 
-const Brand: FC<{ locale: Locale; href: string }> = ({ locale, href }) => (
-  <a class="brand" href={href}><span class="brand-mark">{site.mark}</span>{brandOf(locale)}</a>
+const Brand: FC<{ locale: Locale; href: string; of?: SiteInfo }> = ({ locale, href, of = site }) => (
+  <a class="brand" href={href}><span class="brand-mark">{of.mark}</span>{brandOf(locale, of)}</a>
 );
 
-export type LayoutProps = { locale: Locale; title: string; description?: string; /** Set on public pages: the page's path without its language (src/seo.tsx). */ path?: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+export type LayoutProps = { locale: Locale; title: string; description?: string; /** Set on public pages: the page's path without its language (src/seo.tsx). */ path?: string; /** The project's page instead of this product's (signed out only). */ of?: SiteInfo; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
 
-export const Head: FC<{ locale: Locale; title: string; description?: string | undefined; path?: string | undefined }> = ({ locale, title, description, path }) => (
+export const Head: FC<{ locale: Locale; title: string; description?: string | undefined; path?: string | undefined; of?: SiteInfo | undefined }> = ({ locale, title, description, path, of = site }) => (
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{`${title} · ${brandOf(locale)}`}</title>
-    <SeoTags locale={locale} title={`${title} · ${brandOf(locale)}`} description={description} path={path} />
-    <link rel="manifest" href={site.manifest} />
-    <meta name="theme-color" content={site.themeColor?.light ?? "#f6f4ef"} media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content={site.themeColor?.dark ?? "#0e1311"} media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href={site.icon} type="image/svg+xml" />
+    <title>{`${title} · ${brandOf(locale, of)}`}</title>
+    <SeoTags locale={locale} title={`${title} · ${brandOf(locale, of)}`} description={description} path={path} of={of} />
+    {of.manifest ? <link rel="manifest" href={of.manifest} /> : null}
+    <meta name="theme-color" content={of.themeColor?.light ?? "#f6f4ef"} media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content={of.themeColor?.dark ?? "#0e1311"} media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href={of.icon} type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
-    {site.stylesheet ? <link rel="stylesheet" href={site.stylesheet} /> : null}
+    {of.stylesheet ? <link rel="stylesheet" href={of.stylesheet} /> : null}
   </head>
 );
 
@@ -197,9 +198,9 @@ export const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
 );
 
 /** Version and release notes, on every page. */
-export const Footer: FC<{ locale: Locale }> = ({ locale }) => (
+export const Footer: FC<{ locale: Locale; of?: SiteInfo }> = ({ locale, of = site }) => (
   <footer class="site-footer">
-    <span>{brandOf(locale)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
+    <span>{brandOf(locale, of)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
     <a href={localizedPath("/releases", locale)}>{messagesFor(locale).footer.releaseNotes}</a>
     <a href={localizedPath("/privacy", locale)}>{messagesFor(locale).footer.privacy}</a>
   </footer>
@@ -207,23 +208,27 @@ export const Footer: FC<{ locale: Locale }> = ({ locale }) => (
 
 export const Layout: FC<LayoutProps> = (props) => {
   if (SITE === "machine") return <MachineLayout {...props} />;
-  const { locale, title, description, path, user, page, nav, narrow, data, children } = props;
+  const { locale, title, description, path, of = site, user, page, nav, narrow, data, children } = props;
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   if (!user) {
     return (
       <html lang={locale}>
-        <Head locale={locale} title={title} description={description} path={path} />
+        <Head locale={locale} title={title} description={description} path={path} of={of} />
         <body data-page={page ?? ""} class="plain" {...dataAttrs}>
           <header class="plain-top">
-            <Brand locale={locale} href={localizedPath("/", locale)} />
+            <Brand locale={locale} href={localizedPath("/", locale)} of={of} />
             <span class="row" style="gap:16px">
               <LangLinks locale={locale} />
-              {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
+              {of === projectSite ? (
+                <a class="btn sm secondary" href="https://github.com/LittleLittleCloud/agent-space">GitHub</a>
+              ) : page !== "login" ? (
+                <a class="btn sm secondary" href="/login">{m.nav.signIn}</a>
+              ) : null}
             </span>
           </header>
           <main class={`content ${narrow ? "narrow" : ""}`}>{children}</main>
-          <Footer locale={locale} />
+          <Footer locale={locale} of={of} />
           <Scripts locale={locale} />
         </body>
       </html>
@@ -404,9 +409,9 @@ export const LoginCodePage: FC<{ locale: Locale; email: string; code: string; ne
   const m = messagesFor(locale).login;
   const complete = /^\S+@\S+$/.test(email) && /^\d{6}$/.test(code);
   return (
-    <Layout locale={locale} title={m.codeTitle} page="login" narrow>
+    <Layout locale={locale} title={m.codeTitle(brandOf(locale))} page="login" narrow>
       <section class="card stack">
-        <h1>{m.codeTitle}</h1>
+        <h1>{m.codeTitle(brandOf(locale))}</h1>
         {complete ? (
           <form data-form="confirm-code" data-next={next} data-email={email} data-code={code} class="stack">
             <p>{m.codeAs(email)}</p>
@@ -584,7 +589,7 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: Space
         <div class="page-head"><div><h1>{messagesFor(locale).nav.account}</h1><p class="sub">{user.email}</p></div></div>
         <h2 class="group-title">{m.push}</h2>
         <section class="card stack-sm">
-          <p class="small muted">{m.pushIphone}</p>
+          <p class="small muted">{m.pushIphone(brandOf(locale))}</p>
           <div class="form-actions">
             <button type="button" class="btn" data-action="enable-push">{m.enablePush}</button>
             <button type="button" class="btn secondary" data-action="disable-push">{m.disablePush}</button>
@@ -598,7 +603,7 @@ export const SettingsPage: FC<{ locale: Locale; user: SessionUser; spaces: Space
 };
 
 /** How to connect an agent (all spaces or one) and the agents already connected. */
-/** Agent Space's listing in Claude's plugin directory. */
+/** App Space's listing in Claude's plugin directory. */
 const CLAUDE_PLUGIN_URL = "https://claude.ai/plugins/id/00ad3ce7-441a-4cfb-9052-5656e4570302%40anthropic-plugin-directory";
 
 export const AgentsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string; spaces: SpaceSummary[] }> = ({ locale, user, mcpUrl, spaces }) => {
@@ -626,8 +631,8 @@ export const AgentsPage: FC<{ locale: Locale; user: SessionUser; mcpUrl: string;
           ) : null}
         </div>
         <div class="chips">{m.clients.map((c) => <span class="pill">{c}</span>)}</div>
-        {/* The plugin connects to Agent Space's App spaces, not to feed.* or machine.*. */}
-        {SITE === "agentspace" ? (
+        {/* The plugin connects to App Space, not to feed.* or machine.*. */}
+        {SITE === "app" ? (
           <section class="card row" style="gap:16px;flex-wrap:wrap;justify-content:space-between">
             <div class="stack-sm" style="flex:1 1 320px">
               <strong>{m.plugin.title}</strong>
@@ -919,11 +924,11 @@ export const ConsentPage: FC<{
   );
 };
 
-export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({ locale, user }) => {
+export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null; of?: SiteInfo }> = ({ locale, user, of = site }) => {
   const m = messagesFor(locale).releases;
   const running = appVersion();
   return (
-    <Layout locale={locale} title={m.title} description={m.description} path="/releases" user={user} page="releases">
+    <Layout locale={locale} title={m.title} description={m.description} path="/releases" of={of} user={user} page="releases">
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{m.running(running)}</p></div></div>
         {RELEASES.map((r) => (
@@ -940,10 +945,10 @@ export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({
   );
 };
 
-export const PrivacyPage: FC<{ locale: Locale; user: SessionUser | null }> = ({ locale, user }) => {
+export const PrivacyPage: FC<{ locale: Locale; user: SessionUser | null; of?: SiteInfo }> = ({ locale, user, of = site }) => {
   const p = PRIVACY[locale];
   return (
-    <Layout locale={locale} title={p.title} description={p.description} path="/privacy" user={user} page="privacy">
+    <Layout locale={locale} title={p.title} description={p.description} path="/privacy" of={of} user={user} page="privacy">
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{p.title}</h1><p class="sub">{p.updated}</p></div></div>
         <article class="card stack">
