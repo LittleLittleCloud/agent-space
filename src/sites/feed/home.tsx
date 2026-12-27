@@ -25,7 +25,7 @@ const TEXT: Record<Locale, { title: string; description: string; heading: string
       ["Does it remind me of checkups and vaccines?", "Yes. A guide follows the baby's age with checkups, vaccines and daily tips from the sources you choose, and you can set your own reminders with push notifications."],
       ["Can I keep baby photos in it?", "Yes. Add photos to the album. Only the people in your baby log can see them."],
       ["Do I need to install an app?", "No. It works in any browser. On a phone you can add it to your home screen and turn on notifications."],
-      ["Who can see our baby's data?", "Only the people you invite. Baby Log is built on Agent Space, which is open source."],
+      ["Who can see our baby's data?", "Only the people you invite."],
     ],
   },
   "zh-CN": {
@@ -47,7 +47,7 @@ const TEXT: Record<Locale, { title: string; description: string; heading: string
       ["会提醒体检和打疫苗吗？", "会。指南按宝宝月龄提醒体检、疫苗和每天的注意事项，来源由你选；你也可以自己设提醒，到时间推送通知。"],
       ["可以存宝宝照片吗？", "可以。照片放进相册，只有这本宝宝日志里的人能看到。"],
       ["需要安装 App 吗？", "不需要，用浏览器就能打开。在手机上可以添加到主屏幕，并开启通知。"],
-      ["谁能看到宝宝的数据？", "只有你邀请的人。宝宝日志基于开源的 Agent Space 构建。"],
+      ["谁能看到宝宝的数据？", "只有你邀请的人。"],
     ],
   },
 };

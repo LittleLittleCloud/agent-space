@@ -14,11 +14,19 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.35.1",
+    date: "2026-12-27",
+    notes: {
+      en: ["Privacy policy: to get, correct or delete your data, email support@littlelittlecloud.com.", "Agent Space: shorter introduction page."],
+      "zh-CN": ["隐私政策：如需获取、更正或删除你的数据，请发邮件到 support@littlelittlecloud.com。", "Agent Space：精简了介绍页。"],
+    },
+  },
+  {
     version: "v0.35.0",
     date: "2026-12-27",
     notes: {
       en: [
-        "The app builder is now called App Space and lives at appspace.littlelittlecloud.com. Agent Space is the name of the open-source project it is built on, together with Baby Log and Machine Space; agentspace.littlelittlecloud.com introduces the project. Links to your apps and invitations on the old address lead to the new one.",
+        "The app builder is now called App Space and lives at appspace.littlelittlecloud.com. Agent Space is the name of the base it shares with Baby Log and Machine Space; agentspace.littlelittlecloud.com introduces it. Links to your apps and invitations on the old address lead to the new one.",
         "App Space: sign in again on the new address. Your apps, their data and members are all there.",
         "App Space: connect your agents again. Remove the old connector, add https://appspace.littlelittlecloud.com/mcp (or the address on the space's page) and approve access.",
         "App Space on your phone: add appspace.littlelittlecloud.com to your home screen, turn on notifications there, and remove the old icon.",
@@ -27,7 +35,7 @@ export const RELEASES: Release[] = [
         "Sign-in emails and invitations carry the name of the product they come from.",
       ],
       "zh-CN": [
-        "用 agent 写应用的产品改名为 App Space，地址是 appspace.littlelittlecloud.com。Agent Space 是开源项目的名字，App Space、宝宝日志和 Machine Space 都基于它构建；agentspace.littlelittlecloud.com 是项目介绍页。旧地址上的应用链接和邀请链接会转到新地址。",
+        "用 agent 写应用的产品改名为 App Space，地址是 appspace.littlelittlecloud.com。Agent Space 是 App Space、宝宝日志和 Machine Space 共同的基础；agentspace.littlelittlecloud.com 是它的介绍页。旧地址上的应用链接和邀请链接会转到新地址。",
         "App Space：请在新地址重新登录。你的应用、数据和成员都在。",
         "App Space：请重新连接 agent。删除旧的连接器，添加 https://appspace.littlelittlecloud.com/mcp（或空间页面上的地址），再授权。",
         "手机上的 App Space：把 appspace.littlelittlecloud.com 添加到主屏幕，在那里开启通知，再删除旧图标。",

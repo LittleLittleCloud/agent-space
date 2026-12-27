@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import worker, { movedSpaceRedirect } from "../src/index";
 import type { Env } from "../src/env";
+import { FeedHome } from "../src/sites/feed/home";
 import { appEnv } from "./helpers";
 
 const PROJECT = "https://agentspace.littlelittlecloud.com";
@@ -31,6 +32,17 @@ describe("the project's address, where App Space used to be", () => {
       expect(html).not.toContain('rel="manifest"');
     }
     expect((await fetchFrom(`${PROJECT}/`, { headers: { "accept-language": "zh-CN" } })).headers.get("location")).toBe("/zh");
+  });
+
+  it("does not present Agent Space as an open-source project on any public page", async () => {
+    for (const host of [PROJECT, APP]) {
+      for (const path of ["/", "/zh", "/privacy", "/zh/privacy", "/releases", "/zh/releases"]) {
+        const res = await fetchFrom(host + path);
+        expect(res.status, host + path).toBe(200);
+        expect(await res.text(), host + path).not.toMatch(/github\.com\/LittleLittleCloud|open.source|开源/i);
+      }
+    }
+    for (const locale of ["en", "zh-CN"] as const) expect(String(await FeedHome({ locale }))).not.toMatch(/open.source|开源/i);
   });
 
   it("keeps the privacy policy, the release notes, robots.txt and a sitemap of its own", async () => {

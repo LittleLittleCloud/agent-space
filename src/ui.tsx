@@ -220,9 +220,7 @@ export const Layout: FC<LayoutProps> = (props) => {
             <Brand locale={locale} href={localizedPath("/", locale)} of={of} />
             <span class="row" style="gap:16px">
               <LangLinks locale={locale} />
-              {of === projectSite ? (
-                <a class="btn sm secondary" href="https://github.com/LittleLittleCloud/agent-space">GitHub</a>
-              ) : page !== "login" ? (
+              {of !== projectSite && page !== "login" ? (
                 <a class="btn sm secondary" href="/login">{m.nav.signIn}</a>
               ) : null}
             </span>
