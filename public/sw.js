@@ -4,10 +4,10 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "Agent Space", body: event.data?.text() ?? "" };
+    data = { title: "", body: event.data?.text() ?? "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title ?? "Agent Space", {
+    self.registration.showNotification(data.title || self.location.hostname, {
       body: data.body ?? "",
       tag: data.tag,
       renotify: Boolean(data.tag),

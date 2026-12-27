@@ -22,7 +22,8 @@ import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
-import { SITE } from "./sites";
+import { projectSite, SITE } from "./sites";
+import { ProjectHome } from "./sites/project";
 import { KelivoUseCase } from "./sites/machine/kelivo";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
@@ -44,8 +45,10 @@ app.route("/", authorize);
 
 const localeOf = (c: { req: { raw: Request } }) => localeFromHeaders(c.req.raw.headers);
 
+type App = typeof app;
+
 /** Language switch: remember the choice for a year and go back to the page it was made on. */
-app.get("/locale/:locale", (c) => {
+const switchLanguage = (c: Context<{ Bindings: Env }>) => {
   const locale = c.req.param("locale");
   if (!isLocale(locale)) return c.redirect("/");
   // app.js adds ?next=<current page> (the site sends no Referer); the referer is a fallback.
@@ -60,10 +63,11 @@ app.get("/locale/:locale", (c) => {
   }
   c.header("set-cookie", `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${c.req.url.startsWith("https:") ? "; Secure" : ""}`);
   return c.redirect(switchLocale(back, locale));
-});
+};
+app.get("/locale/:locale", switchLanguage);
 
 /** A public page: one address per language, and the plain one sends Chinese readers to theirs (src/seo.tsx). */
-function publicPage(path: string, render: (c: Context<{ Bindings: Env }>, locale: Locale) => Promise<Response>) {
+function publicPage(app: App, path: string, render: (c: Context<{ Bindings: Env }>, locale: Locale) => Promise<Response>) {
   for (const locale of LOCALES) {
     app.get(localizedPath(path, locale), async (c) => {
       if (locale !== DEFAULT_LOCALE) return render(c, locale);
@@ -74,19 +78,19 @@ function publicPage(path: string, render: (c: Context<{ Bindings: Env }>, locale
   }
 }
 
-publicPage("/", async (c, locale) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={locale} />)));
+publicPage(app, "/", async (c, locale) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={locale} />)));
 app.get("/zh/", (c) => c.redirect(localizedPath("/", "zh-CN"), 301));
 
 app.get("/robots.txt", (c) => c.text(robotsTxt()));
 app.get("/sitemap.xml", (c) => c.body(sitemapXml(), 200, { "content-type": "application/xml; charset=utf-8" }));
 
-publicPage("/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+publicPage(app, "/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 if (SITE === "machine") {
-  publicPage("/use-cases/kelivo", async (c, locale) => c.html(<KelivoUseCase locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  publicPage(app, "/use-cases/kelivo", async (c, locale) => c.html(<KelivoUseCase locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 }
 
-publicPage("/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+publicPage(app, "/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={passwordSignIn(c.env)} />),
@@ -196,19 +200,39 @@ export { AppSpaceDO } from "./spaces/app/do";
 export { MachineDO } from "./spaces/machine/do";
 
 /**
- * Requests to an old hostname go to the same path on APP_URL. 308 keeps the
- * method and body, so MCP and OAuth POSTs from agents still arrive. Runs before
- * the OAuth provider, which would otherwise answer /mcp and /token itself.
+ * agentspace.* (PROJECT_URL), where App Space used to be: the project's introduction page, the release
+ * notes and the privacy policy. Every other address belongs to App Space and goes to the same path on
+ * APP_URL. 308 keeps the method and body, so MCP and OAuth POSTs from agents still arrive there.
+ * Browsers may keep the redirect for an hour only, so that a release can be rolled back.
  */
-export function legacyRedirect(request: Request, env: Env): Response | null {
-  const legacy = (env.LEGACY_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  if (!legacy.length) return null;
-  const url = new URL(request.url);
-  if (!legacy.includes(url.hostname.toLowerCase())) return null;
-  const target = new URL(url.pathname + url.search, env.APP_URL);
-  if (target.hostname === url.hostname) return null;
-  return new Response(null, { status: 308, headers: { location: target.toString(), "cache-control": "public, max-age=86400" } });
-}
+const project: App = new Hono<{ Bindings: Env }>();
+project.use("*", secureHeaders());
+project.use("*", async (c, next) => {
+  setAppVersion(c.env.APP_VERSION);
+  await next();
+});
+project.get("/health", (c) => c.json({ status: "ok", service: "agent-space" }));
+project.get("/locale/:locale", switchLanguage);
+publicPage(project, "/", async (c, locale) => c.html(<ProjectHome locale={locale} />));
+publicPage(project, "/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={null} of={projectSite} />));
+publicPage(project, "/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={null} of={projectSite} />));
+project.get("/robots.txt", (c) => c.text(robotsTxt(projectSite)));
+project.get("/sitemap.xml", (c) => c.body(sitemapXml(projectSite), 200, { "content-type": "application/xml; charset=utf-8" }));
+project.notFound((c) => {
+  const { pathname, search } = new URL(c.req.url);
+  c.header("cache-control", "public, max-age=3600");
+  // Assigned, not resolved: a path like //host must not become another host.
+  const target = new URL(c.env.APP_URL);
+  target.pathname = pathname;
+  target.search = search;
+  return c.redirect(target.toString(), 308);
+});
+
+const onProjectHost = (request: Request, env: Env) => {
+  if (!env.PROJECT_URL) return false;
+  const host = new URL(env.PROJECT_URL).host;
+  return host !== new URL(env.APP_URL).host && new URL(request.url).host === host;
+};
 
 const MOVED_PATH = /^\/(?:mcp\/|api\/)?spaces\/([A-Za-z0-9_-]+)(?:\/|$)/;
 
@@ -228,7 +252,9 @@ export async function movedSpaceRedirect(request: Request, env: Env): Promise<Re
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    return legacyRedirect(request, env) ?? (await movedSpaceRedirect(request, env)) ?? createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
+    const moved = await movedSpaceRedirect(request, env);
+    if (moved) return moved;
+    return onProjectHost(request, env) ? project.fetch(request, env, ctx) : createOAuthProvider(env, defaultHandler).fetch(request, env, ctx);
   },
   async queue(batch: MessageBatch<NotifyMessage>, env: Env) {
     const handle = async (message: Message<NotifyMessage>) => {

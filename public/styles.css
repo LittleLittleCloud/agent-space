@@ -459,14 +459,23 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .usage-meter { flex: 0 1 140px; height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
 .usage-meter i { display: block; height: 100%; background: var(--accent); }
 
-/* Agent Space front page: the sites built on it (feed.*, machine.*). */
+/* App Space front page: the other sites built on Agent Space (feed.*, machine.*). */
 .other-sites { margin-top: 40px; text-align: center; }
 .other-sites-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
 .other-site { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; text-align: left; }
 .other-site:hover { border-color: var(--ink-2); }
 .other-site span { display: flex; flex-direction: column; }
 
-/* Front-page FAQ (all three sites). */
+/* The project's introduction page (agentspace.*, src/sites/project.tsx). */
+.products { margin-top: 44px; }
+.products h2 { font-size: 22px; margin: 0 0 14px; text-align: center; }
+.products-list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.product { display: flex; flex-direction: column; gap: 6px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: inherit; text-decoration: none; }
+.product:hover { border-color: var(--accent); }
+.product strong { font-size: 18px; margin-top: 6px; }
+.product-host { margin-top: auto; padding-top: 6px; color: var(--accent); }
+
+/* Front-page FAQ (every site). */
 .faq { max-width: 760px; margin: 56px auto 0; }
 .faq h2 { font-size: 22px; margin: 0 0 12px; }
 .faq-item { border-top: 1px solid var(--line); }

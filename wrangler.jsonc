@@ -158,9 +158,13 @@
     },
     "production": {
       "name": "agent-space",
-      // Baby logs and shared computers moved to their own sites (wrangler.feed.jsonc, wrangler.machine.jsonc);
-      // their old addresses here redirect there (space_moved).
-      "routes": [{ "pattern": "agentspace.littlelittlecloud.com", "custom_domain": true }],
+      // App Space is on appspace.*. agentspace.*, its old address, is the project's introduction page and
+      // redirects the rest (src/index.tsx). Baby logs and shared computers moved to their own sites
+      // (wrangler.feed.jsonc, wrangler.machine.jsonc); their old addresses redirect there (space_moved).
+      "routes": [
+        { "pattern": "appspace.littlelittlecloud.com", "custom_domain": true },
+        { "pattern": "agentspace.littlelittlecloud.com", "custom_domain": true }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -188,7 +192,8 @@
         { "name": "EMAIL", "allowed_sender_addresses": ["noreply@agentspace.littlelittlecloud.com"] }
       ],
       "vars": {
-        "APP_URL": "https://agentspace.littlelittlecloud.com",
+        "APP_URL": "https://appspace.littlelittlecloud.com",
+        "PROJECT_URL": "https://agentspace.littlelittlecloud.com",
         "AUTH_ISSUER": "https://auth.littlelittlecloud.com",
         "SPACE_TYPES": "app",
         "APP_ENVIRONMENT": "production",

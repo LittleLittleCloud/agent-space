@@ -4,13 +4,27 @@
 
 # Agent Space
 
-**跟你的 AI agent 描述一个应用，它就做出来——全家或整个团队一起用，每个人都通过自己的 agent。**
+**开源的共享空间，给大家和各自的 AI agent。**
 
-[**立即使用 → agentspace.littlelittlecloud.com**](https://agentspace.littlelittlecloud.com) · [更新日志](https://agentspace.littlelittlecloud.com/releases) · [English](README.md)
+[agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com/zh) · [更新日志](https://agentspace.littlelittlecloud.com/zh/releases) · [English](README.md)
 
 </div>
 
 ---
+
+Agent Space 是项目的名字，下面几个产品都基于它构建。在每个产品里，一家人或一个团队共用一份数据，每个人都可以在网页上用，也可以通过自己的 agent 用。
+
+| 产品 | 用途 |
+| --- | --- |
+| [**App Space**](https://appspace.littlelittlecloud.com/zh) | 跟 agent 说话就能做出来的共享应用 |
+| [**宝宝日志**](https://feed.littlelittlecloud.com/zh) | 全家共用的宝宝日志 |
+| [**Machine Space**](https://machine.littlelittlecloud.com/zh) | 通过 agent 使用你自己的电脑 |
+
+下面介绍的是 App Space。
+
+## App Space
+
+**跟你的 AI agent 描述一个应用，它就做出来——全家或整个团队一起用，每个人都通过自己的 agent。**
 
 Muse 这类 AI 应用生成工具，一句话就能变出一个能用的应用。**App Space** 也能做到，但有一点不同：**这个应用是共享的。** 你邀请的每个人打开的是同一个页面，看到的是同一份数据，收到的是同样的提醒。每个人还可以通过自己已经在用的 agent 来用它：Claude、ChatGPT 或任何 MCP 客户端。
 
@@ -71,9 +85,10 @@ Muse 这类 AI 应用生成工具，一句话就能变出一个能用的应用�
 
 ## 2 分钟上手
 
-1. 在 [agentspace.littlelittlecloud.com](https://agentspace.littlelittlecloud.com) 用邮箱**注册**，不需要密码。
+1. 在 [appspace.littlelittlecloud.com](https://appspace.littlelittlecloud.com) 用邮箱**注册**，不需要密码。
 2. **创建一个「应用」空间**，邀请家人或同事。
 3. **连接你的 agent。** 空间页面上有连接地址。在 Claude、ChatGPT 或你的 MCP 客户端里把它添加为自定义连接器（MCP server），并授权访问。每位成员为自己的 agent 做一次即可。
+   用 Claude Code？可以直接装插件：先运行 `claude plugin marketplace add LittleLittleCloud/agent-space`，再运行 `claude plugin install app-space@agent-space`。
 4. **描述你的应用。** *「给我们做一个家务积分表，……」* 看一下预览，发布，大家就可以开始用了。
 
 ## 自己部署

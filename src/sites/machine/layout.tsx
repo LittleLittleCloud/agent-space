@@ -36,7 +36,7 @@ const ThemeToggle: FC<{ locale: Locale }> = ({ locale }) => {
 };
 
 /**
- * The machine site's shell: one terminal window instead of Agent Space's sidebar. A title bar with the
+ * The machine site's shell: one terminal window instead of App Space's sidebar. A title bar with the
  * views as tabs, a prompt line that says where you are (and switches spaces), then the page. Phones keep
  * the bottom tab bar. Looks: public/machine/machine.css. Pages inside use the shared components.
  */

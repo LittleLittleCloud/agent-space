@@ -52,14 +52,14 @@ const TEXT: Record<Locale, { title: string; description: string; heading: string
   },
 };
 
-/** feed.*'s front page for signed-out visitors. The rest of the site is Agent Space's shell. */
+/** feed.*'s front page for signed-out visitors. The rest of the site is App Space's shell. */
 export const FeedHome: FC<{ locale: Locale }> = ({ locale }) => {
   const t = TEXT[locale];
   return (
     <Layout locale={locale} title={t.title} description={t.description} path="/">
       <section class="hero">
         <h1>{t.heading}</h1>
-        <p class="muted" style="max-width:560px;margin:0 auto 20px">{t.lead}</p>
+        <p class="muted" style="max-width:560px;margin:0 0 20px">{t.lead}</p>
         <div><a class="btn lg" href="/login">{t.cta}</a></div>
       </section>
       <div class="steps">

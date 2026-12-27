@@ -39,8 +39,8 @@ export type Env = {
   SPACE_TYPES?: string;
   /** Comma-separated space type ids the root /mcp serves; unset → app. */
   ROOT_SPACE_TYPES?: string;
-  /** Comma-separated old hostnames that permanently redirect to APP_URL (same path and query). */
-  LEGACY_HOSTS?: string;
+  /** The Agent Space project's own address: its introduction page, and redirects to APP_URL for everything else. */
+  PROJECT_URL?: string;
   /** Set at deploy: the tag in production ("v0.2.0"), "main@<sha>" on preview, "pr-<n>@<sha>" on PR previews. */
   APP_VERSION?: string;
   EMAIL_FROM: string;

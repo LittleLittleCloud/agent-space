@@ -18,7 +18,7 @@ function idsFrom(value: string | undefined, fallback: readonly string[]): Set<st
 
 /**
  * The space types this deployment serves (`SPACE_TYPES`, every type when unset, as in local dev
- * and tests). Each site runs the same code with its own list: agentspace.* serves app,
+ * and tests). Each site runs the same code with its own list: appspace.* serves app,
  * feed.* serves feeding, machine.* serves machine, each with its own database.
  */
 const enabled = idsFrom(env.SPACE_TYPES, ALL_TYPES.map((t) => t.id));

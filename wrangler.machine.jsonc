@@ -93,7 +93,7 @@
         "producers": [{ "binding": "NOTIFY_QUEUE", "queue": "agent-space-machine-notify" }],
         "consumers": [{ "queue": "agent-space-machine-notify", "max_batch_size": 25, "max_retries": 5 }]
       },
-      // Same bucket as agentspace.* (objects are keyed by space id); msc releases live under msc/ in it.
+      // Same bucket as appspace.* (objects are keyed by space id); msc releases live under msc/ in it.
       "r2_buckets": [
         { "binding": "BLOBS", "bucket_name": "agent-space-blobs" },
         { "binding": "MSC", "bucket_name": "agent-space-blobs" }

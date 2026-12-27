@@ -1,10 +1,10 @@
-# Agent Space plugin for Claude
+# App Space plugin for Claude
 
-Connects Claude to [Agent Space](https://agentspace.littlelittlecloud.com): shared apps you build by talking. Describe what you need, such as a chore chart, a grocery list or a booking sheet, and Claude writes the app. Everyone you invite uses the same page and the same data, from the web or through their own agent.
+Connects Claude to [App Space](https://appspace.littlelittlecloud.com): shared apps you build by talking. Describe what you need, such as a chore chart, a grocery list or a booking sheet, and Claude writes the app. Everyone you invite uses the same page and the same data, from the web or through their own agent.
 
 ## Signing in
 
-The first time Claude uses Agent Space, it asks you to sign in to your Agent Space account in your browser.
+The first time Claude uses App Space, it asks you to sign in to your App Space account in your browser.
 
 ## What it does
 
@@ -15,7 +15,7 @@ You can ask Claude things like *"Make us a chore chart where every Sunday it tel
 
 ## What the tools can do
 
-The plugin connects to one server, `https://agentspace.littlelittlecloud.com/mcp`. It works only on your Agent Space account and the App spaces you belong to, and only within your role in each space. It does not use your browser, your other accounts or other websites.
+The plugin connects to one server, `https://appspace.littlelittlecloud.com/mcp`. It works only on your App Space account and the App spaces you belong to, and only within your role in each space. It does not use your browser, your other accounts or other websites.
 
 **Read** (any member): list your spaces (`list_spaces`), see a space, its members and your role (`get_space`), see what changed and who changed it (`get_activity`), list an app's actions (`app_list_actions`), read its stored data (`app_get_state`), see its files (`app_get_file`), and read its code (`app_read_app_file`, owner only).
 
@@ -30,7 +30,7 @@ The plugin connects to one server, `https://agentspace.littlelittlecloud.com/mcp
 
 **Delete:** app actions can delete the app's own data and files, as described above. Deleted files can be restored for 30 days. Nothing here deletes a space, removes a member or changes anyone's access: inviting and removing people and changing roles are done only on the website.
 
-**No payments:** nothing moves money. Usage of an app is paid from its owner's Agent Space credit.
+**No payments:** nothing moves money. Usage of an app is paid from its owner's App Space credit.
 
 `call_space_tool` runs one of the App tools above by name, for a space Claude has just created and whose tools it cannot see yet. It reaches only your App spaces, with the same role checks, and runs nothing else.
 
@@ -38,4 +38,4 @@ The plugin connects to one server, `https://agentspace.littlelittlecloud.com/mcp
 
 ## Privacy and support
 
-Read the [privacy policy](https://agentspace.littlelittlecloud.com/privacy). Every change records who made it and from which agent. Photos are stripped of location data. Files are visible only to a space's members. To report a problem, [open an issue](https://github.com/LittleLittleCloud/agent-space/issues).
+Read the [privacy policy](https://appspace.littlelittlecloud.com/privacy). Every change records who made it and from which agent. Photos are stripped of location data. Files are visible only to a space's members. To report a problem, [open an issue](https://github.com/LittleLittleCloud/agent-space/issues).

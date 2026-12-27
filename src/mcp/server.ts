@@ -24,6 +24,7 @@ import {
   resolveSpaceId,
   setDefaultSpace,
 } from "../platform/spaces";
+import { brandOf } from "../sites";
 import { ROOT_SPACE_TYPES, spaceTypes } from "../spaces/registry";
 
 type Target = { space: SpaceRecord; actor: Actor };
@@ -51,7 +52,7 @@ async function respondWithImages(run: () => Promise<{ value: unknown; images?: I
 
 function instructions(mode: "root" | "space", spaceName?: string) {
   const common =
-    "Agent Space: shared spaces that several people use through their own agents. Everyone reads and writes the same data, so always read before answering questions about the current state, and repeat every write back to the user. Call get_space first to learn who the user is in the space, the local time and how to use the space's tools. get_activity(sinceSeq) shows what changed since you last looked.";
+    `${brandOf("en")}: shared spaces that several people use through their own agents. Everyone reads and writes the same data, so always read before answering questions about the current state, and repeat every write back to the user. Call get_space first to learn who the user is in the space, the local time and how to use the space's tools. get_activity(sinceSeq) shows what changed since you last looked.`;
   return mode === "root"
     ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (app_call_action). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space when the user asks for one. Spaces of some types are not served here: list_spaces gives their own MCP URL, which the user adds as a separate connector to use them.`
     : `${common} This connection is limited to the space "${spaceName}".`;
@@ -116,7 +117,7 @@ export async function handleMcpRequest(
   }
 
   const server = new McpServer(
-    { name: "agent-space", version: "0.0.1" },
+    { name: brandOf("en").toLowerCase().replace(/ /g, "-"), version: "0.0.1" },
     { instructions: instructions(fixed ? "space" : "root", fixed?.space.name) },
   );
   const toolName = (type: SpaceType, tool: SpaceTool) => (fixed ? tool.name : `${type.id}_${tool.name}`);

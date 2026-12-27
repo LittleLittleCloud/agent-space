@@ -1,7 +1,7 @@
 name: PR
 
 # Every pull request: CI, then a Workers Preview of each site's Worker at
-#   https://pr-<number>-agent-space-preview.g2260578356.workers.dev          (Agent Space)
+#   https://pr-<number>-agent-space-preview.g2260578356.workers.dev          (App Space)
 #   https://pr-<number>-agent-space-feed-preview.g2260578356.workers.dev     (baby log)
 #   https://pr-<number>-agent-space-machine-preview.g2260578356.workers.dev  (computers)
 # Created with `wrangler preview -c <config> --env preview --name pr-<number>` (settings in
@@ -63,7 +63,7 @@ jobs:
               --message "PR #${{ github.event.pull_request.number }} @ ${HEAD_SHA::7}" < /dev/null
             echo "$label $url" >> urls.txt
           done <<'SITES'
-          wrangler.jsonc agent-space-preview Agent·Space
+          wrangler.jsonc agent-space-preview App·Space
           wrangler.feed.jsonc agent-space-feed-preview Baby·log
           wrangler.machine.jsonc agent-space-machine-preview Computers
           SITES

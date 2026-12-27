@@ -70,7 +70,7 @@ describe("sign-in with an emailed code", () => {
     const email = newEmail();
     const next = "/authorize?response_type=code&client_id=abc&state=xyz";
     const { code, link, text } = await sendCode(email, { "x-sign-in-next": next, "accept-language": "zh-CN" });
-    expect(text).toContain(`subject=Agent Space 登录验证码：${code}`);
+    expect(text).toContain(`subject=App Space 登录验证码：${code}`);
     expect(link.pathname).toBe("/login/code");
     expect(link.searchParams.get("email")).toBe(email);
     expect(link.searchParams.get("code")).toBe(code);
@@ -123,14 +123,14 @@ describe("sign-in with an emailed code", () => {
 describe("email templates", () => {
   it("renders the sign-in code email in both languages, escaped", () => {
     const en = signInCodeEmail("a@example.com", "123456", "https://x.test/login/code?email=a&code=123456&next=/a", "en");
-    expect(en.subject).toBe("123456 is your Agent Space sign-in code");
+    expect(en.subject).toBe("123456 is your App Space sign-in code");
     expect(en.text).toContain("    123456");
     expect(en.html).toContain('<html lang="en">');
     expect(en.html).toContain(">123456</span>");
     expect(en.html).toContain('href="https://x.test/login/code?email=a&#38;code=123456&#38;next=/a"');
 
     const zh = signInCodeEmail("a@example.com", "654321", "https://x.test/l", "zh-CN");
-    expect(zh.subject).toBe("Agent Space 登录验证码：654321");
+    expect(zh.subject).toBe("App Space 登录验证码：654321");
     expect(zh.html).toContain("你的登录验证码");
   });
 

@@ -4,7 +4,7 @@ name: Deploy
 # tag v*    → CI, then the `production` environment of every site
 #
 # Three sites run the same code with their own config and database:
-#   wrangler.jsonc          agentspace.littlelittlecloud.com  (App spaces)
+#   wrangler.jsonc          appspace.littlelittlecloud.com    (App spaces; also agentspace.*, the project's page)
 #   wrangler.feed.jsonc     feed.littlelittlecloud.com        (baby logs)
 #   wrangler.machine.jsonc  machine.littlelittlecloud.com     (shared computers)
 # The feed and machine sites deploy after the main one (which gave up feed.* to the feed site), and
