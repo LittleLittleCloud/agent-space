@@ -15,7 +15,7 @@ export type Release = {
 export const RELEASES: Release[] = [
   {
     version: "v0.35.0",
-    date: "2026-12-28",
+    date: "2026-12-27",
     notes: {
       en: [
         "The app builder is now called App Space and lives at appspace.littlelittlecloud.com. Agent Space is the name of the open-source project it is built on, together with Baby Log and Machine Space; agentspace.littlelittlecloud.com introduces the project. Links to your apps and invitations on the old address lead to the new one.",

@@ -5,7 +5,7 @@ import type { Locale } from "./i18n";
  * stores something new, sends data somewhere new or changes retention, update
  * both languages here and bump UPDATED.
  */
-export const PRIVACY_UPDATED = "2026-12-28";
+export const PRIVACY_UPDATED = "2026-12-27";
 
 type Section = { heading: string; paragraphs: string[] };
 
