@@ -21,6 +21,8 @@ import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
+import { SITE } from "./sites";
+import { PhoneUseCase } from "./sites/machine/phone";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -62,6 +64,10 @@ app.get("/locale/:locale", (c) => {
 app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={localeOf(c)} />)));
 
 app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+
+if (SITE === "machine") {
+  app.get("/use-cases/phone", async (c) => c.html(<PhoneUseCase locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+}
 
 app.get("/privacy", async (c) => c.html(<PrivacyPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
