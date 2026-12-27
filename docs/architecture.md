@@ -75,5 +75,7 @@ Two locales, `zh-CN` and `en`, at two levels (`src/i18n`):
 
 Space types localize through the contract: `displayName` and `description` are `Localized<string>`, activity text picks `ctx.space.locale`, and `uiMessages` supplies the type's web strings (served to the browser as `types.<id>.*`). Agent-facing text (tool descriptions, result data) stays locale-neutral; agents answer in their user's language. `get_space` reports the space's `locale`.
 
+Public pages (`PUBLIC_PATHS` in `src/seo.tsx`: the home page, use cases, release notes, privacy) have one address per language, so search engines can index both: English at the plain path (`/privacy`), Chinese under `/zh` (`/zh/privacy`). The plain path sends viewers whose language is Chinese on to `/zh`. These pages get a canonical URL, `hreflang` links, `og:` tags and a place in `/sitemap.xml`; give a new one a `path` on its `Layout`, a `publicPage` route and an entry in `PUBLIC_PATHS`. Every other page, and every page of a deployment that isn't production, is `noindex`. The link-preview images come from `scripts/og-images.mjs`.
+
 Adding a locale: extend `LOCALES` in `src/i18n/index.ts`; the type checker then points at every catalog missing it.
 

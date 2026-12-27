@@ -18,6 +18,8 @@ export type SiteInfo = {
   mark: string;
   manifest: string;
   icon: string;
+  /** 1200×630 picture for link previews (scripts/og-images.mjs). */
+  ogImage: Record<Locale, string>;
   /** Loaded after /styles.css. */
   stylesheet?: string;
   /** Browser chrome colour per colour scheme; without it the Agent Space pair is used. */
@@ -25,13 +27,14 @@ export type SiteInfo = {
 };
 
 const SITES: Record<SiteId, SiteInfo> = {
-  agentspace: { brand: { en: "Agent Space", "zh-CN": "Agent Space" }, mark: "A", manifest: "/manifest.webmanifest", icon: "/icon.svg" },
-  feed: { brand: { en: "Baby Log", "zh-CN": "宝宝日志" }, mark: "B", manifest: "/feed/manifest.webmanifest", icon: "/feed/icon.svg" },
+  agentspace: { brand: { en: "Agent Space", "zh-CN": "Agent Space" }, mark: "A", manifest: "/manifest.webmanifest", icon: "/icon.svg", ogImage: { en: "/og-en.png", "zh-CN": "/og-zh.png" } },
+  feed: { brand: { en: "Baby Log", "zh-CN": "宝宝日志" }, mark: "B", manifest: "/feed/manifest.webmanifest", icon: "/feed/icon.svg", ogImage: { en: "/feed/og-en.png", "zh-CN": "/feed/og-zh.png" } },
   machine: {
     brand: { en: "Machine Space", "zh-CN": "Machine Space" },
     mark: ">_",
     manifest: "/machine/manifest.webmanifest",
     icon: "/machine/icon.svg",
+    ogImage: { en: "/machine/og-en.png", "zh-CN": "/machine/og-zh.png" },
     stylesheet: "/machine/machine.css",
     themeColor: { light: "#f6f7f5", dark: "#0a0e0b" },
   },

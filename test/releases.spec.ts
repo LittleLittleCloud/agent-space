@@ -15,10 +15,10 @@ async function pageWithVersion(path: string, version: string | undefined, header
 
 describe("version footer and release notes", () => {
   it("shows the deployed version and a release-notes link on every page", async () => {
-    const home = await pageWithVersion("/", "v0.2.0", { "accept-language": "zh-CN" });
+    const home = await pageWithVersion("/zh", "v0.2.0");
     expect(home).toContain('<footer class="site-footer">');
     expect(home).toMatch(/<span class="version" data-version="v0.2.0">v0.2.0<\/span>/);
-    expect(home).toContain('<a href="/releases">更新说明</a>');
+    expect(home).toContain('<a href="/zh/releases">更新说明</a>');
 
     const login = await pageWithVersion("/login", "main@abc1234", { "accept-language": "en" });
     expect(login).toContain(">main@abc1234</span>");
@@ -30,7 +30,7 @@ describe("version footer and release notes", () => {
   });
 
   it("lists releases newest first in the viewer's language and marks the running one", async () => {
-    const zh = await pageWithVersion("/releases", "v0.2.0", { "accept-language": "zh-CN" });
+    const zh = await pageWithVersion("/zh/releases", "v0.2.0");
     expect(zh).toContain("<h1>更新说明</h1>");
     expect(zh).toContain("当前运行 v0.2.0");
     expect(zh.indexOf('id="v0.2.0"')).toBeLessThan(zh.indexOf('id="v0.1.0"'));

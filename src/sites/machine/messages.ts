@@ -2,7 +2,7 @@ import type { Locale } from "../../i18n";
 
 /** Strings of the machine site's own shell and home page. Everything else comes from the shared catalogs. */
 const en = {
-  title: "Lend your computer to your agents",
+  title: "Let your AI agents use your computer",
   heading: "Lend your computer to your agents.",
   lead: "Pair a computer with one command. Your agents run commands on it, and with your say-so use its browser and screen. Share it with the people you trust; every command is on the record.",
   cta: "Sign in",
@@ -40,7 +40,7 @@ const en = {
 };
 
 const zh: typeof en = {
-  title: "把电脑借给你的 agent",
+  title: "让 AI agent 使用你自己的电脑",
   heading: "把你的电脑借给 agent 用。",
   lead: "一条命令配对一台电脑。你的 agent 在上面执行命令；你同意的话，还能用它的浏览器和屏幕。可以共享给你信任的人，每条命令都有记录。",
   cta: "登录",

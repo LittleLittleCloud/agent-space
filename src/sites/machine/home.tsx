@@ -3,6 +3,7 @@ import type { FC } from "hono/jsx";
 
 import type { Env } from "../../env";
 import type { Locale } from "../../i18n";
+import { localizedPath } from "../../seo";
 import { installCommands } from "../../spaces/machine/routes";
 import { Layout } from "../../ui";
 import { Faq } from "../faq";
@@ -22,7 +23,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
     { label: m.windows, command: install.windows },
   ];
   return (
-    <Layout locale={locale} title={m.title} description={m.description}>
+    <Layout locale={locale} title={m.title} description={m.description} path="/">
       <section class="m-hero">
         <div>
           <h1>{m.heading}</h1>
@@ -67,7 +68,7 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
-      <p class="m-use-case"><a href="/use-cases/kelivo">{kelivoMessages[locale].link}</a></p>
+      <p class="m-use-case"><a href={localizedPath("/use-cases/kelivo", locale)}>{kelivoMessages[locale].link}</a></p>
       <Faq title={m.faqTitle} items={m.faq} />
       <PoweredBy />
     </Layout>

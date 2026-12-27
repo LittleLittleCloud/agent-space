@@ -21,7 +21,7 @@ export const KelivoUseCase: FC<{ locale: Locale; user?: SessionUser | null }> = 
   const p = kelivoMessages[locale];
   const install = installCommands(env, `pair --server ${env.APP_URL}`);
   return (
-    <Layout locale={locale} title={p.title} description={p.lead} user={user}>
+    <Layout locale={locale} title={p.title} description={p.lead} path="/use-cases/kelivo" user={user}>
       <article class="m-article">
         <h1>{p.title}</h1>
         <p class="m-lead">{p.lead}</p>

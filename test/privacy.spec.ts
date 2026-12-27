@@ -12,9 +12,9 @@ describe("privacy policy", () => {
     expect(enHtml).toContain(PRIVACY_UPDATED);
     expect(enHtml).toContain('<a href="/privacy">Privacy</a>');
 
-    const zhHtml = await (await request("/privacy", { headers: { "accept-language": "zh-CN" } })).text();
+    const zhHtml = await (await request("/zh/privacy")).text();
     expect(zhHtml).toContain("<h1>隐私政策</h1>");
-    expect(zhHtml).toContain('<a href="/privacy">隐私政策</a>');
+    expect(zhHtml).toContain('<a href="/zh/privacy">隐私政策</a>');
   });
 
   it("has the same sections in both languages", () => {

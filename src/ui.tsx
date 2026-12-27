@@ -9,6 +9,7 @@ import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
 import { RELEASES } from "./releases";
+import { SeoTags, localizedPath } from "./seo";
 import { spaceTypes } from "./spaces/registry";
 import { SITE, brandOf, site } from "./sites";
 import { Faq } from "./sites/faq";
@@ -170,22 +171,14 @@ const Brand: FC<{ locale: Locale; href: string }> = ({ locale, href }) => (
   <a class="brand" href={href}><span class="brand-mark">{site.mark}</span>{brandOf(locale)}</a>
 );
 
-export type LayoutProps = { locale: Locale; title: string; description?: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
+export type LayoutProps = { locale: Locale; title: string; description?: string; /** Set on public pages: the page's path without its language (src/seo.tsx). */ path?: string; user?: SessionUser | null; page?: string; nav?: ShellNav; narrow?: boolean; data?: Record<string, string>; children?: Child };
 
-export const Head: FC<{ locale: Locale; title: string; description?: string | undefined }> = ({ locale, title, description }) => (
+export const Head: FC<{ locale: Locale; title: string; description?: string | undefined; path?: string | undefined }> = ({ locale, title, description, path }) => (
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{`${title} · ${brandOf(locale)}`}</title>
-    {description ? (
-      <>
-        <meta name="description" content={description} />
-        <meta property="og:title" content={`${title} · ${brandOf(locale)}`} />
-        <meta property="og:description" content={description} />
-        <meta property="og:site_name" content={brandOf(locale)} />
-        <meta property="og:type" content="website" />
-      </>
-    ) : null}
+    <SeoTags locale={locale} title={`${title} · ${brandOf(locale)}`} description={description} path={path} />
     <link rel="manifest" href={site.manifest} />
     <meta name="theme-color" content={site.themeColor?.light ?? "#f6f4ef"} media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content={site.themeColor?.dark ?? "#0e1311"} media="(prefers-color-scheme: dark)" />
@@ -207,23 +200,23 @@ export const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
 export const Footer: FC<{ locale: Locale }> = ({ locale }) => (
   <footer class="site-footer">
     <span>{brandOf(locale)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
-    <a href="/releases">{messagesFor(locale).footer.releaseNotes}</a>
-    <a href="/privacy">{messagesFor(locale).footer.privacy}</a>
+    <a href={localizedPath("/releases", locale)}>{messagesFor(locale).footer.releaseNotes}</a>
+    <a href={localizedPath("/privacy", locale)}>{messagesFor(locale).footer.privacy}</a>
   </footer>
 );
 
 export const Layout: FC<LayoutProps> = (props) => {
   if (SITE === "machine") return <MachineLayout {...props} />;
-  const { locale, title, description, user, page, nav, narrow, data, children } = props;
+  const { locale, title, description, path, user, page, nav, narrow, data, children } = props;
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   if (!user) {
     return (
       <html lang={locale}>
-        <Head locale={locale} title={title} description={description} />
+        <Head locale={locale} title={title} description={description} path={path} />
         <body data-page={page ?? ""} class="plain" {...dataAttrs}>
           <header class="plain-top">
-            <Brand locale={locale} href="/" />
+            <Brand locale={locale} href={localizedPath("/", locale)} />
             <span class="row" style="gap:16px">
               <LangLinks locale={locale} />
               {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
@@ -243,7 +236,7 @@ export const Layout: FC<LayoutProps> = (props) => {
   const hasTabs = inSpace || items.some((item) => item.id === shell.current);
   return (
     <html lang={locale}>
-      <Head locale={locale} title={title} description={description} />
+      <Head locale={locale} title={title} description={description} path={path} />
       <body data-page={page ?? ""} class={hasTabs ? "has-tabbar" : ""} {...dataAttrs}>
         <div class="shell">
           <aside class="sidebar">
@@ -311,7 +304,7 @@ export const HomePage: FC<{ locale: Locale }> = ({ locale }) => {
   const stepIcons = [["chat", "k-sleep"], ["rocket", "k-feed"], ["share", "k-diaper"]] as const;
   const totalVotes = m.vote.options.reduce((sum, [, n]) => sum + n, 0) || 1;
   return (
-    <Layout locale={locale} title={m.title} description={m.description}>
+    <Layout locale={locale} title={m.title} description={m.description} path="/">
       <section class="hero">
         <h1>{m.heading}</h1>
         <div><a class="btn lg" href="/login">{m.cta}</a></div>
@@ -930,7 +923,7 @@ export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({
   const m = messagesFor(locale).releases;
   const running = appVersion();
   return (
-    <Layout locale={locale} title={m.title} user={user} page="releases">
+    <Layout locale={locale} title={m.title} description={m.description} path="/releases" user={user} page="releases">
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{m.running(running)}</p></div></div>
         {RELEASES.map((r) => (
@@ -950,7 +943,7 @@ export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null }> = ({
 export const PrivacyPage: FC<{ locale: Locale; user: SessionUser | null }> = ({ locale, user }) => {
   const p = PRIVACY[locale];
   return (
-    <Layout locale={locale} title={p.title} user={user} page="privacy">
+    <Layout locale={locale} title={p.title} description={p.description} path="/privacy" user={user} page="privacy">
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{p.title}</h1><p class="sub">{p.updated}</p></div></div>
         <article class="card stack">
