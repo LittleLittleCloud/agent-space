@@ -89,6 +89,8 @@ body.site-machine ::selection { background: var(--accent); color: var(--accent-i
 }
 body.plain .term-bar { width: 100%; border-bottom: 0; background: transparent; padding: 16px var(--gutter); }
 @media (min-width: 960px) { body.plain .term-bar { padding: 16px max(36px, var(--gutter)); } }
+/* Signed out on a phone: the name on its own line, the controls below it. */
+@media (max-width: 559px) { body.plain .term-bar { flex-wrap: wrap; row-gap: 12px; } body.plain .term-bar :is(.term-brand, .lang-switch) { white-space: nowrap; } }
 .term-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font-weight: 700; letter-spacing: 0.02em; }
 .term-brand .term-name::before { content: ">_ "; color: var(--accent); }
 .term-lights { display: inline-flex; gap: 6px; }

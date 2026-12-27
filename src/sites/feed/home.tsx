@@ -7,7 +7,7 @@ import { PoweredBy } from "../powered-by";
 
 const TEXT: Record<Locale, { title: string; description: string; heading: string; lead: string; cta: string; points: [string, string][]; faqTitle: string; faq: FaqItem[] }> = {
   en: {
-    title: "A shared baby log",
+    title: "Shared baby tracker for the whole family",
     heading: "One baby log for everyone who looks after the baby.",
     lead: "Feeds, diapers, sleep, growth and photos in one place. Log from the web or ask your agent, and the whole family sees it right away.",
     cta: "Sign in",
@@ -29,7 +29,7 @@ const TEXT: Record<Locale, { title: string; description: string; heading: string
     ],
   },
   "zh-CN": {
-    title: "一起记录宝宝",
+    title: "全家一起记录喂奶、睡眠和成长",
     heading: "照顾宝宝的人，共用一本宝宝日志。",
     lead: "喂奶、尿布、睡眠、生长和照片都记在一起。在网页上记，或者让 agent 帮你记，全家马上都能看到。",
     cta: "登录",
@@ -56,7 +56,7 @@ const TEXT: Record<Locale, { title: string; description: string; heading: string
 export const FeedHome: FC<{ locale: Locale }> = ({ locale }) => {
   const t = TEXT[locale];
   return (
-    <Layout locale={locale} title={t.title} description={t.description}>
+    <Layout locale={locale} title={t.title} description={t.description} path="/">
       <section class="hero">
         <h1>{t.heading}</h1>
         <p class="muted" style="max-width:560px;margin:0 auto 20px">{t.lead}</p>

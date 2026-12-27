@@ -23,7 +23,7 @@ const en = {
     members: "Members",
   },
   home: {
-    title: "Home",
+    title: "Shared apps built by your AI agent",
     heading: "Your agent builds small apps. Everyone uses them.",
     cta: "Get started",
     steps: [
@@ -197,7 +197,7 @@ const en = {
     },
   },
   footer: { releaseNotes: "Release notes", privacy: "Privacy" },
-  releases: { title: "Release notes", current: "current", running: (v: string) => `Running ${v}` },
+  releases: { title: "Release notes", description: "What changed in each release of Agent Space, Baby Log and Machine Space.", current: "current", running: (v: string) => `Running ${v}` },
   email: {
     codeSubject: (code: string) => `${code} is your Agent Space sign-in code`,
     codeHeading: "Your sign-in code",
@@ -240,7 +240,7 @@ const zh: AppMessages = {
     members: "成员",
   },
   home: {
-    title: "首页",
+    title: "让 AI agent 写应用，大家一起用",
     heading: "让 Agent 写小应用，大家一起用",
     cta: "开始使用",
     steps: [
@@ -414,7 +414,7 @@ const zh: AppMessages = {
     },
   },
   footer: { releaseNotes: "更新说明", privacy: "隐私政策" },
-  releases: { title: "更新说明", current: "当前版本", running: (v) => `当前运行 ${v}` },
+  releases: { title: "更新说明", description: "Agent Space、宝宝日志和 Machine Space 每个版本的更新内容。", current: "当前版本", running: (v) => `当前运行 ${v}` },
   email: {
     codeSubject: (code) => `Agent Space 登录验证码：${code}`,
     codeHeading: "你的登录验证码",

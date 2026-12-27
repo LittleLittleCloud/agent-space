@@ -3,7 +3,7 @@ import { secureHeaders } from "hono/secure-headers";
 
 import { createAuth, getSessionUser, passwordSignIn } from "./auth";
 import type { Env, NotifyMessage } from "./env";
-import { isLocale, LOCALE_COOKIE, localeFromHeaders } from "./i18n";
+import { DEFAULT_LOCALE, isLocale, type Locale, LOCALE_COOKIE, LOCALES, localeFromHeaders } from "./i18n";
 import { messagesFor } from "./i18n/messages";
 import { safeNext } from "./lib/next";
 import { createOAuthProvider } from "./oauth";
@@ -21,6 +21,7 @@ import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
+import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
 import { SITE } from "./sites";
 import { KelivoUseCase } from "./sites/machine/kelivo";
 import { spaceTypes } from "./spaces/registry";
@@ -58,18 +59,34 @@ app.get("/locale/:locale", (c) => {
     }
   }
   c.header("set-cookie", `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${c.req.url.startsWith("https:") ? "; Secure" : ""}`);
-  return c.redirect(back);
+  return c.redirect(switchLocale(back, locale));
 });
 
-app.get("/", async (c) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={localeOf(c)} />)));
-
-app.get("/releases", async (c) => c.html(<ReleasesPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
-
-if (SITE === "machine") {
-  app.get("/use-cases/kelivo", async (c) => c.html(<KelivoUseCase locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+/** A public page: one address per language, and the plain one sends Chinese readers to theirs (src/seo.tsx). */
+function publicPage(path: string, render: (c: Context<{ Bindings: Env }>, locale: Locale) => Promise<Response>) {
+  for (const locale of LOCALES) {
+    app.get(localizedPath(path, locale), async (c) => {
+      if (locale !== DEFAULT_LOCALE) return render(c, locale);
+      c.header("vary", "Accept-Language, Cookie");
+      const viewer = localeOf(c);
+      return viewer === locale ? render(c, locale) : c.redirect(localizedPath(path, viewer) + new URL(c.req.url).search);
+    });
+  }
 }
 
-app.get("/privacy", async (c) => c.html(<PrivacyPage locale={localeOf(c)} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+publicPage("/", async (c, locale) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={locale} />)));
+app.get("/zh/", (c) => c.redirect(localizedPath("/", "zh-CN"), 301));
+
+app.get("/robots.txt", (c) => c.text(robotsTxt()));
+app.get("/sitemap.xml", (c) => c.body(sitemapXml(), 200, { "content-type": "application/xml; charset=utf-8" }));
+
+publicPage("/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+
+if (SITE === "machine") {
+  publicPage("/use-cases/kelivo", async (c, locale) => c.html(<KelivoUseCase locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+}
+
+publicPage("/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={passwordSignIn(c.env)} />),

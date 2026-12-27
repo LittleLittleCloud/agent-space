@@ -4,6 +4,7 @@ import { raw } from "hono/html";
 import type { Locale } from "../../i18n";
 
 import { messagesFor } from "../../i18n/messages";
+import { localizedPath } from "../../seo";
 import { AccountMenu, Footer, Head, Icon, LangLinks, type LayoutProps, navItems, Scripts, type ShellNav, SpaceSwitcherMenu } from "../../ui";
 import { brandOf, site } from "..";
 import { machineSiteMessages } from "./messages";
@@ -39,11 +40,11 @@ const ThemeToggle: FC<{ locale: Locale }> = ({ locale }) => {
  * views as tabs, a prompt line that says where you are (and switches spaces), then the page. Phones keep
  * the bottom tab bar. Looks: public/machine/machine.css. Pages inside use the shared components.
  */
-export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, user, page, nav, narrow, data, children }) => {
+export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, path, user, page, nav, narrow, data, children }) => {
   const m = messagesFor(locale);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   const brand = (
-    <a class="term-brand" href={user ? "/spaces" : "/"}>
+    <a class="term-brand" href={user ? "/spaces" : localizedPath("/", locale)}>
       <span class="term-lights" aria-hidden="true"><i></i><i></i><i></i></span>
       <span class="term-name">{brandOf(locale)}</span>
     </a>
@@ -51,7 +52,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
   if (!user) {
     return (
       <html lang={locale}>
-        <Head locale={locale} title={title} description={description} />
+        <Head locale={locale} title={title} description={description} path={path} />
         <body data-page={page ?? ""} class="site-machine plain" {...dataAttrs}>
           <script>{raw(THEME_SCRIPT)}</script>
           <header class="term-bar">
@@ -76,7 +77,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, use
   const here = items.find((item) => item.id === shell.current && item.id !== "home");
   return (
     <html lang={locale}>
-      <Head locale={locale} title={title} description={description} />
+      <Head locale={locale} title={title} description={description} path={path} />
       <body data-page={page ?? ""} class={`site-machine${hasTabs ? " has-tabbar" : ""}`} {...dataAttrs}>
         <script>{raw(THEME_SCRIPT)}</script>
         <div class="term">

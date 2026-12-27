@@ -9,9 +9,10 @@ export const PRIVACY_UPDATED = "2026-12-26";
 
 type Section = { heading: string; paragraphs: string[] };
 
-export const PRIVACY: Record<Locale, { title: string; updated: string; intro: string; sections: Section[] }> = {
+export const PRIVACY: Record<Locale, { title: string; description: string; updated: string; intro: string; sections: Section[] }> = {
   en: {
     title: "Privacy policy",
+    description: "What Agent Space, Baby Log and Machine Space store about you, what it is used for, and how to delete it.",
     updated: `Last updated ${PRIVACY_UPDATED}`,
     intro:
       "Agent Space is an open-source service that lets a family or a team share spaces (shared apps built by talking, and others such as a baby log or a shared computer) through the web app and through the AI agents its members connect. This policy covers agentspace.littlelittlecloud.com, feed.littlelittlecloud.com (baby logs) and machine.littlelittlecloud.com (shared computers), their MCP servers, the sign-in service they share, auth.littlelittlecloud.com, and the Claude plugin that connects to agentspace.littlelittlecloud.com. The code of the three sites is public at github.com/LittleLittleCloud/agent-space, so you can check what it does; the sign-in service's code is not.",
@@ -75,6 +76,7 @@ export const PRIVACY: Record<Locale, { title: string; updated: string; intro: st
   },
   "zh-CN": {
     title: "隐私政策",
+    description: "Agent Space、宝宝日志和 Machine Space 保存哪些数据、用来做什么，以及怎么删除。",
     updated: `最后更新：${PRIVACY_UPDATED}`,
     intro:
       "Agent Space 是一个开源服务，让家庭或团队通过网页和各自连接的 AI agent 共享空间（用对话搭建的共享应用，以及宝宝日志、共享电脑等）。本政策适用于 agentspace.littlelittlecloud.com、feed.littlelittlecloud.com（宝宝日志）和 machine.littlelittlecloud.com（共享电脑），它们的 MCP 服务器、三个网站共用的登录服务 auth.littlelittlecloud.com，以及连接 agentspace.littlelittlecloud.com 的 Claude 插件。三个网站的代码公开在 github.com/LittleLittleCloud/agent-space，你可以自行查看它们做了什么；登录服务的代码不公开。",
