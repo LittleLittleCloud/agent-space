@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { creditGrants, grantCredit, grantStarterCredit, monthBill, PRICES, rollupUsage, spaceBills, STARTER_CREDIT_USD, usageOn } from "../src/platform/billing";
@@ -42,6 +43,27 @@ describe("usage meters", () => {
     expect((await call("add", { name: "soup" })).status).toBe(200);
     expect((await meters(spaceId)).state_writes).toBe(2);
   });
+
+  it("counts each version of the code once a day, however often it runs or is published", async () => {
+    const { owner, spaceId } = await appWith(CODE);
+    const publish = (content: string) => runTool(owner, spaceId, "write_app_file", { path: "actions.js", content });
+    const versions = async () => (await meters(spaceId)).code_versions;
+    await expect.poll(versions).toBe(1);
+    await runTool(owner, spaceId, "call_action", { action: "add", args: { name: "soup" } });
+    expect((await publish(`${CODE}// 2`)).status).toBe(200);
+    await expect.poll(versions).toBe(2);
+    // Loaded to be checked, so it was paid for.
+    expect((await publish("nonsense(")).status).not.toBe(200);
+    await expect.poll(versions).toBe(3);
+    // Back to the first one, which today already counts.
+    expect((await publish(CODE)).status).toBe(200);
+    await runTool(owner, spaceId, "call_action", { action: "add", args: { name: "rice" } });
+    expect(await versions()).toBe(3);
+
+    await runInDurableObject(appEnv.APP_SPACE.getByName(spaceId), (_, ctx) => void ctx.storage.sql.exec("UPDATE meta SET value = '2000-01-01' WHERE name = 'day'"));
+    await runTool(owner, spaceId, "call_action", { action: "look", args: {} });
+    await expect.poll(versions).toBe(4);
+  });
 });
 
 describe("image meter", () => {
@@ -66,6 +88,7 @@ describe("billing", () => {
     const own = await createFeedingSpace(dad, "Dad's");
     await addRuns(app, "2026-12-15", 100, 3000, 7);
     await addRuns(own, "2026-12-15", 5);
+    await addMeter(app, "2026-12-15", "code_versions", 2);
     await addMeter(app, "2026-12-15", "state_writes", 40);
     await addMeter(app, "2026-12-15", "image_transforms", 2);
     await addMeter(app, "2026-12-15", "machine_calls", 3);
@@ -78,10 +101,10 @@ describe("billing", () => {
 
     const day = await usageOn(appEnv, "2026-12-15");
     expect(day.get(mom.id)).toEqual({
-      runs: 100, run_ms: 3000, app_days: 1, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3,
+      runs: 100, run_ms: 3000, code_versions: 2, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3,
       desktop_seconds: 600, machine_do_seconds: 600, machine_do_messages: 9000, storage_byte_days: 1500,
     });
-    expect(day.get(dad.id)).toMatchObject({ runs: 5, app_days: 1, storage_byte_days: 0 });
+    expect(day.get(dad.id)).toMatchObject({ runs: 5, code_versions: 0, storage_byte_days: 0 });
     expect((await usageOn(appEnv, "2026-12-15", dad.id)).has(mom.id)).toBe(false);
   });
 
@@ -91,6 +114,7 @@ describe("billing", () => {
     // Last month is in the ledger: not on this month's lines, but it used up credit.
     await appEnv.DB.prepare("INSERT INTO owner_usage (owner_id, day, meter, quantity) VALUES (?, '2026-11-30', 'runs', 100000)").bind(owner.id).run();
     for (const day of ["2026-12-01", "2026-12-02"]) await addRuns(spaceId, day, 20_000, 3_000_000);
+    await addMeter(spaceId, "2026-12-02", "code_versions", 2);
     await addMeter(spaceId, "2026-12-02", "state_writes", 1_100_000);
     await addMeter(spaceId, "2026-12-02", "image_transforms", 1300);
     await addMeter(spaceId, "2026-12-02", "machine_calls", 50);
@@ -102,13 +126,13 @@ describe("billing", () => {
     expect(line(bill, "runs").amountUsd).toBeCloseTo(0.8);
     expect(line(bill, "run_seconds")).toMatchObject({ used: 6000 });
     expect(line(bill, "run_seconds").amountUsd).toBeCloseTo(0.06);
-    expect(line(bill, "app_days").amountUsd).toBeCloseTo(0.01);
+    expect(line(bill, "code_versions").amountUsd).toBeCloseTo(0.01);
     expect(line(bill, "state_writes").amountUsd).toBeCloseTo(3.3);
     expect(line(bill, "image_transforms").amountUsd).toBeCloseTo(1.95);
     // 31 GB on each of 15 days of a 31-day month: 15 GB-months.
     expect(line(bill, "storage").used).toBeCloseTo(15);
     expect(line(bill, "storage").amountUsd).toBeCloseTo(15 * PRICES.storage!.usd);
-    expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, amountUsd: 0 });
+    expect(line(bill, "machine_calls")).toEqual({ item: "machine_calls", used: 50, price: null, amountUsd: 0 });
     expect(bill.totalUsd).toBeCloseTo(6.87);
     // November's 100,000 runs ($2) and December's $6.87, less the $2 credit.
     expect(bill.credit).toMatchObject({ grantedUsd: STARTER_CREDIT_USD, usedUsd: STARTER_CREDIT_USD, leftUsd: 0 });
@@ -117,9 +141,8 @@ describe("billing", () => {
     const light = await signUp("Light");
     await addRuns(await createFeedingSpace(light, "Log"), "2026-12-03", 10_000);
     const small = await monthBill(appEnv, light.id, NOW);
-    // 10,000 runs and one active day.
-    expect(small.totalUsd).toBeCloseTo(0.205);
-    expect(small.credit.leftUsd).toBeCloseTo(STARTER_CREDIT_USD - 0.205);
+    expect(small.totalUsd).toBeCloseTo(0.2);
+    expect(small.credit.leftUsd).toBeCloseTo(STARTER_CREDIT_USD - 0.2);
     expect(small.owedUsd).toBe(0);
 
     const nobody = await monthBill(appEnv, (await signUp("Nobody")).id, NOW);
@@ -163,7 +186,7 @@ describe("billing", () => {
     expect(html).toContain("16,234");
     expect(html).toContain("nothing is charged yet");
     expect(html).toContain("Starter credit $2.00, once");
-    expect(html).toContain("$1.67 left");
+    expect(html).toContain("$1.68 left");
     expect(html).toMatch(/data-item="runs".*?\$0\.02/s);
     const zh = await (await request("/usage", { headers: { cookie: user.cookie, "accept-language": "zh-CN" } })).text();
     expect(zh).toContain("本月账单");
@@ -187,7 +210,6 @@ describe("billing", () => {
     const bill = await monthBill(appEnv, owner.id, now);
     const of = (id: string, item: string) => bills.get(id)!.lines.find((l) => l.item === item)!;
     expect(of(a, "runs").used).toBe(30_000);
-    expect(of(a, "app_days").used).toBe(1);
     expect(of(a, "storage").used).toBeCloseTo(1 * 15 / 31);
     expect(of(b, "runs").used).toBe(5_000);
     expect(of(b, "image_transforms").used).toBe(100);
@@ -242,15 +264,15 @@ describe("billing", () => {
     const spaceId = await createFeedingSpace(user, "Log");
     // A month no other test has rolled up.
     const now = Date.parse("2027-05-15T10:00:00Z");
-    await addRuns(spaceId, "2027-05-03", 250_000); // $5 and one app day
+    await addRuns(spaceId, "2027-05-03", 250_000); // $5
     const before = await monthBill(appEnv, user.id, now);
-    expect(before.owedUsd).toBeCloseTo(3.005);
+    expect(before.owedUsd).toBeCloseTo(3);
 
     expect(await grantCredit(appEnv, { userId: user.id, amountCents: 1000, reason: "beta tester", grantedBy: "ops" }, now)).toBe(true);
     const after = await monthBill(appEnv, user.id, now);
     expect(after.credit.grantedUsd).toBeCloseTo(12);
-    expect(after.credit.usedUsd).toBeCloseTo(5.005);
-    expect(after.credit.leftUsd).toBeCloseTo(6.995);
+    expect(after.credit.usedUsd).toBeCloseTo(5);
+    expect(after.credit.leftUsd).toBeCloseTo(7);
     expect(after.owedUsd).toBe(0);
     expect(after.credit.grants.map((g) => [g.reason, g.amountUsd])).toEqual([
       ["starter", 2],

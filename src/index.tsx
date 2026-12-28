@@ -12,6 +12,7 @@ import { SpaceError } from "./platform/errors";
 import { purgeSpace, sweepPurges } from "./platform/purge";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { monthBill, rollupUsage, spaceBills } from "./platform/billing";
+import { reportUsage, sharedBills } from "./platform/shared-billing";
 import { usageForUser } from "./platform/usage";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
@@ -159,8 +160,12 @@ app.get("/usage", async (c) => {
   const spaces = await listSpacesForUser(c.env, user.id);
   // ?space=<id>: one of the user's spaces; any other value shows them all.
   const selected = spaces.find((s) => s.id === c.req.query("space")) ?? null;
-  const [usage, bill, bills] = await Promise.all([usageForUser(c.env, user.id, Date.now(), selected?.id), monthBill(c.env, user.id), spaceBills(c.env, user.id)]);
-  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bill={bill} spaceBills={bills} selected={selected} />);
+  const owned = spaces.filter((s) => s.role === "owner").map((s) => s.id);
+  const [usage, bills] = await Promise.all([
+    usageForUser(c.env, user.id, Date.now(), selected?.id),
+    c.env.BILLING ? sharedBills(c.env, user.id, owned) : Promise.all([monthBill(c.env, user.id), spaceBills(c.env, user.id)]).then(([bill, spaceBills]) => ({ bill, spaceBills })),
+  ]);
+  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bills={bills} selected={selected} />);
 });
 
 app.get("/settings", async (c) => {
@@ -276,6 +281,6 @@ export default {
     await Promise.all(batch.messages.filter(isRun).map(handle));
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepSchedules(env), sweepBlobs(env), sweepPurges(env), rollupUsage(env)]).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepSchedules(env), sweepBlobs(env), sweepPurges(env), rollupUsage(env), reportUsage(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;

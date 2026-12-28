@@ -1,0 +1,57 @@
+/**
+ * The calls from this app to the shared billing service, over a Service Binding.
+ * A copy of the service's own definitions: change them there first, then here.
+ *
+ * A deployment that binds BILLING reports what its spaces used and leaves prices, credit and bills to
+ * billing (src/platform/shared-billing.ts): one balance per user, shared by every product. Without it
+ * this app does it all (src/platform/billing.ts).
+ */
+
+/** Whole millionths of a US dollar. */
+export type Money = number;
+
+/** What a space's day can report. */
+export type DailyMeter =
+  | "code_versions"
+  | "runs"
+  | "run_ms"
+  | "fetches"
+  | "state_writes"
+  | "storage_byte_days"
+  | "image_transforms"
+  | "machine_calls"
+  | "machine_do_messages"
+  | "machine_do_seconds"
+  | "desktop_seconds";
+
+export type ReportDayInput = {
+  service: "agentspace";
+  /** UTC, as YYYY-MM-DD. */
+  day: string;
+  /** At most 500, each once. */
+  spaces: { spaceId: string; ownerUserId: string; usage: { meter: DailyMeter; quantity: number }[] }[];
+};
+
+/** `meter` is a string: a bill also holds what other products reported. */
+export type SharedBill = {
+  month: string;
+  total: Money;
+  /** Today's. Charged per `per` units; gb_month: a GB (10^9 bytes) stored for every day of its month. */
+  prices: { meter: string; model?: string; micros: Money; per: number | "gb_month" }[];
+  lines: { service: string; spaceId: string | null; usage: { meter: string; model?: string; quantity: number; amount: Money }[]; amount: Money }[];
+  /** Everything ever added to or taken from the balance other than by usage, oldest first. */
+  credits: { kind: "grant" | "topup" | "adjustment"; amount: Money; note: string; at: number }[];
+};
+
+/** Implemented by billing. Only the methods used here. */
+export interface BillingService {
+  /** What is left. `available` can be below zero. */
+  getBalance(userId: string): Promise<{ available: Money; held: Money }>;
+  /**
+   * Each space's usage for the day so far. Replaces what was reported for that space and day; spaces
+   * left out keep what they had. The whole day counts against the owner in the latest report.
+   */
+  reportDay(input: ReportDayInput): Promise<void>;
+  /** One month (UTC, YYYY-MM), for a usage page. */
+  getUsage(input: { userId: string; month: string }): Promise<SharedBill>;
+}

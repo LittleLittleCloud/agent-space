@@ -4,6 +4,7 @@
 //   npm run grant -- --email someone@example.com --usd 10 --reason "beta tester" [--env production|preview|local]
 //   npm run grant -- --email someone@example.com --list [--env ...]
 //
+// Not for App Space's preview and production: their credit is kept by the shared billing service.
 // Writes one credit_grant row through `wrangler d1 execute`, so it needs the same Cloudflare
 // access as a deploy. Rows are only ever added: to take credit back, grant a negative amount.
 // The default environment is local; production needs --env production and asks before writing.

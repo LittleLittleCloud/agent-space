@@ -377,6 +377,12 @@ export const usageRollup = sqliteTable("usage_rollup", {
   rolledAt: integer("rolled_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/** Days reported to the shared billing service, and when last (src/platform/shared-billing.ts). */
+export const usageReport = sqliteTable("usage_report", {
+  day: text("day").primaryKey(),
+  reportedAt: integer("reported_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 /**
  * Credit given to a user, spent on the usage of the spaces they own before anything is charged.
  * Only ever added to: a correction is another row, negative. The starter credit is a row too

@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 
 import type { Env } from "../../env";
-import { type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
+import { CODE_LIMITS, type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
 import { type ErrorCode, SpaceError } from "../../platform/errors";
 import { ownerHasCredit } from "../../platform/billing";
 import { recordMeters } from "../../platform/meter";
+import { sha256 } from "../../lib/crypto";
 import { hasRole } from "../../platform/roles";
 import type { Schedule } from "../../platform/schedule";
 import { FilesBuffer } from "./files";
@@ -94,7 +95,7 @@ export class AppSpaceDO extends DurableObject<Env> {
       sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID");
       // The live files. version: the app version that published this one.
       sql.exec("CREATE TABLE IF NOT EXISTS file (path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      // version: publishes so far. actions: what actions.js exports, as JSON. draft: page drafts so far. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys. scheduled:<action>: its last ScheduledOutcome, as JSON.
+      // version: publishes so far. actions: what actions.js exports, as JSON. draft: page drafts so far. seq: state changes so far. bytes: size of state. day, runs, fetches, writes: today's calls, requests and changed keys. versions: hashes of the code loaded today. scheduled:<action>: its last ScheduledOutcome, as JSON.
       sql.exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value) WITHOUT ROWID");
       this.ready = true;
     }
@@ -137,9 +138,24 @@ export class AppSpaceDO extends DurableObject<Env> {
     if (!runs) {
       this.setMeta("fetches", 0);
       this.setMeta("writes", 0);
+      this.setMeta("versions", "");
     }
     this.setMeta("day", today());
     this.setMeta("runs", runs + 1);
+  }
+
+  /**
+   * Counts a version of the code the first time it is loaded in a day, as Cloudflare bills it. A new
+   * RUNNER_VERSION is ours to pay, so only the code itself tells versions apart. Call after countRun.
+   */
+  private async countVersion(spaceId: string, code: string) {
+    // Refused before it is loaded.
+    if (new TextEncoder().encode(code).length > CODE_LIMITS.codeBytes) return;
+    const version = (await sha256(code)).slice(0, 16);
+    const seen = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE name = 'versions'").toArray()[0]?.value ?? "";
+    if (seen.split(" ").includes(version)) return;
+    this.setMeta("versions", `${seen} ${version}`.trim());
+    this.ctx.waitUntil(recordMeters(this.env, spaceId, { add: { code_versions: 1 } }));
   }
 
   private countFetch() {
@@ -247,6 +263,7 @@ export class AppSpaceDO extends DurableObject<Env> {
       }
       await this.requireCredit(spaceId);
       this.countRun();
+      await this.countVersion(spaceId, content);
       const actions = await describeCode(this.env, spaceId, content);
       this.ctx.storage.transactionSync(() => {
         this.save(path, content, current + 1, userId);
@@ -276,6 +293,7 @@ export class AppSpaceDO extends DurableObject<Env> {
   private async execute(spaceId: string, code: string, handler: CodeHandler, input: Record<string, unknown>, run: CodeRun, alongside?: (notice: CodeNotice | null) => void) {
     await this.requireCredit(spaceId);
     this.countRun();
+    await this.countVersion(spaceId, code);
     const buffer = new StateBuffer(this.sql);
     const files = new FilesBuffer(this.env, spaceId, run.viewer?.userId ?? null);
     let outcome: Awaited<ReturnType<typeof runCode>>;
