@@ -5,12 +5,13 @@ import type { Env } from "../env";
  * Counts add up over the day; sizes keep the last value set that day.
  */
 /**
+ * publishes: times actions.js was published, those that failed their check included. For the plan's limit; not billed.
  * code_versions: different versions of an app's code that were loaded that day, a publish that failed its check included.
  * desktop_seconds: remote desktop sessions, from the viewer connecting to it closing. machine_do_seconds and
  * machine_do_messages: what a machine's Durable Object itself used (awake time while a desktop session is open,
  * WebSocket messages it received), recorded to check desktop_seconds' price against.
  */
-export const COUNT_METERS = ["code_versions", "state_writes", "image_transforms", "machine_calls", "desktop_seconds", "machine_do_seconds", "machine_do_messages"] as const;
+export const COUNT_METERS = ["publishes", "code_versions", "state_writes", "image_transforms", "machine_calls", "desktop_seconds", "machine_do_seconds", "machine_do_messages"] as const;
 export const SIZE_METERS = ["state_bytes"] as const;
 export type CountMeter = (typeof COUNT_METERS)[number];
 export type SizeMeter = (typeof SIZE_METERS)[number];

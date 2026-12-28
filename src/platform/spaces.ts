@@ -12,6 +12,7 @@ import {
   user,
   userSpaceDefault,
 } from "../db/schema";
+import { checkNewApp } from "./plans";
 import type { Env } from "../env";
 import { isLocale, LOCALES, type Locale } from "../i18n";
 import { randomToken, sha256 } from "../lib/crypto";
@@ -139,6 +140,7 @@ export async function createSpace(env: Env, userId: string, input: z.input<typeo
   const type = requireSpaceType(typeId);
   const settings = type.settingsSchema.safeParse(parsed.data.settings);
   if (!settings.success) throw new SpaceError("invalid_input", z.prettifyError(settings.error));
+  if (typeId === "app") await checkNewApp(env, userId);
 
   const id = crypto.randomUUID();
   const now = new Date();
@@ -276,7 +278,7 @@ export async function transferOwnership(env: Env, actor: Actor, spaceId: string,
   await loadMembership(env, spaceId, targetUserId);
   // Demote first: the partial unique index allows only one owner at a time.
   await env.DB.batch([
-    env.DB.prepare("UPDATE membership SET role = 'admin' WHERE space_id = ? AND user_id = ?").bind(spaceId, actor.userId),
+    env.DB.prepare("UPDATE membership SET role = 'admin', kept_at = NULL WHERE space_id = ? AND user_id = ?").bind(spaceId, actor.userId),
     env.DB.prepare("UPDATE membership SET role = 'owner' WHERE space_id = ? AND user_id = ?").bind(spaceId, targetUserId),
   ]);
 }

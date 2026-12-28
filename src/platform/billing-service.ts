@@ -43,6 +43,12 @@ export type SharedBill = {
   credits: { kind: "grant" | "topup" | "adjustment"; amount: Money; note: string; at: number }[];
 };
 
+/**
+ * On free, this app's own limits apply (src/platform/plans.ts) and nothing is charged. On pro, usage
+ * comes out of the month's allowance (UTC), then out of the balance.
+ */
+export type Plan = { plan: "free" } | { plan: "pro"; allowance: Money; used: Money; available: Money };
+
 /** Implemented by billing. Only the methods used here. */
 export interface BillingService {
   /** What is left. `available` can be below zero. */
@@ -54,4 +60,6 @@ export interface BillingService {
   reportDay(input: ReportDayInput): Promise<void>;
   /** One month (UTC, YYYY-MM), for a usage page. */
   getUsage(input: { userId: string; month: string }): Promise<SharedBill>;
+  /** null until plans start: then the balance alone decides. */
+  getPlan(input: { userId: string; service: "agentspace" }): Promise<Plan | null>;
 }

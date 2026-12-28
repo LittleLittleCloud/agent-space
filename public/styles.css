@@ -450,6 +450,12 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .usage-filter .chip[aria-current="page"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .bill-credit .usage-meter { width: 100%; }
 .bill-grants { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.plan-rows { display: grid; gap: 12px; padding-top: 4px; }
+#keep-apps { padding-top: 10px; }
+.plan-row { display: grid; gap: 6px; }
+.plan-row .usage-meter { width: 100%; }
+.plan-row.over .usage-meter { background: var(--danger-soft); }
+.plan-row.over .usage-meter i { background: var(--danger); }
 .bill-credit.over .usage-meter { background: var(--danger-soft); }
 .bill-credit.over .usage-meter i { background: var(--danger); }
 .bill-credit.over .bill-credit-note { color: var(--danger); }

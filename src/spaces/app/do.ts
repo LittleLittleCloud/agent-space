@@ -3,15 +3,15 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../../env";
 import { CODE_LIMITS, type CodeHandler, type CodeNotice, type CodeRun, type CodeViewer, describeCode, runCode } from "../../platform/code-runner";
 import { type ErrorCode, SpaceError } from "../../platform/errors";
-import { ownerHasCredit } from "../../platform/billing";
 import { recordMeters } from "../../platform/meter";
+import { checkPublish, checkRun, checkScheduled, checkSchedules } from "../../platform/plans";
 import { sha256 } from "../../lib/crypto";
 import { hasRole } from "../../platform/roles";
 import type { Schedule } from "../../platform/schedule";
 import { FilesBuffer } from "./files";
 import { APP_LIMITS, StateBuffer, type StateRow } from "./state";
 
-/** How long a check that the owner has credit is reused. */
+/** How long a check that the owner's plan and credit allow runs is reused. */
 const CREDIT_CHECK_MS = 5 * 60 * 1000;
 
 /** Errors cross the RPC boundary as values: a thrown SpaceError would arrive without its code. */
@@ -115,20 +115,18 @@ export class AppSpaceDO extends DurableObject<Env> {
     return day === today() ? this.meta("runs") : 0;
   }
 
-  /** When the owner last had credit left; the check is repeated after CREDIT_CHECK_MS. */
+  /** When the app was last allowed to run; the check is repeated after CREDIT_CHECK_MS. */
   private creditCheckedAt = 0;
 
   /**
-   * Runs are paid from the space owner's credit: none left, no run. A positive answer is
-   * reused for a few minutes (runs in between may overshoot the credit a little); a negative
+   * Runs count against the space owner's plan and credit: none left, no run. A positive answer is
+   * reused for a few minutes (runs in between may overshoot a little); a negative
    * one is not, so new credit lets the app run again at once.
    */
   private async requireCredit(spaceId: string) {
     const now = Date.now();
     if (now - this.creditCheckedAt < CREDIT_CHECK_MS) return;
-    if (!(await ownerHasCredit(this.env, spaceId, now))) {
-      throw new SpaceError("credit_exhausted", "This app is paused: its owner's credit is used up. It runs again as soon as the owner has credit; they can see it on their Usage page.");
-    }
+    await checkRun(this.env, spaceId, now);
     this.creditCheckedAt = now;
   }
 
@@ -262,9 +260,13 @@ export class AppSpaceDO extends DurableObject<Env> {
         return { version: this.ctx.storage.transactionSync(() => this.savePage(content, userId)), actions: this.actions() };
       }
       await this.requireCredit(spaceId);
+      await checkPublish(this.env, spaceId);
       this.countRun();
       await this.countVersion(spaceId, content);
+      // Not left for after the reply: the next publish is checked against it.
+      await recordMeters(this.env, spaceId, { add: { publishes: 1 } });
       const actions = await describeCode(this.env, spaceId, content);
+      await checkSchedules(this.env, spaceId, actions.flatMap((a) => a.schedule ?? []));
       this.ctx.storage.transactionSync(() => {
         this.save(path, content, current + 1, userId);
         this.setMeta("actions", JSON.stringify(actions));
@@ -292,6 +294,7 @@ export class AppSpaceDO extends DurableObject<Env> {
   /** Runs a handler and saves what it did to state and files, or nothing. `alongside` is saved in the same transaction as the state. */
   private async execute(spaceId: string, code: string, handler: CodeHandler, input: Record<string, unknown>, run: CodeRun, alongside?: (notice: CodeNotice | null) => void) {
     await this.requireCredit(spaceId);
+    if (run.scheduledFor) await checkScheduled(this.env, spaceId, handler.name);
     this.countRun();
     await this.countVersion(spaceId, code);
     const buffer = new StateBuffer(this.sql);

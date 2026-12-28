@@ -11,7 +11,9 @@ import { addMember, appEnv, BASE, createFeedingSpace, signUp } from "./helpers";
 const getBalance = vi.fn<BillingService["getBalance"]>();
 const reportDay = vi.fn<BillingService["reportDay"]>();
 const getUsage = vi.fn<BillingService["getUsage"]>();
-const env = { ...appEnv, BILLING: { getBalance, reportDay, getUsage } };
+/** Plans have not started: null. test/plans.spec.ts has the rest. */
+const getPlan = async () => null;
+const env = { ...appEnv, BILLING: { getBalance, reportDay, getUsage, getPlan } };
 const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 beforeEach(() => {
@@ -33,7 +35,7 @@ describe("reporting to billing", () => {
     const spaceId = await createFeedingSpace(owner, "Busy");
     const idle = await createFeedingSpace(owner, "Idle");
     await addRuns(spaceId, "2027-08-10", 5);
-    await appEnv.DB.prepare("INSERT INTO usage_meter (space_id, day, meter, quantity) VALUES (?, '2027-08-10', 'code_versions', 2)").bind(spaceId).run();
+    await appEnv.DB.prepare("INSERT INTO usage_meter (space_id, day, meter, quantity) VALUES (?1, '2027-08-10', 'code_versions', 2), (?1, '2027-08-10', 'publishes', 3)").bind(spaceId).run();
 
     await reportUsage(env, at("2027-08-10T10:00:00Z"));
     expect(reportDay.mock.lastCall![0]).toMatchObject({ service: "agentspace", day: "2027-08-10" });

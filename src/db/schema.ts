@@ -105,6 +105,8 @@ export const membership = sqliteTable(
     /** How this member is called inside the space ("Mom", "Grandma"). */
     displayName: text("display_name").notNull(),
     joinedAt: integer("joined_at", { mode: "timestamp_ms" }).notNull(),
+    /** Set on an owner's apps they chose to keep running when their plan allows fewer (src/platform/plans.ts). */
+    keptAt: integer("kept_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     primaryKey({ columns: [t.spaceId, t.userId] }),

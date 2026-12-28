@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import { BILL_ITEMS, type Bill, type BillItem, type BillLine, daysInMonth, nextDay, type Price, PRICES_ARE_DRAFT, type SpaceBill, spaceUsageOn } from "./billing";
 import type { DailyMeter, Money, SharedBill } from "./billing-service";
 import { utcDay } from "./meter";
+import { planView } from "./plans";
 
 /** App Space's side of the shared billing service, for deployments that bind BILLING. */
 
@@ -18,7 +19,7 @@ async function reportDay(env: Env, day: string) {
   const spaces = [...(await spaceUsageOn(env, day))].map(([spaceId, { ownerId, usage }]) => ({
     spaceId,
     ownerUserId: ownerId,
-    usage: Object.entries(usage).filter(([, quantity]) => quantity > 0).map(([meter, quantity]) => ({ meter: meter as DailyMeter, quantity })),
+    usage: Object.entries(usage).filter(([meter, quantity]) => quantity > 0 && meter !== "publishes").map(([meter, quantity]) => ({ meter: meter as DailyMeter, quantity })),
   }));
   for (let i = 0; i < spaces.length; i += REPORT_SPACES) await env.BILLING!.reportDay({ service: SERVICE, day, spaces: spaces.slice(i, i + REPORT_SPACES) });
 }
@@ -68,7 +69,7 @@ function billLines(lines: SharedBill["lines"], bill: SharedBill): BillLine[] {
 export async function sharedBills(env: Env, userId: string, owned: string[], now = Date.now()): Promise<{ bill: Bill; spaceBills: Map<string, SpaceBill> } | null> {
   try {
     const today = utcDay(now);
-    const [shared, balance] = await Promise.all([env.BILLING!.getUsage({ userId, month: today.slice(0, 7) }), env.BILLING!.getBalance(userId)]);
+    const [shared, balance, plan] = await Promise.all([env.BILLING!.getUsage({ userId, month: today.slice(0, 7) }), env.BILLING!.getBalance(userId), planView(env, userId, now)]);
     const ours = shared.lines.filter((l) => l.service === SERVICE);
     const total = (lines: SharedBill["lines"]) => usd(lines.reduce((sum, l) => sum + l.amount, 0));
     const granted = Math.max(0, shared.credits.reduce((sum, c) => sum + c.amount, 0));
@@ -80,6 +81,7 @@ export async function sharedBills(env: Env, userId: string, owned: string[], now
       totalUsd: total(ours),
       otherProductsUsd: usd(shared.total) - total(ours),
       shared: true,
+      ...(plan ? { plan } : {}),
       credit: {
         grantedUsd: usd(granted),
         usedUsd: usd(Math.max(0, granted - left)),
