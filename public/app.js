@@ -213,6 +213,17 @@ onSubmit('[data-form="keep-items"]', async (form, data) => {
   location.reload();
 });
 
+// Paying happens on a page of Stripe's.
+onSubmit('[data-form="checkout"]', async (form, data, submitter) => {
+  const { interval } = submitter?.dataset ?? {};
+  const { url } = await api("/api/plan/checkout", { method: "POST", body: interval ? { kind: "pro", interval } : { kind: "topup", usd: data.get("usd") } });
+  location.href = url;
+});
+onSubmit('[data-form="portal"]', async () => {
+  const { url } = await api("/api/plan/portal", { method: "POST", body: {} });
+  location.href = url;
+});
+
 /** Space cards ask their type for a couple of live facts ("last feed 2 h ago"). */
 async function loadSpaceCards() {
   for (const card of $$("[data-space-card]")) {

@@ -164,9 +164,9 @@ app.get("/usage", async (c) => {
   const owned = spaces.filter((s) => s.role === "owner").map((s) => s.id);
   const [usage, bills] = await Promise.all([
     usageForUser(c.env, user.id, Date.now(), selected?.id),
-    c.env.BILLING ? sharedBills(c.env, user.id, owned) : Promise.all([monthBill(c.env, user.id), spaceBills(c.env, user.id)]).then(([bill, spaceBills]) => ({ bill, spaceBills })),
+    c.env.BILLING ? sharedBills(c.env, user.id, owned) : Promise.all([monthBill(c.env, user.id), spaceBills(c.env, user.id)]).then(([bill, spaceBills]) => ({ bill, spaceBills, payments: null })),
   ]);
-  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bills={bills} selected={selected} />);
+  return c.html(<UsagePage locale={localeOf(c)} user={user} spaces={spaces} usage={usage} bills={bills} selected={selected} paid={c.req.query("paid")} />);
 });
 
 app.get("/settings", async (c) => {

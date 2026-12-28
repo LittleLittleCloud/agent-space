@@ -5,6 +5,7 @@ import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
 import { type Bill, type BillItem, type BillLine, type SpaceBill } from "./platform/billing";
+import type { Payments } from "./platform/billing-service";
 import type { PlanView } from "./platform/plans";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
@@ -758,8 +759,56 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
   );
 };
 
+/** Amounts of credit to choose from, in dollars. */
+const TOP_UPS = [10, 25, 50, 100];
+
+/** Buying Pro or credit, and what is paid for now. Forms: public/app.js sends the browser to Stripe. */
+const PlanPayments: FC<{ locale: Locale; plan: PlanView; payments: Payments; paid: string | undefined }> = ({ locale, plan, payments, paid }) => {
+  const m = messagesFor(locale).usage;
+  const usd = usdFormat(locale);
+  const price = (money: number) => usd(money / 1e6, money % 1e6 ? 2 : 0);
+  const { subscription, portal, pro, topUp } = payments;
+  const isPro = plan.plan === "pro";
+  const day = subscription ? new Date(subscription.until).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }) : "";
+  const manage = portal ? <button type="submit" class="btn secondary" form="portal">{m.payManage}</button> : null;
+  return (
+    <div class="stack-sm" id="payments">
+      {paid === "topup" ? <p class="small" id="paid" style="margin:0">{m.paidCredit}</p> : paid === "pro" ? <p class="small" id="paid" style="margin:0">{isPro ? m.paidPro : m.paidProSoon}</p> : null}
+      {subscription ? (
+        <p class={subscription.pastDue ? "small error-text" : "small muted"} id="subscription" style="margin:0">
+          {subscription.pastDue ? m.payPastDue : subscription.ends ? m.payEnds(day) : m.payRenews(price(pro[subscription.interval]), subscription.interval, day)}
+        </p>
+      ) : null}
+      <form data-form="checkout" class="stack-sm">
+        {isPro ? (
+          <div class="form-actions">
+            <select name="usd" class="input sm" aria-label={m.payCreditAmount}>
+              {TOP_UPS.filter((n) => n * 1e6 >= topUp.min && n * 1e6 <= topUp.max).map((n) => <option value={String(n)}>{usd(n, 0)}</option>)}
+            </select>
+            <button type="submit" class="btn">{m.payCredit}</button>
+            {manage}
+          </div>
+        ) : (
+          <>
+            <h3>Pro</h3>
+            <p class="small muted" style="margin:0">{m.plans[plan.service].proOffer(price(pro.allowance))}</p>
+            <div class="form-actions">
+              <button type="submit" class="btn" data-interval="month">{m.payPro(price(pro.month), "month")}</button>
+              <button type="submit" class="btn secondary" data-interval="year">{m.payPro(price(pro.year), "year")}</button>
+              {manage}
+            </div>
+          </>
+        )}
+        <p class="small muted" style="margin:0">{m.payNote}</p>
+        <p class="status small" role="status"></p>
+      </form>
+      {portal ? <form data-form="portal" id="portal"><p class="status small" role="status"></p></form> : null}
+    </div>
+  );
+};
+
 /** What the user's plan allows and how much of it is used. */
-const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView }> = ({ locale, month, plan }) => {
+const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView; payments: Payments | null; paid: string | undefined }> = ({ locale, month, plan, payments, paid }) => {
   const m = messagesFor(locale).usage;
   const p = m.plans[plan.service];
   const usd = usdFormat(locale);
@@ -804,6 +853,7 @@ const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView }> = ({ local
           <div class="form-actions"><button type="submit" class="btn">{m.keepSave}</button></div>
         </form>
       ) : null}
+      {payments ? <PlanPayments locale={locale} plan={plan} payments={payments} paid={paid} /> : null}
     </section>
   );
 };
@@ -830,24 +880,26 @@ export const UsagePage: FC<{
   spaces: SpaceSummary[];
   usage: Usage;
   /** null: billing could not be reached. */
-  bills: { bill: Bill; spaceBills: Map<string, SpaceBill> } | null;
+  bills: { bill: Bill; spaceBills: Map<string, SpaceBill>; payments: Payments | null } | null;
   /** Only this space, from ?space=. */
   selected: SpaceSummary | null;
-}> = ({ locale, user, spaces, usage, bills, selected }) => {
+  /** What Stripe's page was left after paying for: "pro" or "topup". Anyone can write it in the address. */
+  paid?: string | undefined;
+}> = ({ locale, user, spaces, usage, bills, selected, paid }) => {
   const m = messagesFor(locale).usage;
   const billCard = () => {
     if (selected && selected.role !== "owner") return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billNotOwner}</p></section>;
     if (!bills) return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billUnavailable}</p></section>;
-    const { bill, spaceBills } = bills;
+    const { bill, spaceBills, payments } = bills;
     // Free costs nothing: there is no bill, only the plan's limits, which count all apps together.
-    if (bill.plan?.plan === "free") return selected ? null : <PlanCard locale={locale} month={bill.month} plan={bill.plan} />;
+    if (bill.plan?.plan === "free") return selected ? null : <PlanCard locale={locale} month={bill.month} plan={bill.plan} payments={payments} paid={paid} />;
     const billOf = (s: SpaceSummary) => spaceBills.get(s.id);
     if (selected) return <BillCard locale={locale} month={bill.month} lines={billOf(selected)!.lines} totalUsd={billOf(selected)!.totalUsd} space={selected} hourly={bill.shared} pro={!!bill.plan} />;
     const bySpace = spaces.filter(billOf).map((s) => ({ space: s, totalUsd: billOf(s)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
     const deletedUsd = Math.max(0, bill.totalUsd - bySpace.reduce((sum, s) => sum + s.totalUsd, 0));
     return (
       <>
-        {bill.plan ? <PlanCard locale={locale} month={bill.month} plan={bill.plan} /> : null}
+        {bill.plan ? <PlanCard locale={locale} month={bill.month} plan={bill.plan} payments={payments} paid={paid} /> : null}
         <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} hourly={bill.shared} pro={!!bill.plan} account={{ bill, bySpace, deletedUsd }} />
       </>
     );

@@ -53,6 +53,35 @@ export type SharedBill = {
  */
 export type Plan = { plan: "free" } | { plan: "pro"; allowance: Money; used: Money; available: Money };
 
+/** What a user pays for one product. */
+export type Payments = {
+  /** null on Free, and on a Pro that nobody pays for. */
+  subscription: {
+    interval: "month" | "year";
+    /** Unix milliseconds: when it renews, or ends if `ends`. */
+    until: number;
+    ends: boolean;
+    /** The renewal could not be paid: Pro goes on for a few days, then stops. */
+    pastDue: boolean;
+  } | null;
+  /** Whether openPortal has something to show. */
+  portal: boolean;
+  /** What Pro costs by the month and by the year, and the usage it includes each month. */
+  pro: { month: Money; year: Money; allowance: Money };
+  /** Credit that can be bought at once, in whole dollars. */
+  topUp: { min: Money; max: Money };
+};
+
+export type CheckoutInput = ({ kind: "pro"; interval: "month" | "year" } | { kind: "topup"; amount: Money }) & {
+  userId: string;
+  email: string;
+  service: Service;
+  locale: "en" | "zh-CN";
+  successUrl: string;
+  cancelUrl: string;
+};
+export type CheckoutResult = { ok: true; url: string } | { ok: false; reason: "subscribed" | "needs_pro" | "unavailable" };
+
 /** Implemented by billing. Only the methods used here. */
 export interface BillingService {
   /** What is left. `available` can be below zero. */
@@ -66,4 +95,10 @@ export interface BillingService {
   getUsage(input: { userId: string; month: string }): Promise<SharedBill>;
   /** null until plans start: then the balance alone decides. */
   getPlan(input: { userId: string; service: Service }): Promise<Plan | null>;
+  /** null: nothing can be bought in this environment. */
+  getPayments(input: { userId: string; service: Service }): Promise<Payments | null>;
+  /** A page of Stripe's to pay on. Billing hears of the payment by itself, maybe a little later. */
+  checkout(input: CheckoutInput): Promise<CheckoutResult>;
+  /** A page of Stripe's to change the card, see invoices or cancel. null: the user never paid. */
+  openPortal(input: { userId: string; returnUrl: string }): Promise<{ url: string } | null>;
 }
