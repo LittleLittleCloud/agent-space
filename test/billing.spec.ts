@@ -101,7 +101,7 @@ describe("billing", () => {
 
     const day = await usageOn(appEnv, "2026-12-15");
     expect(day.get(mom.id)).toEqual({
-      runs: 100, run_ms: 3000, code_versions: 2, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3,
+      runs: 100, run_ms: 3000, publishes: 0, code_versions: 2, fetches: 7, state_writes: 40, image_transforms: 2, machine_calls: 3, machine_call_seconds: 0,
       desktop_seconds: 600, machine_do_seconds: 600, machine_do_messages: 9000, storage_byte_days: 1500,
     });
     expect(day.get(dad.id)).toMatchObject({ runs: 5, code_versions: 0, storage_byte_days: 0 });

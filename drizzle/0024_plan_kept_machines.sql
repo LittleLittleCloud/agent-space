@@ -1,0 +1,1 @@
+ALTER TABLE `machine` ADD `kept_at` integer;

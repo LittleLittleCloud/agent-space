@@ -55,7 +55,13 @@
       },
       // The shared sign-in service issues and checks MCP tokens (src/platform/auth-service.ts). Not in
       // "previews" below: it can't know each pull request's address, so those keep our own.
-      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" }],
+      // Billing neither: without a cron they report nothing.
+      "services": [
+        { "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" },
+        // Plans, credit and bills (src/platform/billing-service.ts). Production gets it when plans start there:
+        // from then on this product's usage counts, and until then it would use up credit shared with App Space.
+        { "binding": "BILLING", "service": "littlelittlecloud-billing-preview", "entrypoint": "BillingRpc" }
+      ],
       // Workers Previews, one per pull request (pr.yml): they share this environment's D1, KV and
       // queue and get their own Durable Object namespace, so computers never leak between them.
       // Secrets come from the Preview base config.

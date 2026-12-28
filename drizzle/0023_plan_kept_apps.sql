@@ -1,0 +1,1 @@
+ALTER TABLE `membership` ADD `kept_at` integer;

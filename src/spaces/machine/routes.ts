@@ -11,6 +11,7 @@ import { isLocale } from "../../i18n";
 import { sha256, randomToken } from "../../lib/crypto";
 import { SpaceError } from "../../platform/errors";
 import { commitActivity } from "../../platform/executor";
+import { checkDesktop, checkNewMachine } from "../../platform/plans";
 import { loadMemberSpace } from "../../platform/spaces";
 import { listActiveMachines, machineStub, settingsOf } from ".";
 import { tokenFromProtocols } from "./desktop-relay";
@@ -172,6 +173,7 @@ machineApi.post("/spaces/:spaceId/machines", async (c) => {
   if (!parsed.success) throw new SpaceError("invalid_input", z.prettifyError(parsed.error));
   const taken = (await listActiveMachines(c.env, space.id)).some((m) => m.name.toLowerCase() === parsed.data.name.toLowerCase());
   if (taken) throw new SpaceError("conflict", "A machine with this name already exists in the space.");
+  await checkNewMachine(c.env, space.id);
 
   const id = crypto.randomUUID();
   const code = newPairingCode();
@@ -225,6 +227,7 @@ machineApi.post("/spaces/:spaceId/machines/claim", pairingLimit(byUser("claim"))
   const name = (parsed.data.name ?? host.hostname ?? "Computer").trim().slice(0, 40) || "Computer";
   const taken = (await listActiveMachines(c.env, space.id)).some((m) => m.name.toLowerCase() === name.toLowerCase());
   if (taken) throw new SpaceError("conflict", "A machine with this name already exists in the space. Give this one another name.");
+  await checkNewMachine(c.env, space.id);
 
   const id = crypto.randomUUID();
   const insert = c.env.DB.prepare(
@@ -271,6 +274,7 @@ machineApi.post("/spaces/:spaceId/machines/:machineId/desktop", async (c) => {
   if (host?.desktop !== "container") {
     throw new SpaceError("unavailable", "This computer has no remote desktop. It comes with container mode (msc set mode container at the computer; needs Docker and msc 0.24+).");
   }
+  await checkDesktop(c.env, space.id, row.id);
   const mode = hasRole(actor.role, "admin") ? "control" : "view";
   const ticket = await machineStub(c.env, row.id).desktopTicket({ userId: actor.userId, displayName: actor.displayName, via: "Web", mode, spaceId: space.id, machineId: row.id });
   if (!ticket.ok) throw new SpaceError("unavailable", ticket.error.message);

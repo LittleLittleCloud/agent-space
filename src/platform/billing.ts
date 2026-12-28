@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { COUNT_METERS, utcDay } from "./meter";
+import type { PlanView } from "./plans";
 
 /**
  * Usage billing, before payments: the ledger of what each owner's spaces used per UTC day
@@ -17,7 +18,7 @@ export type LedgerMeter = (typeof LEDGER_METERS)[number];
 export type DayUsage = Record<LedgerMeter, number>;
 
 /** The bill's lines, in the order shown. */
-export const BILL_ITEMS = ["runs", "run_seconds", "code_versions", "state_writes", "image_transforms", "storage", "desktop_seconds", "fetches", "machine_calls", "machine_do_seconds", "machine_do_messages"] as const;
+export const BILL_ITEMS = ["runs", "run_seconds", "code_versions", "state_writes", "image_transforms", "storage", "desktop_seconds", "fetches", "machine_calls", "machine_call_seconds", "machine_do_seconds", "machine_do_messages"] as const;
 export type BillItem = (typeof BILL_ITEMS)[number];
 
 export type Price = { usd: number; per: number } | null;
@@ -43,6 +44,7 @@ export const PRICES: Record<BillItem, Price> = {
   desktop_seconds: { usd: 0.008, per: 1000 },
   fetches: null,
   machine_calls: null,
+  machine_call_seconds: null,
   machine_do_seconds: null,
   machine_do_messages: null,
 };
@@ -177,6 +179,8 @@ export type Bill = {
   otherProductsUsd: number;
   /** From the shared billing service, which hears of new usage about once an hour. */
   shared: boolean;
+  /** Set once plans have started; the user's credit is then only what Pro spends after its allowance. */
+  plan?: PlanView;
   /** All credit the owner was given (the starter credit and any other grants): everything their spaces used so far, this month included, is paid from it first. */
   credit: { grantedUsd: number; usedUsd: number; leftUsd: number; grants: CreditGrant[] };
   /** Usage beyond the credit, all months together: what a payment would have to cover. */
@@ -196,6 +200,7 @@ function price(total: DayUsage, month: string): BillLine[] {
     desktop_seconds: total.desktop_seconds,
     fetches: total.fetches,
     machine_calls: total.machine_calls,
+    machine_call_seconds: total.machine_call_seconds,
     machine_do_seconds: total.machine_do_seconds,
     machine_do_messages: total.machine_do_messages,
   };
@@ -207,6 +212,26 @@ function price(total: DayUsage, month: string): BillLine[] {
 
 const sumUsd = (lines: BillLine[]) => lines.reduce((sum, l) => sum + l.amountUsd, 0);
 
+/** What the spaces a user owns used this month, those deleted since included. Today counts as it stands. */
+export async function monthUsage(env: Env, ownerId: string, now = Date.now()): Promise<DayUsage> {
+  const today = utcDay(now);
+  const start = monthStart(today);
+  const [ledger, rolled] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare("SELECT meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day >= ? AND day < ? GROUP BY meter").bind(ownerId, start, today),
+    env.DB.prepare("SELECT day FROM usage_rollup WHERE day >= ? AND day < ?").bind(start, today),
+  ]);
+  const total = empty();
+  for (const row of ledger!.results) if ((row.meter as string) in total) total[row.meter as LedgerMeter] += Number(row.n);
+  // Days the cron has not closed yet, today among them.
+  const closed = new Set(rolled!.results.map((r) => r.day as string));
+  for (let day = start; day <= today; day = nextDay(day)) {
+    if (closed.has(day)) continue;
+    const usage = (await usageOn(env, day, ownerId)).get(ownerId);
+    if (usage) for (const meter of LEDGER_METERS) total[meter] += usage[meter];
+  }
+  return total;
+}
+
 /**
  * This month's usage by the spaces a user owns, what it costs at PRICES, and how much of the
  * starter credit all months so far used up. Today counts as it stands.
@@ -215,23 +240,15 @@ export async function monthBill(env: Env, ownerId: string, now = Date.now()): Pr
   const today = utcDay(now);
   const start = monthStart(today);
   const grantsPromise = creditGrants(env, ownerId);
-  const [ledger, rolled] = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT substr(day, 1, 7) AS month, meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day < ? GROUP BY month, meter").bind(ownerId, today),
-    env.DB.prepare("SELECT day FROM usage_rollup WHERE day >= ? AND day < ?").bind(start, today),
+  const [current, earlier] = await Promise.all([
+    monthUsage(env, ownerId, now),
+    env.DB.prepare("SELECT substr(day, 1, 7) AS month, meter, SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND day < ? GROUP BY month, meter").bind(ownerId, start).all<Record<string, unknown>>(),
   ]);
-  const months = new Map<string, DayUsage>([[today.slice(0, 7), empty()]]);
-  for (const row of ledger!.results) {
+  const months = new Map<string, DayUsage>([[today.slice(0, 7), current]]);
+  for (const row of earlier.results) {
     const month = row.month as string;
     if (!months.has(month)) months.set(month, empty());
     if ((row.meter as string) in months.get(month)!) months.get(month)![row.meter as LedgerMeter] += Number(row.n);
-  }
-  // Days of this month the cron has not closed yet, today among them.
-  const current = months.get(today.slice(0, 7))!;
-  const closed = new Set(rolled!.results.map((r) => r.day as string));
-  for (let day = start; day <= today; day = nextDay(day)) {
-    if (closed.has(day)) continue;
-    const usage = (await usageOn(env, day, ownerId)).get(ownerId);
-    if (usage) for (const meter of LEDGER_METERS) current[meter] += usage[meter];
   }
 
   const lines = price(current, start);

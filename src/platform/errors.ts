@@ -11,6 +11,8 @@ export type ErrorCode =
   | "rate_limited"
   /** The space owner's credit is used up: paid usage (app runs) waits until they have more. */
   | "credit_exhausted"
+  /** The space owner's plan does not allow it, or not any more this month. */
+  | "plan_limit"
   /** The target exists but cannot answer right now (e.g. a machine is offline). */
   | "unavailable";
 
@@ -44,6 +46,7 @@ export class SpaceError extends Error {
       case "rate_limited":
         return 429;
       case "credit_exhausted":
+      case "plan_limit":
         return 402;
       case "unavailable":
         return 503;

@@ -13,6 +13,8 @@ import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
 import { spaceIcon } from "../platform/icon";
+import { keepItems } from "../platform/plans";
+import { thisService } from "../platform/shared-billing";
 import { hasRole, ROLES } from "../platform/roles";
 import {
   acceptInvitation,
@@ -101,6 +103,12 @@ api.post("/spaces", async (c) => {
     localeFromHeaders(c.req.raw.headers),
   );
   return c.json({ id }, 201);
+});
+
+/** Which apps or computers work, when the user's plan has fewer than they own. */
+api.put("/plan/keep", async (c) => {
+  await keepItems(c.env, c.get("user").id, thisService(), (await body(c)).ids);
+  return c.json({ ok: true });
 });
 
 api.get("/spaces/:spaceId", async (c) => {

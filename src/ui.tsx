@@ -5,6 +5,7 @@ import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
 import { type Bill, type BillItem, type BillLine, type SpaceBill } from "./platform/billing";
+import type { PlanView } from "./platform/plans";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
@@ -668,13 +669,14 @@ const usdFormat = (locale: Locale) => (n: number, digits = 2) =>
  * This month's bill at the draft prices: one line per meter, nothing charged yet. For all the
  * user's spaces: with the starter credit and what each owned space cost. For one space: its lines only.
  */
-const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd: number; space?: SpaceSummary; hourly: boolean; account?: { bill: Bill; bySpace: { space: SpaceSummary; totalUsd: number }[]; deletedUsd: number } }> = ({
+const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd: number; space?: SpaceSummary; hourly: boolean; pro: boolean; account?: { bill: Bill; bySpace: { space: SpaceSummary; totalUsd: number }[]; deletedUsd: number } }> = ({
   locale,
   month,
   lines,
   totalUsd,
   space,
   hourly,
+  pro,
   account,
 }) => {
   const m = messagesFor(locale).usage;
@@ -692,7 +694,7 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
   return (
     <section class="card stack-sm" id="bill">
       <h2>{space ? m.billSpaceTitle(space.name, monthName) : m.billTitle(monthName)}</h2>
-      <p class="small muted" style="margin:0">{space ? m.billSpaceIntro : m.billIntro}{hourly ? ` ${m.billHourly}` : ""}</p>
+      <p class="small muted" style="margin:0">{pro ? m.billProIntro : space ? m.billSpaceIntro : m.billIntro}{hourly ? ` ${m.billHourly}` : ""}</p>
       <table class="usage-table bill-table num">
         <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th class="bill-price">{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
         <tbody>
@@ -726,10 +728,10 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
               ) : null}
             </div>
           ) : null}
-          {account.bill.otherProductsUsd >= 0.005 ? (
+          {!pro && account.bill.otherProductsUsd >= 0.005 ? (
             <div class="spread small muted" id="bill-other"><span>{m.billOtherProducts}</span><span class="num">{amount(account.bill.otherProductsUsd)}</span></div>
           ) : null}
-          <div class={account.bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
+          {pro ? null : <div class={account.bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
             <div class="spread small">
               <span>{onlyStarter ? m.billCredit(usd(account.bill.credit.grantedUsd)) : m.billCreditTotal(usd(account.bill.credit.grantedUsd))}</span>
               <span class="num">{m.billCreditLeft(usd(account.bill.credit.leftUsd))}</span>
@@ -748,8 +750,58 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
             <span class={account.bill.owedUsd > 0 ? "small bill-credit-note" : "small muted bill-credit-note"}>
               {account.bill.owedUsd > 0 ? m.billOwed(amount(account.bill.owedUsd)) : m.billCreditNote}
             </span>
-          </div>
+          </div>}
         </>
+      ) : null}
+    </section>
+  );
+};
+
+/** What the user's plan allows and how much of it is used. */
+const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView }> = ({ locale, month, plan }) => {
+  const m = messagesFor(locale).usage;
+  const p = m.plans[plan.service];
+  const usd = usdFormat(locale);
+  const num = (n: number) => n.toLocaleString(locale);
+  const { pro, items, itemLimit } = plan;
+  const rows: { id: string; label: string; used: number; max: number; text: string }[] = [
+    ...(pro ? [{ id: "allowance", label: m.planAllowance, used: pro.usedUsd, max: pro.allowanceUsd, text: m.ofQuota(usd(pro.usedUsd), usd(pro.allowanceUsd)) }] : []),
+    ...(itemLimit === null ? [] : [{ id: "items", label: p.items, used: items.length, max: itemLimit, text: m.ofQuota(num(items.length), num(itemLimit)) }]),
+    ...plan.counts.map(({ id, used, max }) => ({
+      id, used, max, label: id === "files" ? p.files : m.planCounts[id],
+      text: id === "files" ? m.ofQuota(formatBytes(used, locale), formatBytes(max, locale)) : m.ofQuota(num(used), num(max)),
+    })),
+  ];
+  // The first count is the one that stops the product; the others only stop something new.
+  const stops = pro ? (pro.creditUsd > 0 ? 0 : pro.usedUsd / pro.allowanceUsd) : plan.counts[0]!.used / plan.counts[0]!.max;
+  const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
+  return (
+    <section class="card stack-sm" id="plan">
+      <h2>{pro ? m.planPro(monthName) : m.planFree(monthName)}</h2>
+      <p class="small muted" style="margin:0">{pro ? `${p.together} ${m.planProIntro}` : p.freeIntro}</p>
+      {stops >= 0.8 ? <p class="small error-text" id="plan-warning" style="margin:0">{pro ? (stops >= 1 ? p.proUsedUp : p.proNearlyUsedUp) : stops >= 1 ? p.freeUsedUp : p.freeNearlyUsedUp}</p> : null}
+      <div class="plan-rows">
+        {rows.map((row) => (
+          <div class={row.used > row.max || (row.used === row.max && row.id !== "items" && row.id !== "schedules") ? "plan-row over" : "plan-row"} data-item={row.id}>
+            <div class="spread small"><span>{row.label}</span><span class="num">{row.text}</span></div>
+            <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (row.used / row.max) * 100)}%`}></i></span>
+          </div>
+        ))}
+        {pro ? <div class="spread small" data-item="credit"><span>{m.planCredit}</span><span class="num">{usd(pro.creditUsd)}</span></div> : null}
+      </div>
+      {itemLimit !== null && items.length > itemLimit ? (
+        <form data-form="keep-items" class="stack-sm" id="keep-items">
+          <h3>{p.keepTitle}</h3>
+          <p class="small muted" style="margin:0">{p.keepIntro(itemLimit)}</p>
+          {items.map((item) => (
+            <label class="radio-card">
+              <input type={itemLimit === 1 ? "radio" : "checkbox"} name="item" value={item.id} checked={item.runs} />
+              {item.name}
+            </label>
+          ))}
+          <p class="status small" role="status"></p>
+          <div class="form-actions"><button type="submit" class="btn">{m.keepSave}</button></div>
+        </form>
       ) : null}
     </section>
   );
@@ -786,11 +838,18 @@ export const UsagePage: FC<{
     if (selected && selected.role !== "owner") return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billNotOwner}</p></section>;
     if (!bills) return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billUnavailable}</p></section>;
     const { bill, spaceBills } = bills;
+    // Free costs nothing: there is no bill, only the plan's limits, which count all apps together.
+    if (bill.plan?.plan === "free") return selected ? null : <PlanCard locale={locale} month={bill.month} plan={bill.plan} />;
     const billOf = (s: SpaceSummary) => spaceBills.get(s.id);
-    if (selected) return <BillCard locale={locale} month={bill.month} lines={billOf(selected)!.lines} totalUsd={billOf(selected)!.totalUsd} space={selected} hourly={bill.shared} />;
+    if (selected) return <BillCard locale={locale} month={bill.month} lines={billOf(selected)!.lines} totalUsd={billOf(selected)!.totalUsd} space={selected} hourly={bill.shared} pro={!!bill.plan} />;
     const bySpace = spaces.filter(billOf).map((s) => ({ space: s, totalUsd: billOf(s)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
     const deletedUsd = Math.max(0, bill.totalUsd - bySpace.reduce((sum, s) => sum + s.totalUsd, 0));
-    return <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} hourly={bill.shared} account={{ bill, bySpace, deletedUsd }} />;
+    return (
+      <>
+        {bill.plan ? <PlanCard locale={locale} month={bill.month} plan={bill.plan} /> : null}
+        <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} hourly={bill.shared} pro={!!bill.plan} account={{ bill, bySpace, deletedUsd }} />
+      </>
+    );
   };
   const num = (n: number) => n.toLocaleString(locale);
   const runNotes = (scheduled: number, failures: number) => [scheduled ? m.scheduled(num(scheduled)) : "", failures ? m.failed(num(failures)) : ""].filter(Boolean).join(" · ");
@@ -798,12 +857,15 @@ export const UsagePage: FC<{
   const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", month: "numeric", day: "numeric" });
   const peak = Math.max(...usage.days.map((d) => d.runs));
   const bySpace = new Map(usage.spaces.map((s) => [s.spaceId, s]));
+  // Only apps run code.
+  const apps = SITE === "app";
   const tiles = [
     { label: m.runs, value: num(total("runs")), note: runNotes(total("scheduledRuns"), total("failures")) },
     { label: m.fetches, value: num(total("fetches")), note: "" },
+  ].slice(apps ? 0 : 2).concat(
     { label: m.records, value: num(total("records")), note: "" },
     { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: selected ? m.now : m.allSpaces },
-  ];
+  );
   return (
     <Layout locale={locale} title={m.title} user={user} page="usage" nav={{ spaces, current: "usage" }}>
       <div class="stack" style="max-width:860px">
@@ -815,7 +877,7 @@ export const UsagePage: FC<{
             <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
           ))}
         </div>
-        <section class="card stack-sm">
+        {apps ? <section class="card stack-sm">
           <h2>{m.perDay}</h2>
           {peak ? (
             <>
@@ -839,7 +901,7 @@ export const UsagePage: FC<{
           ) : (
             <p class="muted" style="margin:0">{m.noRuns}</p>
           )}
-        </section>
+        </section> : null}
         {selected ? null : (
           <>
         <h2 class="group-title">{m.bySpace}</h2>

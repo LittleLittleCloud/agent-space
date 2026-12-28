@@ -208,6 +208,11 @@ onSubmit('[data-form="accept-invite"]', async (form, data) => {
   location.href = `/spaces/${spaceId}`;
 });
 
+onSubmit('[data-form="keep-items"]', async (form, data) => {
+  await api("/api/plan/keep", { method: "PUT", body: { ids: data.getAll("item") } });
+  location.reload();
+});
+
 /** Space cards ask their type for a couple of live facts ("last feed 2 h ago"). */
 async function loadSpaceCards() {
   for (const card of $$("[data-space-card]")) {

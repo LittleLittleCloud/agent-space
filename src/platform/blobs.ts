@@ -8,6 +8,7 @@ import type { Env } from "../env";
 import { concatBytes } from "../lib/crypto";
 import { parseSpaceTime } from "../lib/time";
 import { SpaceError } from "./errors";
+import { checkFiles } from "./plans";
 import { recordMeters } from "./meter";
 import { hasRole } from "./roles";
 import type { Actor, SpaceRecord, SpaceTool, ToolContext } from "./space-type";
@@ -494,6 +495,7 @@ export async function storeBlob(
   const usedBytes = () => spaceUsedBytes(env, space.id);
   // Checked before processing too, so a full space spends no image transformations.
   if ((await usedBytes()) >= BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+  await checkFiles(env, space, 0);
 
   const orig = { orig: bytes } as Partial<Record<BlobVariant, Bytes>>;
   const processed =
@@ -506,6 +508,7 @@ export async function storeBlob(
   const size = stored.reduce((n, [, data]) => n + data.length, 0);
 
   if ((await usedBytes()) + size > BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+  await checkFiles(env, space, size);
 
   const row: BlobRow = {
     id: crypto.randomUUID(),
@@ -569,6 +572,7 @@ export async function startVideoUpload(
   if (bytes > BLOB_LIMITS.videoBytes) throw new SpaceError("payload_too_large", `Videos may be at most ${BLOB_LIMITS.videoBytes / MB} MB.`);
   await checkUploadRate(env, actor, now);
   if ((await spaceUsedBytes(env, space.id)) + bytes > BLOB_LIMITS.spaceQuotaBytes) throw quotaError();
+  await checkFiles(env, space, bytes);
 
   const id = crypto.randomUUID();
   const row: BlobRow = {

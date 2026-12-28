@@ -1,11 +1,22 @@
 import type { Env } from "../env";
 import { BILL_ITEMS, type Bill, type BillItem, type BillLine, daysInMonth, nextDay, type Price, PRICES_ARE_DRAFT, type SpaceBill, spaceUsageOn } from "./billing";
-import type { DailyMeter, Money, SharedBill } from "./billing-service";
+import type { DailyMeter, Money, Service, SharedBill } from "./billing-service";
 import { utcDay } from "./meter";
+import { planView } from "./plans";
+import { SITE, type SiteId } from "../sites";
 
-/** App Space's side of the shared billing service, for deployments that bind BILLING. */
+/** Each product's side of the shared billing service, for deployments that bind BILLING. */
 
-const SERVICE = "agentspace";
+const SERVICES: Record<SiteId, Service> = { app: "agentspace", feed: "feed", machine: "machine" };
+/** The product this deployment is. A function: the site is not known yet while modules load. */
+export const thisService = () => SERVICES[SITE];
+
+/** What a product can use, so what its bill lists. Anything else is listed only if it was used. */
+const ITEMS: Record<Service, readonly BillItem[]> = {
+  agentspace: ["runs", "run_seconds", "code_versions", "state_writes", "image_transforms", "storage", "fetches"],
+  feed: ["image_transforms", "storage"],
+  machine: ["machine_calls", "machine_call_seconds", "desktop_seconds"],
+};
 /** Spaces per report: billing's limit. */
 const REPORT_SPACES = 500;
 /** A little under an hour, so that a cron run that comes early still counts. */
@@ -18,9 +29,9 @@ async function reportDay(env: Env, day: string) {
   const spaces = [...(await spaceUsageOn(env, day))].map(([spaceId, { ownerId, usage }]) => ({
     spaceId,
     ownerUserId: ownerId,
-    usage: Object.entries(usage).filter(([, quantity]) => quantity > 0).map(([meter, quantity]) => ({ meter: meter as DailyMeter, quantity })),
+    usage: Object.entries(usage).filter(([meter, quantity]) => quantity > 0 && meter !== "publishes").map(([meter, quantity]) => ({ meter: meter as DailyMeter, quantity })),
   }));
-  for (let i = 0; i < spaces.length; i += REPORT_SPACES) await env.BILLING!.reportDay({ service: SERVICE, day, spaces: spaces.slice(i, i + REPORT_SPACES) });
+  for (let i = 0; i < spaces.length; i += REPORT_SPACES) await env.BILLING!.reportDay({ service: thisService(), day, spaces: spaces.slice(i, i + REPORT_SPACES) });
 }
 
 /**
@@ -51,35 +62,36 @@ const usd = (money: Money) => money / 1e6;
 const ITEM_OF: Record<string, BillItem> = { run_ms: "run_seconds", storage_byte_days: "storage" };
 const itemOf = (meter: string) => ITEM_OF[meter] ?? (BILL_ITEMS as readonly string[]).find((item) => item === meter);
 
-function billLines(lines: SharedBill["lines"], bill: SharedBill): BillLine[] {
+function billLines(lines: SharedBill["lines"], bill: SharedBill, service: Service): BillLine[] {
   const unit = (item: BillItem) => (item === "run_seconds" ? 1000 : item === "storage" ? 1e9 * daysInMonth(`${bill.month}-01`) : 1);
   return BILL_ITEMS.map((item) => {
     const price = bill.prices.find((p) => itemOf(p.meter) === item);
     const usage = lines.flatMap((l) => l.usage).filter((u) => itemOf(u.meter) === item);
     const shown: Price = price?.micros ? { usd: usd(price.micros), per: price.per === "gb_month" ? 1 : price.per / unit(item) } : null;
     return { item, price: shown, used: usage.reduce((sum, u) => sum + u.quantity, 0) / unit(item), amountUsd: usd(usage.reduce((sum, u) => sum + u.amount, 0)) };
-  });
+  }).filter((line) => line.used > 0 || ITEMS[service].includes(line.item));
 }
 
 /**
  * This month's bill as the usage page shows it, and that of each space in `owned`. The lines are this
  * product's; the credit is the user's whole balance. null when billing cannot be reached.
  */
-export async function sharedBills(env: Env, userId: string, owned: string[], now = Date.now()): Promise<{ bill: Bill; spaceBills: Map<string, SpaceBill> } | null> {
+export async function sharedBills(env: Env, userId: string, owned: string[], now = Date.now(), service = thisService()): Promise<{ bill: Bill; spaceBills: Map<string, SpaceBill> } | null> {
   try {
     const today = utcDay(now);
-    const [shared, balance] = await Promise.all([env.BILLING!.getUsage({ userId, month: today.slice(0, 7) }), env.BILLING!.getBalance(userId)]);
-    const ours = shared.lines.filter((l) => l.service === SERVICE);
+    const [shared, balance, plan] = await Promise.all([env.BILLING!.getUsage({ userId, month: today.slice(0, 7) }), env.BILLING!.getBalance(userId), planView(env, userId, service, now)]);
+    const ours = shared.lines.filter((l) => l.service === service);
     const total = (lines: SharedBill["lines"]) => usd(lines.reduce((sum, l) => sum + l.amount, 0));
     const granted = Math.max(0, shared.credits.reduce((sum, c) => sum + c.amount, 0));
     const left = Math.max(0, balance.available);
     const bill: Bill = {
       month: shared.month,
       through: today,
-      lines: billLines(ours, shared),
+      lines: billLines(ours, shared, service),
       totalUsd: total(ours),
       otherProductsUsd: usd(shared.total) - total(ours),
       shared: true,
+      ...(plan ? { plan } : {}),
       credit: {
         grantedUsd: usd(granted),
         usedUsd: usd(Math.max(0, granted - left)),
@@ -91,7 +103,7 @@ export async function sharedBills(env: Env, userId: string, owned: string[], now
     };
     const spaceBills = owned.map((spaceId): [string, SpaceBill] => {
       const lines = ours.filter((l) => l.spaceId === spaceId);
-      return [spaceId, { spaceId, lines: billLines(lines, shared), totalUsd: total(lines) }];
+      return [spaceId, { spaceId, lines: billLines(lines, shared, service), totalUsd: total(lines) }];
     });
     return { bill, spaceBills: new Map(spaceBills) };
   } catch (error) {
