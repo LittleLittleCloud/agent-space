@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.36.0",
+    date: "2026-12-27",
+    notes: {
+      en: [
+        "App Space: your credit is now one balance for all Little Little Cloud products. Everyone starts it with $2; nothing is charged yet.",
+        "App Space, Usage page: the bill is updated about once an hour and starts with today's usage. Earlier usage is no longer on it.",
+        "App Space: instead of days an app was active, the bill counts the versions of its code used each day ($0.005 each). An app whose code does not change costs the same as before.",
+      ],
+      "zh-CN": [
+        "App Space：额度改为 Little Little Cloud 所有产品共用一份余额，每人从 2 美元赠金开始；现在仍不收费。",
+        "App Space 用量页：账单大约每小时更新一次，从今天的用量开始算，之前的用量不再显示。",
+        "App Space：账单不再按应用活跃天数计算，改为按每天用到的代码版本数计算（每个 0.005 美元）。代码不变的应用，费用和以前一样。",
+      ],
+    },
+  },
+  {
     version: "v0.35.1",
     date: "2026-12-27",
     notes: {
