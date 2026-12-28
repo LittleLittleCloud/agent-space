@@ -208,8 +208,8 @@ onSubmit('[data-form="accept-invite"]', async (form, data) => {
   location.href = `/spaces/${spaceId}`;
 });
 
-onSubmit('[data-form="keep-apps"]', async (form, data) => {
-  await api("/api/plan/apps", { method: "PUT", body: { spaceIds: data.getAll("app") } });
+onSubmit('[data-form="keep-items"]', async (form, data) => {
+  await api("/api/plan/keep", { method: "PUT", body: { ids: data.getAll("item") } });
   location.reload();
 });
 

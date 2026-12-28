@@ -280,6 +280,7 @@ export async function transferOwnership(env: Env, actor: Actor, spaceId: string,
   await env.DB.batch([
     env.DB.prepare("UPDATE membership SET role = 'admin', kept_at = NULL WHERE space_id = ? AND user_id = ?").bind(spaceId, actor.userId),
     env.DB.prepare("UPDATE membership SET role = 'owner' WHERE space_id = ? AND user_id = ?").bind(spaceId, targetUserId),
+    env.DB.prepare("UPDATE machine SET kept_at = NULL WHERE space_id = ?").bind(spaceId),
   ]);
 }
 

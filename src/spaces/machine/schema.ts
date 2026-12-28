@@ -21,6 +21,8 @@ export const machine = sqliteTable(
     hostInfo: text("host_info"),
     lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
     revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+    /** Chosen by the space's owner to work when their plan has fewer computers (src/platform/plans.ts). */
+    keptAt: integer("kept_at", { mode: "timestamp_ms" }),
     createdBy: text("created_by").notNull(),
     createdVia: text("created_via").notNull(),
     recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),

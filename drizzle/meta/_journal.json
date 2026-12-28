@@ -169,6 +169,13 @@
       "when": 1798445427636,
       "tag": "0023_plan_kept_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798447114481,
+      "tag": "0024_plan_kept_machines",
+      "breakpoints": true
     }
   ]
 }

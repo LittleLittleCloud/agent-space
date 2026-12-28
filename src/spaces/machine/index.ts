@@ -5,6 +5,7 @@ import { createDb } from "../../db/client";
 import type { Env } from "../../env";
 import { SpaceError } from "../../platform/errors";
 import { recordMeters } from "../../platform/meter";
+import { checkDesktop, checkMachineCall } from "../../platform/plans";
 import { defineSpaceType, type ActionTool, type ReadTool, type ToolContext } from "../../platform/space-type";
 import { DEFAULT_MACHINE_SETTINGS, MACHINE_BACKENDS, type CallResult, type HostInfo, type MachineMethod, type MachineSettings } from "./protocol";
 import { machine } from "./schema";
@@ -50,11 +51,19 @@ async function resolveMachine(ctx: ToolContext, ref: string | undefined): Promis
   throw new SpaceError("invalid_input", "This space has several machines; pass machine (its name or id).", { candidates });
 }
 
+/** Always possible and not counted: looking at the machine, and stopping what runs there. */
+const UNCOUNTED: ReadonlySet<MachineMethod> = new Set<MachineMethod>(["status", "diagnose", "exec_kill"]);
+
 /** Calls the connector through the machine's Durable Object; connector errors become SpaceErrors. */
 async function callMachine(ctx: ToolContext, target: MachineRow, method: MachineMethod, params: Record<string, unknown>, timeoutMs: number) {
   if (!target.pairedAt) throw new SpaceError("unavailable", `"${target.name}" has not been set up yet: run the pairing command on that computer.`);
-  await recordMeters(ctx.env, ctx.space.id, { add: { machine_calls: 1 } });
+  // A running job's output can still be read when no new command is allowed (exec_output).
+  if (!UNCOUNTED.has(method) && method !== "exec_output") await checkMachineCall(ctx.env, ctx.space.id, target.id);
+  const started = Date.now();
   const outcome = (await machineStub(ctx.env, target.id).call(method, params, timeoutMs)) as CallResult;
+  if (!UNCOUNTED.has(method) && (outcome.ok || outcome.error.code !== "machine_offline")) {
+    await recordMeters(ctx.env, ctx.space.id, { add: { machine_calls: 1, machine_call_seconds: Math.round((Date.now() - started) / 1000) } });
+  }
   if (outcome.ok) return outcome.result as Record<string, unknown>;
   const { code, message } = outcome.error;
   if (code === "machine_offline" || code === "timeout" || code === "container") throw new SpaceError("unavailable", message, { machine: target.name, reason: code });
@@ -167,7 +176,9 @@ const execOutput: ReadTool<{ machine: typeof machineRef; jobId: typeof jobId; of
   minRole: "member",
   async run(ctx, input) {
     const target = await resolveMachine(ctx, input.machine);
-    const wait = input.wait ?? 20;
+    // Waiting is what costs: without commands left, only what is there already.
+    const allowed = await checkMachineCall(ctx.env, ctx.space.id, target.id).then(() => true, () => false);
+    const wait = allowed ? (input.wait ?? 20) : 0;
     const result = await callMachine(
       ctx,
       target,
@@ -405,6 +416,7 @@ const desktop: ActionTool<typeof desktopInput> = {
     if (host?.desktop !== "container") {
       throw new SpaceError("unavailable", `"${target.name}" has no remote desktop. It comes with container mode: the person at that computer runs msc set mode container (it needs Docker and msc 0.24 or later).`);
     }
+    await checkDesktop(ctx.env, ctx.space.id, target.id);
     const now = await desktopNow(ctx, target);
     const t = text(ctx);
     const summary = input.reason ? t.desktopHandoff(ctx.actor.displayName, target.name, input.reason) : t.desktopShared(ctx.actor.displayName, target.name);
@@ -444,6 +456,8 @@ const browser: ActionTool<typeof browserInput> = {
       if (value === undefined) throw new SpaceError("invalid_input", `${input.action} needs ${what}.`);
       return value;
     };
+    // A person takes over on the remote desktop, unless it is the owner's own browser.
+    if (input.action === "handoff" && target.hostInfo && (JSON.parse(target.hostInfo) as HostInfo).browser === "container") await checkDesktop(ctx.env, ctx.space.id, target.id);
     const params: Record<string, unknown> = { action: input.action, actor: actorOf(ctx) };
     if (input.action === "open" && input.url) params.url = input.url;
     if (input.action === "goto") params.url = need(input.url, "url");

@@ -10,6 +10,9 @@
 /** Whole millionths of a US dollar. */
 export type Money = number;
 
+/** The products that report each space's usage per day. */
+export type Service = "agentspace" | "feed" | "machine";
+
 /** What a space's day can report. */
 export type DailyMeter =
   | "code_versions"
@@ -20,12 +23,13 @@ export type DailyMeter =
   | "storage_byte_days"
   | "image_transforms"
   | "machine_calls"
+  | "machine_call_seconds"
   | "machine_do_messages"
   | "machine_do_seconds"
   | "desktop_seconds";
 
 export type ReportDayInput = {
-  service: "agentspace";
+  service: Service;
   /** UTC, as YYYY-MM-DD. */
   day: string;
   /** At most 500, each once. */
@@ -44,7 +48,7 @@ export type SharedBill = {
 };
 
 /**
- * On free, this app's own limits apply (src/platform/plans.ts) and nothing is charged. On pro, usage
+ * A user's plan for one product. On free, this app's own limits apply (src/platform/plans.ts) and nothing is charged. On pro, usage
  * comes out of the month's allowance (UTC), then out of the balance.
  */
 export type Plan = { plan: "free" } | { plan: "pro"; allowance: Money; used: Money; available: Money };
@@ -61,5 +65,5 @@ export interface BillingService {
   /** One month (UTC, YYYY-MM), for a usage page. */
   getUsage(input: { userId: string; month: string }): Promise<SharedBill>;
   /** null until plans start: then the balance alone decides. */
-  getPlan(input: { userId: string; service: "agentspace" }): Promise<Plan | null>;
+  getPlan(input: { userId: string; service: Service }): Promise<Plan | null>;
 }

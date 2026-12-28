@@ -124,6 +124,18 @@ describe("machine space", () => {
     const summaries = activity.body.items.map((i) => i.summary);
     expect(summaries).toContain("Sam ran on Studio PC: echo hello");
     expect(summaries).toContain("Owner asked Studio PC to restart");
+    // The exec and the restart; not the one while offline, nor status and diagnose.
+    expect(await env.DB.prepare("SELECT quantity FROM usage_meter WHERE space_id = ? AND meter = 'machine_calls'").bind(spaceId).first("quantity")).toBe(2);
+    ws.close();
+  });
+
+  it("records how long the site waited for the computer", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createMachineSpace(owner);
+    const { machineId, secret } = await addAndPair(owner, spaceId);
+    const { ws } = await connect(machineId, secret, () => new Promise((resolve) => setTimeout(() => resolve({ jobId: "job-1", status: "exited", exitCode: 0, output: "", nextOffset: 0 }), 900)));
+    expect((await apiCall(owner, "POST", `/spaces/${spaceId}/tools/exec`, { input: { command: "sleep 1" } })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT quantity FROM usage_meter WHERE space_id = ? AND meter = 'machine_call_seconds'").bind(spaceId).first("quantity")).toBe(1);
     ws.close();
   });
 

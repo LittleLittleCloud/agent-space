@@ -13,7 +13,8 @@ import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
 import { spaceIcon } from "../platform/icon";
-import { keepApps } from "../platform/plans";
+import { keepItems } from "../platform/plans";
+import { thisService } from "../platform/shared-billing";
 import { hasRole, ROLES } from "../platform/roles";
 import {
   acceptInvitation,
@@ -104,9 +105,9 @@ api.post("/spaces", async (c) => {
   return c.json({ id }, 201);
 });
 
-/** Which apps run, when the user's plan has fewer than they own. */
-api.put("/plan/apps", async (c) => {
-  await keepApps(c.env, c.get("user").id, (await body(c)).spaceIds);
+/** Which apps or computers work, when the user's plan has fewer than they own. */
+api.put("/plan/keep", async (c) => {
+  await keepItems(c.env, c.get("user").id, thisService(), (await body(c)).ids);
   return c.json({ ok: true });
 });
 

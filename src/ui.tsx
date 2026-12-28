@@ -5,7 +5,7 @@ import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
 import { type Bill, type BillItem, type BillLine, type SpaceBill } from "./platform/billing";
-import { FREE_LIMITS, type PlanView } from "./platform/plans";
+import type { PlanView } from "./platform/plans";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
@@ -758,48 +758,45 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
 };
 
 /** What the user's plan allows and how much of it is used. */
-const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView; spaces: SpaceSummary[] }> = ({ locale, month, plan, spaces }) => {
+const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView }> = ({ locale, month, plan }) => {
   const m = messagesFor(locale).usage;
+  const p = m.plans[plan.service];
   const usd = usdFormat(locale);
   const num = (n: number) => n.toLocaleString(locale);
-  const { free, pro } = plan;
+  const { pro, items, itemLimit } = plan;
   const rows: { id: string; label: string; used: number; max: number; text: string }[] = [
     ...(pro ? [{ id: "allowance", label: m.planAllowance, used: pro.usedUsd, max: pro.allowanceUsd, text: m.ofQuota(usd(pro.usedUsd), usd(pro.allowanceUsd)) }] : []),
-    { id: "apps", label: m.planApps, used: plan.apps.length, max: plan.appLimit, text: m.ofQuota(num(plan.apps.length), num(plan.appLimit)) },
-    ...(free
-      ? [
-          { id: "runs", label: m.planRuns, used: free.runs, max: FREE_LIMITS.runs, text: m.ofQuota(num(free.runs), num(FREE_LIMITS.runs)) },
-          { id: "publishes", label: m.planPublishes, used: free.publishes, max: FREE_LIMITS.publishes, text: m.ofQuota(num(free.publishes), num(FREE_LIMITS.publishes)) },
-          { id: "schedules", label: m.planSchedules, used: free.schedules, max: FREE_LIMITS.schedules, text: m.ofQuota(num(free.schedules), num(FREE_LIMITS.schedules)) },
-          { id: "files", label: m.storage, used: free.fileBytes, max: FREE_LIMITS.fileBytes, text: m.ofQuota(formatBytes(free.fileBytes, locale), formatBytes(FREE_LIMITS.fileBytes, locale)) },
-        ]
-      : []),
+    ...(itemLimit === null ? [] : [{ id: "items", label: p.items, used: items.length, max: itemLimit, text: m.ofQuota(num(items.length), num(itemLimit)) }]),
+    ...plan.counts.map(({ id, used, max }) => ({
+      id, used, max, label: id === "files" ? p.files : m.planCounts[id],
+      text: id === "files" ? m.ofQuota(formatBytes(used, locale), formatBytes(max, locale)) : m.ofQuota(num(used), num(max)),
+    })),
   ];
-  // What stops apps until the month ends; the others only stop something new.
-  const stops = free ? free.runs / FREE_LIMITS.runs : pro!.creditUsd > 0 ? 0 : pro!.usedUsd / pro!.allowanceUsd;
+  // The first count is the one that stops the product; the others only stop something new.
+  const stops = pro ? (pro.creditUsd > 0 ? 0 : pro.usedUsd / pro.allowanceUsd) : plan.counts[0]!.used / plan.counts[0]!.max;
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "numeric", month: "long" });
   return (
     <section class="card stack-sm" id="plan">
-      <h2>{free ? m.planFree(monthName) : m.planPro(monthName)}</h2>
-      <p class="small muted" style="margin:0">{free ? m.planFreeIntro : m.planProIntro}</p>
-      {stops >= 0.8 ? <p class="small error-text" id="plan-warning" style="margin:0">{stops >= 1 ? m.planUsedUp : m.planNearlyUsedUp}</p> : null}
+      <h2>{pro ? m.planPro(monthName) : m.planFree(monthName)}</h2>
+      <p class="small muted" style="margin:0">{pro ? `${p.together} ${m.planProIntro}` : p.freeIntro}</p>
+      {stops >= 0.8 ? <p class="small error-text" id="plan-warning" style="margin:0">{pro ? (stops >= 1 ? p.proUsedUp : p.proNearlyUsedUp) : stops >= 1 ? p.freeUsedUp : p.freeNearlyUsedUp}</p> : null}
       <div class="plan-rows">
         {rows.map((row) => (
-          <div class={row.used > row.max || (row.used === row.max && row.id !== "apps" && row.id !== "schedules") ? "plan-row over" : "plan-row"} data-item={row.id}>
+          <div class={row.used > row.max || (row.used === row.max && row.id !== "items" && row.id !== "schedules") ? "plan-row over" : "plan-row"} data-item={row.id}>
             <div class="spread small"><span>{row.label}</span><span class="num">{row.text}</span></div>
             <span class="usage-meter" aria-hidden="true"><i style={`width:${Math.min(100, (row.used / row.max) * 100)}%`}></i></span>
           </div>
         ))}
         {pro ? <div class="spread small" data-item="credit"><span>{m.planCredit}</span><span class="num">{usd(pro.creditUsd)}</span></div> : null}
       </div>
-      {plan.apps.length > plan.appLimit ? (
-        <form data-form="keep-apps" class="stack-sm" id="keep-apps">
-          <h3>{m.keepTitle}</h3>
-          <p class="small muted" style="margin:0">{m.keepIntro(plan.appLimit)}</p>
-          {plan.apps.map((app) => (
+      {itemLimit !== null && items.length > itemLimit ? (
+        <form data-form="keep-items" class="stack-sm" id="keep-items">
+          <h3>{p.keepTitle}</h3>
+          <p class="small muted" style="margin:0">{p.keepIntro(itemLimit)}</p>
+          {items.map((item) => (
             <label class="radio-card">
-              <input type="checkbox" name="app" value={app.spaceId} checked={app.runs} />
-              {spaces.find((s) => s.id === app.spaceId)?.name}
+              <input type={itemLimit === 1 ? "radio" : "checkbox"} name="item" value={item.id} checked={item.runs} />
+              {item.name}
             </label>
           ))}
           <p class="status small" role="status"></p>
@@ -842,14 +839,14 @@ export const UsagePage: FC<{
     if (!bills) return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billUnavailable}</p></section>;
     const { bill, spaceBills } = bills;
     // Free costs nothing: there is no bill, only the plan's limits, which count all apps together.
-    if (bill.plan?.free) return selected ? null : <PlanCard locale={locale} month={bill.month} plan={bill.plan} spaces={spaces} />;
+    if (bill.plan?.plan === "free") return selected ? null : <PlanCard locale={locale} month={bill.month} plan={bill.plan} />;
     const billOf = (s: SpaceSummary) => spaceBills.get(s.id);
     if (selected) return <BillCard locale={locale} month={bill.month} lines={billOf(selected)!.lines} totalUsd={billOf(selected)!.totalUsd} space={selected} hourly={bill.shared} pro={!!bill.plan} />;
     const bySpace = spaces.filter(billOf).map((s) => ({ space: s, totalUsd: billOf(s)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
     const deletedUsd = Math.max(0, bill.totalUsd - bySpace.reduce((sum, s) => sum + s.totalUsd, 0));
     return (
       <>
-        {bill.plan ? <PlanCard locale={locale} month={bill.month} plan={bill.plan} spaces={spaces} /> : null}
+        {bill.plan ? <PlanCard locale={locale} month={bill.month} plan={bill.plan} /> : null}
         <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} hourly={bill.shared} pro={!!bill.plan} account={{ bill, bySpace, deletedUsd }} />
       </>
     );
@@ -860,12 +857,15 @@ export const UsagePage: FC<{
   const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", month: "numeric", day: "numeric" });
   const peak = Math.max(...usage.days.map((d) => d.runs));
   const bySpace = new Map(usage.spaces.map((s) => [s.spaceId, s]));
+  // Only apps run code.
+  const apps = SITE === "app";
   const tiles = [
     { label: m.runs, value: num(total("runs")), note: runNotes(total("scheduledRuns"), total("failures")) },
     { label: m.fetches, value: num(total("fetches")), note: "" },
+  ].slice(apps ? 0 : 2).concat(
     { label: m.records, value: num(total("records")), note: "" },
     { label: m.storage, value: formatBytes(total("storageBytes"), locale), note: selected ? m.now : m.allSpaces },
-  ];
+  );
   return (
     <Layout locale={locale} title={m.title} user={user} page="usage" nav={{ spaces, current: "usage" }}>
       <div class="stack" style="max-width:860px">
@@ -877,7 +877,7 @@ export const UsagePage: FC<{
             <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
           ))}
         </div>
-        <section class="card stack-sm">
+        {apps ? <section class="card stack-sm">
           <h2>{m.perDay}</h2>
           {peak ? (
             <>
@@ -901,7 +901,7 @@ export const UsagePage: FC<{
           ) : (
             <p class="muted" style="margin:0">{m.noRuns}</p>
           )}
-        </section>
+        </section> : null}
         {selected ? null : (
           <>
         <h2 class="group-title">{m.bySpace}</h2>

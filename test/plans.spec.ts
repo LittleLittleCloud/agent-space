@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import type { BillingService, Plan } from "../src/platform/billing-service";
 import { utcDay } from "../src/platform/meter";
-import { checkFiles, checkRun, FREE_LIMITS, PRO_LIMITS } from "../src/platform/plans";
+import { checkDesktop, checkFiles, checkMachineCall, checkNewMachine, checkRun, FREE_FEED_LIMITS, FREE_LIMITS, FREE_MACHINE_LIMITS, keepItems, planView, PRO_LIMITS } from "../src/platform/plans";
+import { sharedBills } from "../src/platform/shared-billing";
 import { runSchedule } from "../src/spaces/app/schedules";
-import { addMember, apiCall, appEnv, appWith, BASE, createAppSpace, runTool, signUp, type TestUser } from "./helpers";
+import { addMember, apiCall, appEnv, appWith, BASE, createAppSpace, createFeedingSpace, runTool, signUp, type TestUser } from "./helpers";
 
 const FREE: Plan = { plan: "free" };
 const pro = (available: number, used = 0): Plan => ({ plan: "pro", allowance: 5_000_000, used, available });
@@ -144,11 +145,11 @@ describe("the Free plan", () => {
     const { owner, spaceId } = await app();
     const second = await createAppSpace(owner, "Second");
     await addFile(second, owner.id, FREE_LIMITS.fileBytes - 10);
-    await checkFiles(env, spaceId, 0);
-    await checkFiles(env, spaceId, 10);
-    await expect(checkFiles(env, spaceId, 11)).rejects.toMatchObject({ code: "quota_exceeded" });
+    await checkFiles(env, { id: spaceId, type: "app" }, 0);
+    await checkFiles(env, { id: spaceId, type: "app" }, 10);
+    await expect(checkFiles(env, { id: spaceId, type: "app" }, 11)).rejects.toMatchObject({ code: "quota_exceeded" });
     await addFile(spaceId, owner.id, 10);
-    await expect(checkFiles(env, spaceId, 0)).rejects.toMatchObject({ code: "quota_exceeded" });
+    await expect(checkFiles(env, { id: spaceId, type: "app" }, 0)).rejects.toMatchObject({ code: "quota_exceeded" });
     const upload = await worker.fetch(
       new Request(`${BASE}/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { cookie: owner.cookie, origin: BASE }, body: "%PDF-1.4 test" }),
       env,
@@ -178,7 +179,7 @@ describe("more apps than the plan runs", () => {
     return { owner, ids: ids as [string, string, string, string] };
   }
   const paused = (spaceId: string) => checkRun(env, spaceId).then(() => false, (error) => (error.message as string).includes("choose which ones run"));
-  const keep = (user: TestUser, spaceIds: unknown) => as(user, "PUT", "/api/plan/apps", { spaceIds });
+  const keep = (user: TestUser, spaceIds: unknown) => as(user, "PUT", "/api/plan/keep", { ids: spaceIds });
 
   it("runs the oldest until the owner chooses", async () => {
     const { owner, ids } = await four();
@@ -217,13 +218,13 @@ describe("the Pro plan", () => {
     await addMeter(spaceId, "publishes", FREE_LIMITS.publishes * 2);
     await addFile(spaceId, owner.id, FREE_LIMITS.fileBytes * 2);
     expect((await publish(owner, spaceId)).status).toBe(200);
-    await checkFiles(env, spaceId, 1);
+    await checkFiles(env, { id: spaceId, type: "app" }, 1);
 
     getPlan.mockResolvedValue(pro(0, 5_000_000));
     await useBilling(spaceId);
     expect((await run(owner, spaceId)).body.error.code).toBe("credit_exhausted");
     expect((await publish(owner, spaceId)).status).toBe(402);
-    await expect(checkFiles(env, spaceId, 1)).rejects.toMatchObject({ code: "credit_exhausted" });
+    await expect(checkFiles(env, { id: spaceId, type: "app" }, 1)).rejects.toMatchObject({ code: "credit_exhausted" });
   });
 
   it("has more apps", async () => {
@@ -231,6 +232,138 @@ describe("the Pro plan", () => {
     const owner = await signUp("Owner");
     for (let i = 0; i < PRO_LIMITS.apps; i++) await createAppSpace(owner, `App ${i}`);
     expect((await newApp(owner, "One more")).text).toContain("plan has 20 apps");
+  });
+});
+
+describe("Baby Log", () => {
+  it("has 1 GB for the photos and videos of all the owner's logs on Free", async () => {
+    const owner = await signUp("Owner");
+    const [first, second] = [await createFeedingSpace(owner, "One"), await createFeedingSpace(owner, "Two")];
+    const log = { id: first, type: "feeding" };
+    await addFile(second, owner.id, FREE_FEED_LIMITS.fileBytes - 10);
+    // An app's files are App Space's.
+    await addFile(await createAppSpace(owner, "App"), owner.id, 1000);
+    await checkFiles(env, log, 10);
+    await expect(checkFiles(env, log, 11)).rejects.toMatchObject({ code: "quota_exceeded", message: expect.stringContaining("1 GB") });
+    expect(getPlan).toHaveBeenLastCalledWith({ userId: owner.id, service: "feed" });
+    expect(await planView(env, owner.id, "feed")).toMatchObject({ itemLimit: null, counts: [{ id: "files", used: FREE_FEED_LIMITS.fileBytes - 10 }] });
+    await expect(keepItems(env, owner.id, "feed", [first])).rejects.toMatchObject({ code: "invalid_input" });
+
+    getPlan.mockResolvedValue(pro(1));
+    await checkFiles(env, log, 1000);
+    getPlan.mockResolvedValue(pro(0, 5_000_000));
+    await expect(checkFiles(env, log, 1)).rejects.toMatchObject({ code: "credit_exhausted" });
+    getPlan.mockResolvedValue(null);
+    await checkFiles(env, log, 1000);
+  });
+
+  it("takes text when the files are full, and refuses an upload", async () => {
+    const owner = await signUp("Owner");
+    const spaceId = await createFeedingSpace(owner);
+    await addFile(spaceId, owner.id, FREE_FEED_LIMITS.fileBytes);
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(60).fill(0)]);
+    const upload = await worker.fetch(
+      new Request(`${BASE}/api/spaces/${spaceId}/blobs`, { method: "POST", headers: { cookie: owner.cookie, origin: BASE }, body: jpeg }),
+      env,
+      createExecutionContext(),
+    );
+    expect(upload.status).toBe(413);
+    expect(await upload.text()).toContain("1 GB");
+    expect((await as(owner, "POST", `/api/spaces/${spaceId}/tools/log_bath`, { input: { durationMin: 10 } })).status).toBe(200);
+  });
+});
+
+describe("Machine Space", () => {
+  /** A space with this many computers, oldest first. */
+  async function computers(n: number) {
+    const owner = await signUp("Owner");
+    const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "machine", name: "Lab", displayName: "Owner", timezone: "Asia/Shanghai", locale: "en" });
+    const spaceId = created.body.id;
+    const ids = Array.from({ length: n }, () => crypto.randomUUID());
+    if (n) {
+      await appEnv.DB.batch(
+        ids.map((id, i) =>
+          appEnv.DB.prepare("INSERT INTO machine (id, space_id, name, settings, paired_at, host_info, created_by, created_via, recorded_at) VALUES (?, ?, ?, '{}', 1, ?, ?, 'Web', ?)").bind(
+            id, spaceId, `PC ${i}`, JSON.stringify({ hostname: "pc", desktop: "container", browser: "container" }), owner.id, i,
+          ),
+        ),
+      );
+    }
+    return { owner, spaceId, ids };
+  }
+  const tool = (user: TestUser, spaceId: string, name: string, input: unknown) => as(user, "POST", `/api/spaces/${spaceId}/tools/${name}`, { input });
+  const paused = (spaceId: string, id: string) => checkMachineCall(env, spaceId, id).then(() => false, (error) => (error.message as string).includes("choose which ones work"));
+
+  it("stops new commands at the month's 2,000 on Free, not looking at the computer", async () => {
+    const { owner, spaceId, ids } = await computers(1);
+    await addMeter(spaceId, "machine_calls", FREE_MACHINE_LIMITS.calls - 1);
+    await checkMachineCall(env, spaceId, ids[0]!);
+    // It is offline: not counted.
+    expect((await tool(owner, spaceId, "exec", { command: "ls" })).text).toContain("machine_offline");
+    await checkMachineCall(env, spaceId, ids[0]!);
+    await addMeter(spaceId, "machine_calls", 1);
+    const refused = await tool(owner, spaceId, "exec", { command: "ls" });
+    expect(refused.status).toBe(402);
+    expect(refused.text).toContain("2,000 commands");
+    expect((await tool(owner, spaceId, "status", {})).status).toBe(200);
+    for (const [name, input] of [["exec_output", { jobId: "job-1" }], ["exec_kill", { jobId: "job-1" }]] as const) {
+      expect((await tool(owner, spaceId, name, input)).text).toContain("machine_offline");
+    }
+    getPlan.mockResolvedValue(pro(1));
+    await checkMachineCall(env, spaceId, ids[0]!);
+    getPlan.mockResolvedValue(pro(0, 5_000_000));
+    await expect(checkMachineCall(env, spaceId, ids[0]!)).rejects.toMatchObject({ code: "credit_exhausted" });
+    getPlan.mockResolvedValue(null);
+    await checkMachineCall(env, spaceId, ids[0]!);
+  });
+
+  it("has one computer on Free and five on Pro", async () => {
+    const { owner, spaceId } = await computers(1);
+    const add = () => as(owner, "POST", `/api/spaces/${spaceId}/machines`, { name: `New ${crypto.randomUUID().slice(0, 6)}` });
+    const refused = await add();
+    expect(refused.status).toBe(402);
+    expect(refused.text).toContain("1 computer over all");
+    getPlan.mockResolvedValue(pro(1));
+    for (let i = 0; i < 4; i++) expect((await add()).status).toBe(201);
+    expect((await add()).text).toContain("5 computers");
+    getPlan.mockResolvedValue(null);
+    await checkNewMachine(env, spaceId);
+  });
+
+  it("lets the owner choose which computer works", async () => {
+    const { owner, spaceId, ids } = await computers(3);
+    const [a, b, c] = ids as [string, string, string];
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, true, true]);
+    await expect(keepItems(env, owner.id, "machine", [a, b])).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(keepItems(env, owner.id, "machine", [(await computers(1)).ids[0]])).rejects.toMatchObject({ code: "not_found" });
+    await keepItems(env, owner.id, "machine", [c]);
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([true, true, false]);
+    expect((await planView(env, owner.id, "machine"))!.items[0]).toEqual({ id: c, name: "PC 2 · Lab", runs: true });
+    getPlan.mockResolvedValue(pro(1));
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, false, false]);
+    const heir = await addMember(owner, spaceId, "admin", "Heir");
+    await apiCall(owner, "POST", `/spaces/${spaceId}/transfer`, { userId: heir.id });
+    expect(await appEnv.DB.prepare("SELECT COUNT(*) AS n FROM machine WHERE space_id = ? AND kept_at IS NOT NULL").bind(spaceId).first("n")).toBe(0);
+  });
+
+  it("keeps the remote desktop for Pro", async () => {
+    const { owner, spaceId, ids } = await computers(1);
+    const open = () => as(owner, "POST", `/api/spaces/${spaceId}/machines/${ids[0]}/desktop`, {});
+    for (const refused of [await open(), await tool(owner, spaceId, "desktop", {}), await tool(owner, spaceId, "browser", { action: "handoff" })]) {
+      expect(refused.status).toBe(402);
+      expect(refused.text).toContain("part of the Pro plan");
+    }
+    getPlan.mockResolvedValue(pro(1));
+    expect((await tool(owner, spaceId, "desktop", {})).status).toBe(200);
+    getPlan.mockResolvedValue(pro(0, 5_000_000));
+    await expect(checkDesktop(env, spaceId, ids[0]!)).rejects.toMatchObject({ code: "credit_exhausted" });
+  });
+
+  it("lists only its own items on the bill", async () => {
+    const { owner } = await computers(1);
+    const bills = await sharedBills(env, owner.id, [], Date.now(), "machine");
+    expect(bills!.bill.lines.map((l) => l.item)).toEqual(["desktop_seconds", "machine_calls", "machine_call_seconds"]);
+    expect(getPlan).toHaveBeenLastCalledWith({ userId: owner.id, service: "machine" });
   });
 });
 
@@ -262,11 +395,11 @@ describe("the usage page", () => {
     const html = await page(owner);
     expect(html).toContain("Free plan ·");
     expect(html).toMatch(/data-item="runs".*?8,\d{3} of 10,000/s);
-    expect(html).toMatch(/data-item="apps".*?1 of 3/s);
+    expect(html).toMatch(/data-item="items".*?1 of 3/s);
     expect(html).toMatch(/data-item="files".*?0 [KM]?B of 200 MB/s);
     expect(html).toContain("More than 80% is used");
     expect(html).not.toContain('id="bill"');
-    expect(html).not.toContain('id="keep-apps"');
+    expect(html).not.toContain('id="keep-items"');
     expect(await page(owner, `?space=${spaceId}`)).not.toContain('id="plan"');
     await addRuns(spaceId, 2_000);
     expect(await page(owner)).toContain("your apps are paused until the 1st");
@@ -276,9 +409,9 @@ describe("the usage page", () => {
     const { owner } = await app();
     for (const name of ["Two", "Three", "Four"]) await createAppSpace(owner, name);
     const html = await page(owner);
-    expect(html).toContain('id="keep-apps"');
-    expect(html.match(/name="app"/g)).toHaveLength(4);
-    expect(html.match(/name="app"[^>]* checked/g)).toHaveLength(3);
+    expect(html).toContain('id="keep-items"');
+    expect(html.match(/name="item"/g)).toHaveLength(4);
+    expect(html.match(/name="item"[^>]* checked/g)).toHaveLength(3);
   });
 
   it("shows Pro's allowance, the credit and the bill", async () => {

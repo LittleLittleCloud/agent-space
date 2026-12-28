@@ -18,7 +18,7 @@ export type LedgerMeter = (typeof LEDGER_METERS)[number];
 export type DayUsage = Record<LedgerMeter, number>;
 
 /** The bill's lines, in the order shown. */
-export const BILL_ITEMS = ["runs", "run_seconds", "code_versions", "state_writes", "image_transforms", "storage", "desktop_seconds", "fetches", "machine_calls", "machine_do_seconds", "machine_do_messages"] as const;
+export const BILL_ITEMS = ["runs", "run_seconds", "code_versions", "state_writes", "image_transforms", "storage", "desktop_seconds", "fetches", "machine_calls", "machine_call_seconds", "machine_do_seconds", "machine_do_messages"] as const;
 export type BillItem = (typeof BILL_ITEMS)[number];
 
 export type Price = { usd: number; per: number } | null;
@@ -44,6 +44,7 @@ export const PRICES: Record<BillItem, Price> = {
   desktop_seconds: { usd: 0.008, per: 1000 },
   fetches: null,
   machine_calls: null,
+  machine_call_seconds: null,
   machine_do_seconds: null,
   machine_do_messages: null,
 };
@@ -199,6 +200,7 @@ function price(total: DayUsage, month: string): BillLine[] {
     desktop_seconds: total.desktop_seconds,
     fetches: total.fetches,
     machine_calls: total.machine_calls,
+    machine_call_seconds: total.machine_call_seconds,
     machine_do_seconds: total.machine_do_seconds,
     machine_do_messages: total.machine_do_messages,
   };
