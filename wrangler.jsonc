@@ -124,8 +124,13 @@
         "VAPID_PUBLIC_KEY": "BKYv-52otGCpCa66KOq9VSWxRCIf3Xu4q5BsQM4upKNi1-yYvUNQ7xxkKaum3tPPIWkuOUTVU4UelgDKZgs2W5g"
       },
       // The shared sign-in service issues and checks MCP tokens (src/platform/auth-service.ts). Not in
-      // "previews" below: it can't know each pull request's address, so those keep our own.
-      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" }],
+      // "previews" below: it can't know each pull request's address, so those keep our own. Billing neither: without a cron
+      // they report nothing, so they keep their own credit too.
+      "services": [
+        { "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" },
+        // Credit and bills, shared by every product (src/platform/billing-service.ts).
+        { "binding": "BILLING", "service": "littlelittlecloud-billing-preview", "entrypoint": "BillingRpc" }
+      ],
       // Workers Previews (`wrangler preview --env preview --name pr-<n>`): one per pull request,
       // under this Worker. Previews inherit nothing, so every binding is listed again. They share
       // preview's D1, KV, R2 and queue (the deployed preview Worker consumes the queue; previews
@@ -203,7 +208,11 @@
         "VAPID_PUBLIC_KEY": "BBhtuuNkPPom3jZ1vRz-sA0_c3QQyYwkotQz4UqwrB1U90O_WIokexxS_QtDW3J75p-HTiRZ_SGxtdMrfof6XOU"
       },
       // As in preview. Without this and AUTH_ISSUER the site goes back to its own sign-in for MCP clients.
-      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth", "entrypoint": "AuthRpc" }]
+      "services": [
+        { "binding": "AUTH", "service": "littlelittlecloud-auth", "entrypoint": "AuthRpc" },
+        // Credit and bills, shared by every product (src/platform/billing-service.ts).
+        { "binding": "BILLING", "service": "littlelittlecloud-billing", "entrypoint": "BillingRpc" }
+      ]
     }
   }
 }

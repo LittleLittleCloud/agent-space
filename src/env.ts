@@ -33,6 +33,8 @@ export type Env = {
   AUTH?: import("./platform/auth-service").AuthService;
   /** auth's origin, where MCP clients are sent to authorize. Required with AUTH. */
   AUTH_ISSUER?: string;
+  /** The shared billing service; absent → this app keeps credit and bills itself (src/platform/billing-service.ts). */
+  BILLING?: import("./platform/billing-service").BillingService;
   APP_URL: string;
   APP_ENVIRONMENT: string;
   /** Comma-separated space type ids this deployment serves (src/spaces/registry.ts); unset → every type. */

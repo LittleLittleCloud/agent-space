@@ -4,7 +4,7 @@ import { raw } from "hono/html";
 import type { SessionUser } from "./auth";
 import { LOCALES, type Locale } from "./i18n";
 import { clientMessages, messagesFor } from "./i18n/messages";
-import { type Bill, type BillItem, type BillLine, PRICES, type SpaceBill } from "./platform/billing";
+import { type Bill, type BillItem, type BillLine, type SpaceBill } from "./platform/billing";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
@@ -668,12 +668,13 @@ const usdFormat = (locale: Locale) => (n: number, digits = 2) =>
  * This month's bill at the draft prices: one line per meter, nothing charged yet. For all the
  * user's spaces: with the starter credit and what each owned space cost. For one space: its lines only.
  */
-const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd: number; space?: SpaceSummary; account?: { bill: Bill; bySpace: { space: SpaceSummary; totalUsd: number }[]; deletedUsd: number } }> = ({
+const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd: number; space?: SpaceSummary; hourly: boolean; account?: { bill: Bill; bySpace: { space: SpaceSummary; totalUsd: number }[]; deletedUsd: number } }> = ({
   locale,
   month,
   lines,
   totalUsd,
   space,
+  hourly,
   account,
 }) => {
   const m = messagesFor(locale).usage;
@@ -691,12 +692,12 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
   return (
     <section class="card stack-sm" id="bill">
       <h2>{space ? m.billSpaceTitle(space.name, monthName) : m.billTitle(monthName)}</h2>
-      <p class="small muted" style="margin:0">{space ? m.billSpaceIntro : m.billIntro}</p>
+      <p class="small muted" style="margin:0">{space ? m.billSpaceIntro : m.billIntro}{hourly ? ` ${m.billHourly}` : ""}</p>
       <table class="usage-table bill-table num">
         <thead><tr><th>{m.billItem}</th><th>{m.billUsed}</th><th class="bill-price">{m.billPrice}</th><th>{m.billAmount}</th></tr></thead>
         <tbody>
           {lines.map((line) => {
-            const price = PRICES[line.item];
+            const price = line.price;
             return (
               <tr data-item={line.item}>
                 <td>{m.billItems[line.item]}</td>
@@ -724,6 +725,9 @@ const BillCard: FC<{ locale: Locale; month: string; lines: BillLine[]; totalUsd:
                 <div class="spread small muted"><span>{m.billDeletedSpaces}</span><span class="num">{amount(account.deletedUsd)}</span></div>
               ) : null}
             </div>
+          ) : null}
+          {account.bill.otherProductsUsd >= 0.005 ? (
+            <div class="spread small muted" id="bill-other"><span>{m.billOtherProducts}</span><span class="num">{amount(account.bill.otherProductsUsd)}</span></div>
           ) : null}
           <div class={account.bill.owedUsd > 0 ? "bill-credit over" : "bill-credit"}>
             <div class="spread small">
@@ -772,16 +776,22 @@ export const UsagePage: FC<{
   user: SessionUser;
   spaces: SpaceSummary[];
   usage: Usage;
-  bill: Bill;
-  spaceBills: Map<string, SpaceBill>;
+  /** null: billing could not be reached. */
+  bills: { bill: Bill; spaceBills: Map<string, SpaceBill> } | null;
   /** Only this space, from ?space=. */
   selected: SpaceSummary | null;
-}> = ({ locale, user, spaces, usage, bill, spaceBills, selected }) => {
+}> = ({ locale, user, spaces, usage, bills, selected }) => {
   const m = messagesFor(locale).usage;
-  const selectedBill = selected ? spaceBills.get(selected.id) : undefined;
-  const owned = spaces.filter((s) => spaceBills.has(s.id));
-  const billBySpace = owned.map((s) => ({ space: s, totalUsd: spaceBills.get(s.id)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
-  const deletedUsd = Math.max(0, bill.totalUsd - billBySpace.reduce((sum, s) => sum + s.totalUsd, 0));
+  const billCard = () => {
+    if (selected && selected.role !== "owner") return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billNotOwner}</p></section>;
+    if (!bills) return <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billUnavailable}</p></section>;
+    const { bill, spaceBills } = bills;
+    const billOf = (s: SpaceSummary) => spaceBills.get(s.id);
+    if (selected) return <BillCard locale={locale} month={bill.month} lines={billOf(selected)!.lines} totalUsd={billOf(selected)!.totalUsd} space={selected} hourly={bill.shared} />;
+    const bySpace = spaces.filter(billOf).map((s) => ({ space: s, totalUsd: billOf(s)!.totalUsd })).sort((a, b) => b.totalUsd - a.totalUsd);
+    const deletedUsd = Math.max(0, bill.totalUsd - bySpace.reduce((sum, s) => sum + s.totalUsd, 0));
+    return <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} hourly={bill.shared} account={{ bill, bySpace, deletedUsd }} />;
+  };
   const num = (n: number) => n.toLocaleString(locale);
   const runNotes = (scheduled: number, failures: number) => [scheduled ? m.scheduled(num(scheduled)) : "", failures ? m.failed(num(failures)) : ""].filter(Boolean).join(" · ");
   const total = (key: "runs" | "scheduledRuns" | "failures" | "fetches" | "records" | "storageBytes") => usage.spaces.reduce((sum, s) => sum + s[key], 0);
@@ -799,13 +809,7 @@ export const UsagePage: FC<{
       <div class="stack" style="max-width:860px">
         <div class="page-head"><div><h1>{m.title}</h1><p class="sub">{selected ? m.introSpace(selected.name, USAGE_DAYS) : m.intro(USAGE_DAYS)}</p></div></div>
         <UsageFilter locale={locale} spaces={spaces} selected={selected} />
-        {!selected ? (
-          <BillCard locale={locale} month={bill.month} lines={bill.lines} totalUsd={bill.totalUsd} account={{ bill, bySpace: billBySpace, deletedUsd }} />
-        ) : selectedBill ? (
-          <BillCard locale={locale} month={bill.month} lines={selectedBill.lines} totalUsd={selectedBill.totalUsd} space={selected} />
-        ) : (
-          <section class="card" id="bill"><p class="small muted" style="margin:0">{m.billNotOwner}</p></section>
-        )}
+        {billCard()}
         <div class="usage-tiles">
           {tiles.map((tile) => (
             <div class="card usage-tile"><span class="small muted">{tile.label}</span><strong>{tile.value}</strong><span class="small muted">{tile.note}</span></div>
