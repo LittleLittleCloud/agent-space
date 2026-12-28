@@ -317,15 +317,15 @@ describe("Machine Space", () => {
     await checkMachineCall(env, spaceId, ids[0]!);
   });
 
-  it("has one computer on Free and five on Pro", async () => {
+  it("has one computer on Free and more on Pro", async () => {
     const { owner, spaceId } = await computers(1);
     const add = () => as(owner, "POST", `/api/spaces/${spaceId}/machines`, { name: `New ${crypto.randomUUID().slice(0, 6)}` });
     const refused = await add();
     expect(refused.status).toBe(402);
     expect(refused.text).toContain("1 computer over all");
     getPlan.mockResolvedValue(pro(1));
-    for (let i = 0; i < 4; i++) expect((await add()).status).toBe(201);
-    expect((await add()).text).toContain("5 computers");
+    for (let i = 1; i < PRO_LIMITS.machines; i++) expect((await add()).status).toBe(201);
+    expect((await add()).text).toContain(`${PRO_LIMITS.machines} computers`);
     getPlan.mockResolvedValue(null);
     await checkNewMachine(env, spaceId);
   });
