@@ -23,7 +23,7 @@ export const FREE_FEED_LIMITS = { fileBytes: 1024 * MB } as const;
 /** Machine Space's. calls: what the site passes on to the computers in a month (callMachine). No remote desktop. */
 export const FREE_MACHINE_LIMITS = { machines: 1, calls: 2000 } as const;
 /** Everything else is paid for, and the limits of each space apply (APP_LIMITS, SCHEDULE_LIMITS, BLOB_LIMITS). */
-export const PRO_LIMITS = { apps: 20, machines: 5 } as const;
+export const PRO_LIMITS = { apps: 20, machines: 20 } as const;
 
 const appLimit = (plan: Plan) => (plan.plan === "free" ? FREE_LIMITS : PRO_LIMITS).apps;
 const machineLimit = (plan: Plan) => (plan.plan === "free" ? FREE_MACHINE_LIMITS : PRO_LIMITS).machines;

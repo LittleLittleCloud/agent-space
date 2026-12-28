@@ -654,7 +654,8 @@ function formatBytes(bytes: number, locale: Locale): string {
   const units = ["KB", "MB", "GB"];
   let value = bytes / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // From 1023.5 on it would round to "1,024 MB".
+  while (value >= 1023.5 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
