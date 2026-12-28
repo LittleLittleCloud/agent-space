@@ -385,6 +385,16 @@ export const usageReport = sqliteTable("usage_report", {
   reportedAt: integer("reported_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/** When a user's plan was last checked, and which emails about it were sent (src/platform/usage-emails.ts). */
+export const usageEmail = sqliteTable("usage_email", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  checkedAt: integer("checked_at", { mode: "timestamp_ms" }).notNull(),
+  /** JSON: item → { level, month }. */
+  told: text("told").notNull(),
+});
+
 /**
  * Credit given to a user, spent on the usage of the spaces they own before anything is charged.
  * Only ever added to: a correction is another row, negative. The starter credit is a row too

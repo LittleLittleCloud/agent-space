@@ -13,6 +13,7 @@ import { purgeSpace, sweepPurges } from "./platform/purge";
 import { listSpacesForUser, previewInvitation } from "./platform/spaces";
 import { monthBill, rollupUsage, spaceBills } from "./platform/billing";
 import { reportUsage, sharedBills } from "./platform/shared-billing";
+import { sweepUsageEmails } from "./platform/usage-emails";
 import { usageForUser } from "./platform/usage";
 import { dispatchNotification, sweepOutbox } from "./push/notify";
 import { dispatchReminder, sweepReminders } from "./push/reminders";
@@ -281,6 +282,6 @@ export default {
     await Promise.all(batch.messages.filter(isRun).map(handle));
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepSchedules(env), sweepBlobs(env), sweepPurges(env), rollupUsage(env), reportUsage(env)]).then(() => undefined));
+    ctx.waitUntil(Promise.all([sweepOutbox(env), sweepReminders(env), sweepSchedules(env), sweepBlobs(env), sweepPurges(env), rollupUsage(env), reportUsage(env), sweepUsageEmails(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env, NotifyMessage>;
