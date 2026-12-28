@@ -13,6 +13,7 @@ import { listConnections, revokeConnection } from "../platform/connections";
 import { SpaceError } from "../platform/errors";
 import { executeTool } from "../platform/executor";
 import { spaceIcon } from "../platform/icon";
+import { checkout, openPortal } from "../platform/payments";
 import { keepItems } from "../platform/plans";
 import { thisService } from "../platform/shared-billing";
 import { hasRole, ROLES } from "../platform/roles";
@@ -110,6 +111,12 @@ api.put("/plan/keep", async (c) => {
   await keepItems(c.env, c.get("user").id, thisService(), (await body(c)).ids);
   return c.json({ ok: true });
 });
+
+/** Buys Pro of this product, or credit: answers the page of Stripe's to send the browser to. */
+api.post("/plan/checkout", async (c) => c.json({ url: await checkout(c.env, c.get("user"), thisService(), localeFromHeaders(c.req.raw.headers), await body(c)) }));
+
+/** Stripe's page to change the card, see invoices or cancel. */
+api.post("/plan/portal", async (c) => c.json({ url: await openPortal(c.env, c.get("user")) }));
 
 api.get("/spaces/:spaceId", async (c) => {
   const { space, actor } = await member(c);

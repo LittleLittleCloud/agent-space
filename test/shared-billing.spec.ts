@@ -13,7 +13,8 @@ const reportDay = vi.fn<BillingService["reportDay"]>();
 const getUsage = vi.fn<BillingService["getUsage"]>();
 /** Plans have not started: null. test/plans.spec.ts has the rest. */
 const getPlan = async () => null;
-const env = { ...appEnv, BILLING: { getBalance, reportDay, getUsage, getPlan } };
+const notHere = async () => { throw new Error("not used without plans"); };
+const env = { ...appEnv, BILLING: { getBalance, reportDay, getUsage, getPlan, getPayments: notHere, checkout: notHere, openPortal: notHere } };
 const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 beforeEach(() => {

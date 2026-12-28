@@ -1,7 +1,8 @@
 import type { Env } from "../env";
 import { BILL_ITEMS, type Bill, type BillItem, type BillLine, daysInMonth, nextDay, type Price, PRICES_ARE_DRAFT, type SpaceBill, spaceUsageOn } from "./billing";
-import type { DailyMeter, Money, Service, SharedBill } from "./billing-service";
+import type { DailyMeter, Money, Payments, Service, SharedBill } from "./billing-service";
 import { utcDay } from "./meter";
+import { paymentsOf } from "./payments";
 import { planView } from "./plans";
 import { SITE, type SiteId } from "../sites";
 
@@ -76,7 +77,7 @@ function billLines(lines: SharedBill["lines"], bill: SharedBill, service: Servic
  * This month's bill as the usage page shows it, and that of each space in `owned`. The lines are this
  * product's; the credit is the user's whole balance. null when billing cannot be reached.
  */
-export async function sharedBills(env: Env, userId: string, owned: string[], now = Date.now(), service = thisService()): Promise<{ bill: Bill; spaceBills: Map<string, SpaceBill> } | null> {
+export async function sharedBills(env: Env, userId: string, owned: string[], now = Date.now(), service = thisService()): Promise<{ bill: Bill; spaceBills: Map<string, SpaceBill>; payments: Payments | null } | null> {
   try {
     const today = utcDay(now);
     const [shared, balance, plan] = await Promise.all([env.BILLING!.getUsage({ userId, month: today.slice(0, 7) }), env.BILLING!.getBalance(userId), planView(env, userId, service, now)]);
@@ -105,7 +106,7 @@ export async function sharedBills(env: Env, userId: string, owned: string[], now
       const lines = ours.filter((l) => l.spaceId === spaceId);
       return [spaceId, { spaceId, lines: billLines(lines, shared, service), totalUsd: total(lines) }];
     });
-    return { bill, spaceBills: new Map(spaceBills) };
+    return { bill, spaceBills: new Map(spaceBills), payments: plan && (await paymentsOf(env, userId, service)) };
   } catch (error) {
     console.error("no bill from billing", error);
     return null;

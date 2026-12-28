@@ -170,6 +170,7 @@ const en = {
     planCredit: "Credit, for all products",
     plans: {
       agentspace: {
+        proOffer: (usage: string) => `Up to 20 apps, 5 scheduled actions per app as often as every 15 minutes, and 5 GB of files per app. Runs and publishes have no monthly limit: they come out of ${usage} of usage included each month.`,
         together: "All apps you own, together.",
         freeIntro: "All apps you own, together. Runs and publishes start again on the 1st (UTC). Nothing is charged.",
         items: "Apps",
@@ -182,6 +183,7 @@ const en = {
         keepIntro: (n: number) => `Your plan runs ${n} apps. The others are paused; their data stays. Choose up to ${n}.`,
       },
       feed: {
+        proOffer: (_usage: string) => "5 GB of photos and videos for each baby log.",
         together: "All baby logs you own, together.",
         freeIntro: "All baby logs you own, together. Records and members are not limited. Nothing is charged.",
         items: "",
@@ -194,6 +196,7 @@ const en = {
         keepIntro: () => "",
       },
       machine: {
+        proOffer: (usage: string) => `Up to 20 computers and the remote desktop. Commands have no monthly limit: they come out of ${usage} of usage included each month.`,
         together: "All computers in the spaces you own, together.",
         freeIntro: "All computers in the spaces you own, together. A command is anything an agent does on a computer, reading a running job's output included. Commands start again on the 1st (UTC). The remote desktop is part of Pro. Nothing is charged.",
         items: "Computers",
@@ -207,6 +210,17 @@ const en = {
       },
     },
     keepSave: "Save",
+    payPro: (price: string, interval: "month" | "year") => (interval === "month" ? `Pro, ${price} a month` : `Pro, ${price} a year`),
+    payRenews: (price: string, interval: "month" | "year", day: string) => `You pay ${price} a ${interval}. It renews on ${day}.`,
+    payEnds: (day: string) => `Your subscription is cancelled: Pro ends on ${day}, then the Free plan applies.`,
+    payPastDue: "The last renewal could not be paid. Update your payment method within a few days, or the Free plan applies until it is paid.",
+    payManage: "Payment method and invoices",
+    payCredit: "Add credit",
+    payCreditAmount: "Amount of credit",
+    payNote: "You pay on a page of Stripe's. Subscriptions renew until you cancel; credit does not expire and is used only after a Pro plan's included usage.",
+    paidPro: "Thank you. You are on Pro.",
+    paidProSoon: "If you have just paid, Pro starts as soon as Stripe confirms it, usually within a minute. Reload this page to see it.",
+    paidCredit: "If you have just paid, the credit is added as soon as Stripe confirms it, usually within a minute. Reload this page to see it.",
     billItem: "Item",
     billUsed: "Used",
     billPrice: "Price",
@@ -480,6 +494,7 @@ const zh: AppMessages = {
     planCredit: "余额（所有产品共用）",
     plans: {
       agentspace: {
+        proOffer: (usage) => `最多 20 个应用，每个应用 5 个定时操作（最短每 15 分钟一次）和 5 GB 文件。运行和发布不限次数，从每月包含的 ${usage} 用量里扣。`,
         together: "按你拥有的所有应用合计。",
         freeIntro: "按你拥有的所有应用合计。运行和发布次数每月 1 日（UTC）重新计算。不收费。",
         items: "应用",
@@ -492,6 +507,7 @@ const zh: AppMessages = {
         keepIntro: (n) => `你的档位可以运行 ${n} 个应用，其余已暂停，数据会保留。最多选 ${n} 个。`,
       },
       feed: {
+        proOffer: () => "每个宝宝日志可存 5 GB 照片和视频。",
         together: "按你拥有的所有宝宝日志合计。",
         freeIntro: "按你拥有的所有宝宝日志合计。文字记录和成员不限。不收费。",
         items: "",
@@ -504,6 +520,7 @@ const zh: AppMessages = {
         keepIntro: () => "",
       },
       machine: {
+        proOffer: (usage) => `最多 20 台电脑，可以用远程桌面。命令不限次数，从每月包含的 ${usage} 用量里扣。`,
         together: "按你拥有的空间里的所有电脑合计。",
         freeIntro: "按你拥有的空间里的所有电脑合计。agent 在电脑上的每次操作都算一条命令，包括读取后台任务的输出。命令数每月 1 日（UTC）重新计算。远程桌面需要 Pro。不收费。",
         items: "电脑",
@@ -517,6 +534,17 @@ const zh: AppMessages = {
       },
     },
     keepSave: "保存",
+    payPro: (price, interval) => (interval === "month" ? `Pro，每月 ${price}` : `Pro，每年 ${price}`),
+    payRenews: (price, interval, day) => `${interval === "month" ? "每月" : "每年"} ${price}，${day}续费。`,
+    payEnds: (day) => `订阅已取消：Pro 用到 ${day}，之后转为 Free。`,
+    payPastDue: "上次续费没有成功。请在几天内更新付款方式，否则会转为 Free，付款后恢复。",
+    payManage: "付款方式和发票",
+    payCredit: "充值",
+    payCreditAmount: "充值金额",
+    payNote: "在 Stripe 的页面上付款。订阅会自动续费，可以随时取消。余额不会过期，Pro 包含的用量用完后才会用到。",
+    paidPro: "谢谢，你现在是 Pro。",
+    paidProSoon: "如果你刚付完款，Stripe 确认后 Pro 就会开始，通常不到一分钟。刷新页面即可看到。",
+    paidCredit: "如果你刚付完款，Stripe 确认后余额就会到账，通常不到一分钟。刷新页面即可看到。",
     billItem: "项目",
     billUsed: "已用",
     billPrice: "单价",

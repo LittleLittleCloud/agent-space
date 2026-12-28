@@ -456,6 +456,7 @@ body[data-type="app"][data-view="home"] #space > .stack { flex: 1 1 auto; paddin
 .plan-row .usage-meter { width: 100%; }
 .plan-row.over .usage-meter { background: var(--danger-soft); }
 .plan-row.over .usage-meter i { background: var(--danger); }
+#payments .status:empty { min-height: 0; margin: 0; }
 .bill-credit.over .usage-meter { background: var(--danger-soft); }
 .bill-credit.over .usage-meter i { background: var(--danger); }
 .bill-credit.over .bill-credit-note { color: var(--danger); }

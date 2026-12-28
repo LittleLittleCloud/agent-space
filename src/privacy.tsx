@@ -27,6 +27,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "Agent connections: which agent client you authorized, the space it may use, and the access tokens it was issued. The shared sign-in service issues and keeps these tokens.",
           "Notifications: the push subscription of each device you turn notifications on for, and your notification and quiet-hours settings.",
           "Usage: the tool calls, app runs and resources each space uses, and the owner's credit, for limits and billing.",
+          "If you pay: your plan, its dates and what you paid, and the customer number Stripe gives you. Your card details go to Stripe only; we never see them.",
         ],
       },
       {
@@ -41,6 +42,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "A space's data is visible only to its members, within their roles (owner, admin, member, viewer), and to the agents they connect. Files are served only to members.",
           "When you connect an agent such as Claude or ChatGPT, that agent receives the results of the tools it calls, and its provider handles them under its own privacy policy.",
           "The service runs on Cloudflare (Workers, D1, R2, KV, Queues, Images, Email), which processes data on our behalf. Push notifications pass through your browser's push service (for example Apple, Google or Mozilla).",
+          "Payments are handled by Stripe, on its own pages: it gets your email address from us and your payment details from you, and keeps them under its own privacy policy.",
           "An app's actions can send data to the web hosts the app lists, and only to those; members can see which hosts an app uses.",
           "We disclose data only if the law requires it.",
         ],
@@ -91,6 +93,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "Agent 连接：你授权了哪个 agent 客户端、它能使用哪个空间，以及发给它的访问令牌。这些令牌由共用的登录服务签发和保存。",
           "通知：你开启通知的每台设备的推送订阅，以及你的通知和免打扰设置。",
           "用量：每个空间的工具调用、应用运行和资源用量，以及所有者的额度，用于限额和计费。",
+          "如果你付款：你的档位、起止日期、付款金额，以及 Stripe 给你的客户编号。银行卡信息只交给 Stripe，我们看不到。",
         ],
       },
       {
@@ -105,6 +108,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "空间的数据只有它的成员能按各自角色（所有者、管理员、成员、查看者）看到，以及他们连接的 agent。文件只提供给成员。",
           "当你连接 Claude、ChatGPT 等 agent 时，该 agent 会收到它调用的工具的结果，并由其提供方按自己的隐私政策处理。",
           "服务运行在 Cloudflare（Workers、D1、R2、KV、Queues、Images、Email）上，由其代我们处理数据。推送通知经由你浏览器的推送服务（如 Apple、Google 或 Mozilla）。",
+          "付款由 Stripe 在它自己的页面上处理：我们把你的邮箱地址给它，付款信息由你直接填写，并由它按自己的隐私政策保存。",
           "应用的操作可以把数据发送到该应用列出的网站，且只能发送到这些网站；成员可以看到应用使用了哪些网站。",
           "只有在法律要求时我们才会披露数据。",
         ],

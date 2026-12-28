@@ -2,7 +2,7 @@ import { createExecutionContext, runInDurableObject, waitOnExecutionContext } fr
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
-import type { BillingService, Plan } from "../src/platform/billing-service";
+import type { BillingService, Payments, Plan } from "../src/platform/billing-service";
 import { utcDay } from "../src/platform/meter";
 import { checkDesktop, checkFiles, checkMachineCall, checkNewMachine, checkRun, FREE_FEED_LIMITS, FREE_LIMITS, FREE_MACHINE_LIMITS, keepItems, planView, PRO_LIMITS } from "../src/platform/plans";
 import { sharedBills } from "../src/platform/shared-billing";
@@ -14,13 +14,17 @@ const pro = (available: number, used = 0): Plan => ({ plan: "pro", allowance: 5_
 const getPlan = vi.fn<BillingService["getPlan"]>();
 const getBalance = vi.fn<BillingService["getBalance"]>();
 const getUsage = vi.fn<BillingService["getUsage"]>();
-const BILLING: BillingService = { getPlan, getBalance, getUsage, reportDay: async () => {} };
+const getPayments = vi.fn<BillingService["getPayments"]>();
+const checkout = vi.fn<BillingService["checkout"]>();
+const openPortal = vi.fn<BillingService["openPortal"]>();
+const BILLING: BillingService = { getPlan, getBalance, getUsage, reportDay: async () => {}, getPayments, checkout, openPortal };
 const env = { ...appEnv, BILLING };
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.restoreAllMocks();
   getPlan.mockResolvedValue(FREE);
+  getPayments.mockResolvedValue(null);
   getBalance.mockResolvedValue({ available: 0, held: 0 });
   getUsage.mockResolvedValue({ month: utcDay().slice(0, 7), total: 0, prices: [], lines: [], credits: [] });
 });
@@ -427,5 +431,83 @@ describe("the usage page", () => {
     expect(html).not.toContain('id="plan-warning"');
     getPlan.mockResolvedValue(pro(0, 6_000_000));
     expect(await page(owner)).toContain("It is used up");
+  });
+});
+
+describe("paying", () => {
+  const FOR_SALE: Payments = { subscription: null, portal: false, pro: { month: 5_000_000, year: 50_000_000, allowance: 5_000_000 }, topUp: { min: 10_000_000, max: 50_000_000 } };
+  const until = Date.parse("2027-01-28T09:00:00Z");
+  const subscribed = (more = {}): Payments => ({ ...FOR_SALE, portal: true, subscription: { interval: "month", until, ends: false, pastDue: false, ...more } });
+  const page = async (user: TestUser, query = "") => (await as(user, "GET", `/usage${query}`)).text;
+  const buy = (user: TestUser, body: unknown) => as(user, "POST", "/api/plan/checkout", body);
+
+  it("offers nothing where billing sells nothing, or cannot be reached", async () => {
+    const owner = await signUp("Owner");
+    expect(await page(owner)).not.toContain('id="payments"');
+    getPayments.mockRejectedValue(new Error("down"));
+    expect(await page(owner)).toContain('id="plan"');
+    expect((await buy(owner, { kind: "pro", interval: "month" })).status).toBe(400);
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it("offers Pro on Free, at billing's prices", async () => {
+    getPayments.mockResolvedValue(FOR_SALE);
+    const owner = await signUp("Owner");
+    const html = await page(owner);
+    expect(html).toContain("Pro, $5 a month");
+    expect(html).toContain("Pro, $50 a year");
+    expect(html).not.toContain("Add credit");
+    expect(html).not.toContain('data-form="portal"');
+    expect(await page(owner, "?paid=pro")).toContain("as soon as Stripe confirms it");
+  });
+
+  it("offers credit on Pro, and says when it renews, ends or was not paid", async () => {
+    getPlan.mockResolvedValue(pro(1));
+    getPayments.mockResolvedValue(subscribed());
+    const owner = await signUp("Owner");
+    const html = await page(owner, "?paid=pro");
+    expect(html).toContain("You pay $5 a month. It renews on January 28, 2027.");
+    expect(html).toContain("You are on Pro.");
+    expect(html).toContain("Add credit");
+    // 100 is over the limit here.
+    expect([...html.matchAll(/<option value="(\d+)"/g)].map((m) => m[1])).toEqual(["10", "25", "50"]);
+    expect(html).not.toContain("data-interval");
+    expect(html).toContain('data-form="portal"');
+    getPayments.mockResolvedValue(subscribed({ ends: true }));
+    expect(await page(owner)).toContain("Pro ends on January 28, 2027");
+    getPayments.mockResolvedValue(subscribed({ pastDue: true }));
+    expect(await page(owner)).toContain("could not be paid");
+  });
+
+  it("sends the signed-in user to Stripe, and back to the usage page", async () => {
+    getPayments.mockResolvedValue(FOR_SALE);
+    checkout.mockResolvedValue({ ok: true, url: "https://checkout.stripe.com/x" });
+    const owner = await signUp("Owner");
+    // Who pays, and where Stripe sends them, is not for the browser to say.
+    const bought = await buy(owner, { kind: "pro", interval: "year", userId: "someone", successUrl: "https://evil.example" });
+    expect(JSON.parse(bought.text)).toEqual({ url: "https://checkout.stripe.com/x" });
+    const common = { userId: owner.id, email: owner.email, service: "agentspace", locale: "en", cancelUrl: `${BASE}/usage` };
+    expect(checkout).toHaveBeenLastCalledWith({ ...common, kind: "pro", interval: "year", successUrl: `${BASE}/usage?paid=pro` });
+    await buy(owner, { kind: "topup", usd: "25" });
+    expect(checkout).toHaveBeenLastCalledWith({ ...common, kind: "topup", amount: 25_000_000, successUrl: `${BASE}/usage?paid=topup` });
+  });
+
+  it("refuses other amounts, and says why billing refused", async () => {
+    getPayments.mockResolvedValue(FOR_SALE);
+    const owner = await signUp("Owner");
+    for (const body of [{ kind: "topup", usd: "9" }, { kind: "topup", usd: "51" }, { kind: "topup", usd: "10.5" }, { kind: "pro", interval: "day" }, {}]) expect((await buy(owner, body)).status).toBe(400);
+    expect(checkout).not.toHaveBeenCalled();
+    checkout.mockResolvedValue({ ok: false, reason: "subscribed" });
+    expect((await buy(owner, { kind: "pro", interval: "month" })).text).toContain("already pay");
+    expect((await worker.fetch(new Request(`${BASE}/api/plan/checkout`, { method: "POST", headers: { "content-type": "application/json", origin: BASE }, body: "{}" }), env, createExecutionContext())).status).toBe(401);
+  });
+
+  it("opens Stripe's page for those who have paid", async () => {
+    const owner = await signUp("Owner");
+    openPortal.mockResolvedValue(null);
+    expect((await as(owner, "POST", "/api/plan/portal", {})).status).toBe(400);
+    openPortal.mockResolvedValue({ url: "https://billing.stripe.com/x" });
+    expect(JSON.parse((await as(owner, "POST", "/api/plan/portal", {})).text)).toEqual({ url: "https://billing.stripe.com/x" });
+    expect(openPortal).toHaveBeenLastCalledWith({ userId: owner.id, returnUrl: `${BASE}/usage` });
   });
 });
