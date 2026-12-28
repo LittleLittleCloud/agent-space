@@ -5,7 +5,7 @@ import type { Locale } from "./i18n";
  * stores something new, sends data somewhere new or changes retention, update
  * both languages here and bump UPDATED.
  */
-export const PRIVACY_UPDATED = "2026-12-27";
+export const PRIVACY_UPDATED = "2026-12-28";
 
 type Section = { heading: string; paragraphs: string[] };
 
@@ -32,7 +32,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
       {
         heading: "How we use it",
         paragraphs: [
-          "Only to run the service: to show your spaces to you and their members, answer your agents' tool calls, send sign-in emails and the notifications you asked for, enforce roles and limits, and keep the service secure. We do not sell your data, show ads, or use your data to train AI models. We use no analytics or tracking cookies.",
+          "Only to run the service: to show your spaces to you and their members, answer your agents' tool calls, send sign-in emails, emails when your plan is running out, and the notifications you asked for, enforce roles and limits, and keep the service secure. We do not sell your data, show ads, or use your data to train AI models. We use no analytics or tracking cookies.",
         ],
       },
       {
@@ -96,7 +96,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
       {
         heading: "我们如何使用",
         paragraphs: [
-          "仅用于运行服务：向你和空间成员展示空间、响应 agent 的工具调用、发送登录邮件和你开启的通知、执行角色权限和限额、保障服务安全。我们不出售你的数据，不投放广告，也不用你的数据训练 AI 模型。我们不使用任何统计分析或追踪 cookie。",
+          "仅用于运行服务：向你和空间成员展示空间、响应 agent 的工具调用、发送登录邮件、套餐用量提醒邮件和你开启的通知、执行角色权限和限额、保障服务安全。我们不出售你的数据，不投放广告，也不用你的数据训练 AI 模型。我们不使用任何统计分析或追踪 cookie。",
         ],
       },
       {

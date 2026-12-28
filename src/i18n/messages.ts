@@ -263,6 +263,49 @@ const en = {
     inviteExpires: "The link expires in 7 days.",
     inviteHeading: "You're invited",
     inviteFooter: (brand: string) => `This invitation was sent from ${brand}. If you don't know the sender, ignore this email.`,
+    /** Per item: nearly used up, used up, and on Pro, the credit after it too (src/platform/usage-emails.ts). */
+    usage: {
+      button: "See your usage",
+      stop: ". ",
+      footer: (brand: string) => `You got this email because you own spaces on ${brand}. Each of these is sent once, when most or all of something in your plan is used.`,
+      items: {
+        "agentspace.runs": [
+          { title: "You have used 80% of this month's app runs", body: "When they run out, your apps pause until the 1st (UTC). Their data stays." },
+          { title: "Your apps are paused: this month's runs are used up", body: "They run again on the 1st (UTC). Their data stays, and you can still open it." },
+        ],
+        "agentspace.publishes": [
+          { title: "You have used 80% of this month's code publishes", body: "When they run out, new code cannot be published until the 1st (UTC). Your apps keep running." },
+          { title: "This month's code publishes are used up", body: "New code can be published again on the 1st (UTC). Your apps keep running." },
+        ],
+        "agentspace.files": [
+          { title: "Your apps' file storage is 80% full", body: "When it is full, your apps can take no new files. Everything else goes on." },
+          { title: "Your apps' file storage is full", body: "Files that do not fit are refused. Those you have stay, and everything else goes on. Deleting files makes room." },
+        ],
+        "agentspace.pro": [
+          { title: "You have used 80% of the usage in your Pro plan", body: "When it runs out, usage comes out of your credit. Without credit, your apps pause until the 1st (UTC)." },
+          { title: "This month's included usage is used up", body: "Your apps keep running: usage now comes out of your credit. The included usage starts again on the 1st (UTC)." },
+          { title: "Your apps are paused: usage and credit are used up", body: "They run again on the 1st (UTC). Their data stays, and you can still open it." },
+        ],
+        "feed.files": [
+          { title: "Your photo and video storage is 80% full", body: "When it is full, no photos or videos can be added. Everything else goes on." },
+          { title: "Your photo and video storage is full", body: "Photos and videos that do not fit cannot be added. Those you have stay, and you can keep writing records. Deleting some makes room." },
+        ],
+        "feed.pro": [
+          { title: "You have used 80% of the usage in your Pro plan", body: "When it runs out, usage comes out of your credit. Without credit, no photos or videos can be added until the 1st (UTC). Everything else goes on." },
+          { title: "This month's included usage is used up", body: "Everything goes on: usage now comes out of your credit. The included usage starts again on the 1st (UTC)." },
+          { title: "Photos and videos are paused: usage and credit are used up", body: "You can add them again on the 1st (UTC). Those you have stay, and you can keep writing records." },
+        ],
+        "machine.calls": [
+          { title: "You have used 80% of this month's commands", body: "When they run out, your computers take no new commands until the 1st (UTC)." },
+          { title: "This month's commands are used up", body: "Your computers take new commands again on the 1st (UTC). You can still see their status and history." },
+        ],
+        "machine.pro": [
+          { title: "You have used 80% of the usage in your Pro plan", body: "When it runs out, usage comes out of your credit. Without credit, new commands and the remote desktop pause until the 1st (UTC)." },
+          { title: "This month's included usage is used up", body: "Everything goes on: usage now comes out of your credit. The included usage starts again on the 1st (UTC)." },
+          { title: "New commands are paused: usage and credit are used up", body: "Commands and the remote desktop work again on the 1st (UTC). You can still see your computers' status and history." },
+        ],
+      },
+    },
   },
 };
 
@@ -530,6 +573,48 @@ const zh: AppMessages = {
     inviteExpires: "链接 7 天内有效。",
     inviteHeading: "你收到一份邀请",
     inviteFooter: (brand) => `这封邀请由 ${brand} 发出。如果你不认识发件人，请忽略这封邮件。`,
+    usage: {
+      button: "查看用量",
+      stop: "。",
+      footer: (brand) => `你在 ${brand} 上有自己的空间，所以收到这封邮件。同一项快用完时提醒一次，用完时再提醒一次。`,
+      items: {
+        "agentspace.runs": [
+          { title: "本月的应用运行次数已用 80%", body: "用完后，你的应用会暂停到下月 1 日（UTC）。数据会保留。" },
+          { title: "应用已暂停：本月的运行次数已用完", body: "下月 1 日（UTC）恢复。数据会保留，仍可查看。" },
+        ],
+        "agentspace.publishes": [
+          { title: "本月的代码发布次数已用 80%", body: "用完后，到下月 1 日（UTC）前不能发布新代码。应用照常运行。" },
+          { title: "本月的代码发布次数已用完", body: "下月 1 日（UTC）可以再发布新代码。应用照常运行。" },
+        ],
+        "agentspace.files": [
+          { title: "应用的文件存储已用 80%", body: "存满后，应用不能再添加文件，其他功能照常。" },
+          { title: "应用的文件存储已满", body: "放不下的文件无法添加。已有的会保留，其他功能照常。删除一些文件可以腾出空间。" },
+        ],
+        "agentspace.pro": [
+          { title: "Pro 本月包含的用量已用 80%", body: "用完后会从你的余额里扣。没有余额时，应用会暂停到下月 1 日（UTC）。" },
+          { title: "Pro 本月包含的用量已用完", body: "应用照常运行，之后的用量从你的余额里扣。下月 1 日（UTC）重新计算。" },
+          { title: "应用已暂停：本月用量和余额都已用完", body: "下月 1 日（UTC）恢复。数据会保留，仍可查看。" },
+        ],
+        "feed.files": [
+          { title: "照片和视频的存储已用 80%", body: "存满后不能再添加照片和视频，其他功能照常。" },
+          { title: "照片和视频的存储已满", body: "放不下的照片和视频无法添加。已有的会保留，文字记录照常。删除一些可以腾出空间。" },
+        ],
+        "feed.pro": [
+          { title: "Pro 本月包含的用量已用 80%", body: "用完后会从你的余额里扣。没有余额时，到下月 1 日（UTC）前不能添加照片和视频，其他功能照常。" },
+          { title: "Pro 本月包含的用量已用完", body: "所有功能照常，之后的用量从你的余额里扣。下月 1 日（UTC）重新计算。" },
+          { title: "暂时不能添加照片和视频：本月用量和余额都已用完", body: "下月 1 日（UTC）恢复。已有的会保留，文字记录照常。" },
+        ],
+        "machine.calls": [
+          { title: "本月的命令数已用 80%", body: "用完后，你的电脑到下月 1 日（UTC）前不再接受新命令。" },
+          { title: "本月的命令数已用完", body: "你的电脑下月 1 日（UTC）恢复接受新命令。电脑状态和历史仍可查看。" },
+        ],
+        "machine.pro": [
+          { title: "Pro 本月包含的用量已用 80%", body: "用完后会从你的余额里扣。没有余额时，新命令和远程桌面会暂停到下月 1 日（UTC）。" },
+          { title: "Pro 本月包含的用量已用完", body: "所有功能照常，之后的用量从你的余额里扣。下月 1 日（UTC）重新计算。" },
+          { title: "新命令已暂停：本月用量和余额都已用完", body: "命令和远程桌面下月 1 日（UTC）恢复。电脑状态和历史仍可查看。" },
+        ],
+      },
+    },
   },
 };
 

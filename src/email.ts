@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import type { Locale } from "./i18n";
 import { messagesFor } from "./i18n/messages";
+import type { UsageNotice } from "./platform/usage-emails";
 import { brandOf, site } from "./sites";
 
 export type Email = { /** Sender name: the product's. */ from: string; to: string; subject: string; text: string; html: string };
@@ -115,6 +116,27 @@ export function invitationEmail(to: string, inviter: string, spaceName: string, 
       heading: m.inviteHeading,
       blocks: [paragraph(m.inviteBody(inviter, spaceName, brand)), button(m.inviteAccept, url), paragraph(m.inviteExpires, true), fallbackLink(m.linkFallback, url)],
       footer: m.inviteFooter(brand),
+    }),
+  };
+}
+
+/** The most serious notice first; it is the subject. */
+export function usageEmail(to: string, notices: UsageNotice[], locale: Locale): Email {
+  const { email: m } = messagesFor(locale);
+  const brand = brandOf(locale);
+  const url = `${site.origin}/usage`;
+  const [first, ...others] = notices.map(({ item, level }) => m.usage.items[item][level - 1]!);
+  return {
+    from: brand,
+    to,
+    subject: first!.title,
+    text: [first!.title, "", first!.body, ...others.flatMap((n) => ["", n.title, n.body]), "", `${m.usage.button}: ${url}`, "", m.usage.footer(brand)].join("\n"),
+    html: layout({
+      locale,
+      preheader: first!.body,
+      heading: first!.title,
+      blocks: [paragraph(first!.body), ...others.map((n) => paragraph(`${n.title}${m.usage.stop}${n.body}`)), button(m.usage.button, url), fallbackLink(m.linkFallback, url)],
+      footer: m.usage.footer(brand),
     }),
   };
 }
