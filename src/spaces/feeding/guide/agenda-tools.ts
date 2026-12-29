@@ -119,7 +119,7 @@ export async function agendaFor(ctx: ReadContext, date: string, lang: Locale): P
 }
 
 const dateInput = z.iso.date().optional().describe("Local date, YYYY-MM-DD. Defaults to today in the space time zone.");
-const langInput = z.enum(LOCALES).default("en").describe("Language of the item texts. Agents can leave the default and translate.");
+const langInput = z.enum(LOCALES).default("en").describe("Language of the item texts.");
 
 async function requireAgenda(ctx: ToolContext, date: string | undefined, lang: Locale) {
   return agendaFor(ctx, date ?? localDate(ctx.now, ctx.space.timezone), lang);
@@ -130,7 +130,7 @@ const getAgenda: ReadTool<{ date: typeof dateInput; lang: typeof langInput }> = 
   name: "get_agenda",
   title: "Today's to-dos",
   description:
-    "The to-dos for a day (default today): the growth guide's daily, weekly and one-off items for the baby's age (skin-to-skin, tummy time, check-ups, milestone self-checks, first times; a first time with album photos counts as done and lists them), each with its sources, plus the family's own to-dos (custom: {...}, overdue ones included), and whether someone already did each. Use it for 'what should we do today'. The guide's items need a birth date and the guide turned on; the family's own to-dos always show.",
+    "The to-dos for a day (default today): the growth guide's daily, weekly and one-off items for the baby's age (skin-to-skin, tummy time, check-ups, milestone self-checks, first times; a first time with album photos counts as done and lists them), each with its sources, plus the family's own to-dos (custom: {...}, overdue ones included), and whether someone already did each. The guide's items need a birth date and the guide turned on; the family's own to-dos always show.",
   minRole: "viewer",
   input: { date: dateInput, lang: langInput },
   async run(ctx, input) {
@@ -167,10 +167,10 @@ const checkAgendaItem: WriteTool<{
   name: "check_agenda_item",
   title: "Check off a growth to-do",
   description:
-    "Mark a to-do from get_agenda as done, e.g. when the user says 'we just did 5 minutes of tummy time' (key tummy_time, note '5 min'). For first-time items (first_smile, first_roll, first_steps) pass happenedOn. Read back what was checked off.",
+    "Mark a to-do as done, e.g. when the user says 'we just did 5 minutes of tummy time' (key tummy_time, note '5 min'). For first-time items (first_smile, first_roll, first_steps) happenedOn is the day it happened. Returns what was checked off.",
   minRole: "member",
   input: {
-    key: z.string().min(1).max(64).describe("Item key from get_agenda"),
+    key: z.string().min(1).max(64).describe("The to-do's key, as the agenda lists it"),
     date: dateInput,
     note: z.string().trim().max(200).optional(),
     happenedOn: z.iso.date().optional().describe("For first-time items: the day it happened"),

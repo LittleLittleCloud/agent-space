@@ -406,7 +406,7 @@ const logFeed: WriteTool<{
   kind: "write",
   name: "log_feed",
   title: "Log a feed",
-  description: "Record one feed (breast, bottle or solids). Returns the stored entry; read it back to the user so they can correct mistakes.",
+  description: "Record one feed (breast, bottle or solids). Returns the stored entry.",
   minRole: "member",
   input: {
     method: z.enum(FEED_METHODS).describe("breast_left / breast_right (nursing), bottle_breastmilk, bottle_formula, solid"),
@@ -479,7 +479,7 @@ const logJaundice: WriteTool<{
   name: "log_jaundice",
   title: "Log a jaundice (bilirubin) reading",
   description:
-    "Record a bilirubin measurement from a skin meter (transcutaneous, the default) or a blood test (serum). Read the stored entry back. Do not interpret it as safe or unsafe yourself: thresholds depend on the baby's age in hours and risk factors, so point the family to their doctor.",
+    "Record a bilirubin measurement from a skin meter (transcutaneous, the default) or a blood test (serum). Stores the value only; it does not say whether a reading is safe, which depends on the baby's age in hours and risk factors and is for a doctor to judge.",
   minRole: "member",
   input: {
     value: z.number().positive().describe("Bilirubin value in `unit`"),
@@ -508,7 +508,7 @@ const logBath: WriteTool<{ durationMin: typeof bathDuration; occurredAt: ReturnT
   kind: "write",
   name: "log_bath",
   title: "Log a bath",
-  description: "Record a bath, optionally with how many minutes it took. summarize reports when the last bath was.",
+  description: "Record a bath, optionally with how many minutes it took.",
   minRole: "member",
   input: {
     durationMin: bathDuration,
@@ -536,7 +536,7 @@ const logOutdoor: WriteTool<{ durationMin: typeof outdoorDuration; occurredAt: R
   name: "log_outdoor",
   title: "Log time outdoors",
   description:
-    "Record time the baby spent outdoors (a walk, the park, sunbathing) and how many minutes it lasted. occurredAt is when it started. summarize reports the day's outdoor total.",
+    "Record time the baby spent outdoors (a walk, the park, sunbathing) and how many minutes it lasted. occurredAt is when it started.",
   minRole: "member",
   input: {
     durationMin: outdoorDuration,
@@ -595,7 +595,7 @@ const logWeight: WriteTool<{
   name: "log_weight",
   title: "Log a weight",
   description:
-    "Record the baby's weight, optionally with length and head circumference (e.g. from a check-up). For lb + oz like '7 lb 8 oz', convert to one number (7.5 lb or 120 oz). Read the stored entry back to the user.",
+    "Record the baby's weight, optionally with length and head circumference (e.g. from a check-up). The weight is one number: 7 lb 8 oz is 7.5 lb or 120 oz. Returns the stored entry.",
   minRole: "member",
   input: {
     weight: z.number().positive().describe("Weight in `unit`"),
@@ -632,7 +632,7 @@ const logHeight: WriteTool<{
   name: "log_height",
   title: "Log a height",
   description:
-    "Record the baby's height (body length), optionally with head circumference. If weight was measured at the same time, use log_weight with length instead, so it is one entry. Read the stored entry back to the user.",
+    "Record the baby's height (body length), optionally with head circumference. For a height measured on its own; a weight entry can hold the length measured with it. Returns the stored entry.",
   minRole: "member",
   input: {
     height: z.number().positive().describe("Height (body length) in `unit`"),
@@ -665,7 +665,7 @@ const logHead: WriteTool<{
   name: "log_head",
   title: "Log a head circumference",
   description:
-    "Record the baby's head circumference on its own. If weight or height was measured at the same time, use log_weight or log_height with headCircumference instead, so it is one entry. Read the stored entry back to the user.",
+    "Record the baby's head circumference on its own. Weight and height entries can hold the one measured with them. Returns the stored entry.",
   minRole: "member",
   input: {
     headCircumference: z.number().positive().describe("Head circumference in `unit`"),
@@ -697,7 +697,7 @@ const setBirthInfo: WriteTool<{
   name: "set_birth_info",
   title: "Set birth details",
   description:
-    "Store the baby's birth date, time and weight (and due date) in the space settings, so summarize can show the change from birth weight and the growth guide can use the baby's age. Admins and the owner only. Pass null to clear birthTime, birthWeight or dueDate.",
+    "Store the baby's birth date, time and weight (and due date) in the space settings, so totals can show the change from birth weight and the growth guide can use the baby's age. Admins and the owner only. null clears birthTime, birthWeight or dueDate.",
   minRole: "admin",
   input: {
     birthDate: z.iso.date().optional().describe("YYYY-MM-DD"),
@@ -813,7 +813,7 @@ const updateEvent: WriteTool<{
   name: "update_event",
   title: "Correct an entry",
   description:
-    "Change fields of an existing entry. Your own entries need member; someone else's need admin. Pass null to clear endedAt, amount, wetAmount, dirtyAmount, length, headCircumference or note.",
+    "Change fields of an existing entry. Your own entries need member; someone else's need admin. null clears endedAt, amount, wetAmount, dirtyAmount, length, headCircumference or note.",
   minRole: "member",
   input: {
     eventId: z.string(),
@@ -922,7 +922,7 @@ const deleteEvent: WriteTool<{ eventId: z.ZodString }> = {
   kind: "write",
   name: "delete_event",
   title: "Delete an entry",
-  description: "Soft-delete an entry (undo_last or the web app can restore it). Your own entries need member; someone else's need admin.",
+  description: "Soft-delete an entry; it can be restored. Your own entries need member; someone else's need admin.",
   minRole: "member",
   destructive: true,
   input: { eventId: z.string() },
@@ -1135,7 +1135,7 @@ const importShape = {
     .array(importRow)
     .min(1)
     .max(MAX_IMPORT_ROWS)
-    .describe("Past entries, each { kind: feed | diaper | sleep | weight | height | head | jaundice | bath | outdoor, ...the same fields as log_feed / log_diaper / log_weight / log_height / log_head / log_jaundice / log_bath / log_outdoor }. occurredAt is required; sleeps need endedAt."),
+    .describe("Past entries, each { kind: feed | diaper | sleep | weight | height | head | jaundice | bath | outdoor, ...the same fields as that kind's own logging tool }. occurredAt is required; sleeps need endedAt."),
   atomic: z.boolean().default(true).describe("true (default): if any row is invalid, nothing is imported. false: import the valid rows and report the invalid ones."),
   dryRun: z.boolean().default(false).describe("Validate and return what would be stored without writing anything."),
 };
@@ -1145,7 +1145,7 @@ const importEvents: WriteTool<typeof importShape> = {
   name: "import_events",
   title: "Import past entries",
   description:
-    `Bulk-import history (e.g. from another app's export), up to ${MAX_IMPORT_ROWS} rows per call. Rows identical to an existing entry are skipped as duplicates, so re-running an import never double-logs; pass a clientRequestId too. Try dryRun first for large imports. undo_last reverts a whole import.`,
+    `Bulk-import history (e.g. from another app's export), up to ${MAX_IMPORT_ROWS} rows per call. Rows identical to an existing entry are skipped as duplicates, so re-running an import never double-logs. dryRun checks the rows without storing them. An import is one change, and undoing it reverts all its rows.`,
   minRole: "member",
   input: importShape,
   async plan(ctx, input): Promise<WritePlan | NoWrite> {
@@ -1292,7 +1292,7 @@ const summarize: ReadTool<{ date: z.ZodOptional<z.ZodISODate>; lastHours: z.ZodO
   name: "summarize",
   title: "Summarize feeds, diapers, sleep, baths, time outdoors, growth and jaundice",
   description:
-    "Totals for a local calendar day (date, default today) or the last N hours, time outdoors, plus time since the last feed, diaper and bath, growth (latest weight, latest height, latest head circumference and change since birth weight), jaundice (latest bilirubin, change since the previous reading, age in hours) and album photos added in the last 7 days (newest ids for get_photo). Computed on the server; prefer this over listing entries to answer 'how is it going'.",
+    "Totals for a local calendar day (date, default today) or the last N hours, time outdoors, plus time since the last feed, diaper and bath, growth (latest weight, latest height, latest head circumference and change since birth weight), jaundice (latest bilirubin, change since the previous reading, age in hours) and album photos added in the last 7 days (the newest ones' ids). Computed on the server.",
   minRole: "viewer",
   input: {
     date: z.iso.date().optional().describe("Local calendar day, YYYY-MM-DD"),
@@ -1463,10 +1463,10 @@ export const feedingSpace = defineSpaceType({
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
     "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end; 'gave her a bath' / '洗澡了' → log_bath (+durationMin if they say how long); 'went for a walk', 'outside for an hour' / '出去晒太阳了', '户外 40 分钟' → log_outdoor (durationMin; ask how long if they don't say).",
-    "After every write, repeat the stored entry back to the user. If they say it is wrong, call update_event, or undo_last for their latest change.",
-    "Moving from another app: convert its export to import_events rows (dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
+    "After every write, repeat the stored entry back to the user so they can correct mistakes. If they say it is wrong, call update_event, or undo_last for their latest change.",
+    "Moving from another app: convert its export to import_events rows (same fields as log_feed, log_diaper and so on; dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
     "Diapers: 'wet normal, a little poop' → log_diaper diaper=both wetAmount=normal dirtyAmount=small.",
-    "Jaundice: 'TcB 12.5' or '黄疸 210' → log_jaundice (value + unit mg/dL or umol/L; method transcutaneous for skin meters, serum for blood tests). Never judge a reading as safe or dangerous; summarize gives the trend and age in hours, the doctor interprets it.",
+    "Jaundice: 'TcB 12.5' or '黄疸 210' → log_jaundice (value + unit mg/dL or umol/L; method transcutaneous for skin meters, serum for blood tests). Never judge a reading as safe or dangerous; summarize gives the trend and age in hours, the doctor interprets it: thresholds depend on the baby's age in hours and risk factors.",
     "Weight: 'she weighs 3.6 kg' → log_weight (weight + unit; add length / headCircumference from check-ups). Birth date, time and weight → set_birth_info (admins), which lets summarize report change since birth weight.",
     "Height: 'she is 60 cm' / '身高 60' → log_height (height + unit cm or in); measured together with weight → log_weight with length instead.",
     "Head circumference: 'her head is 38 cm' / '头围 38' → log_head (headCircumference + unit cm or in); measured together with weight or height → pass headCircumference to log_weight / log_height instead. Never judge a reading as normal or not.",
@@ -1474,7 +1474,7 @@ export const feedingSpace = defineSpaceType({
     "Growth guide: 'what should we work on this month', 'is it normal that…' → get_milestones (milestones, activities, warning signs, each with sources). Never judge whether development is normal; relay the sources and suggest asking the doctor. Due date for preemies → set_birth_info dueDate. Which sources to show → set_guide_settings (admins).",
     "Growth to-dos: 'what should we do today' → get_agenda; 'we did tummy time', 'she smiled for the first time' → check_agenda_item (key from get_agenda; happenedOn for first_* items). Repeat back what you checked off.",
     "Family to-dos: 'pediatrician visit next Wednesday at 10:30' → add_agenda_item (resolve the date with localNow; read back date and time); 'move it to Thursday' → update_agenda_item; 'we went' → check_agenda_item key custom:<id>.",
-    "Album: photos and videos live in a shared album (list_photos to find them, media filters one kind; get_photo to see up to 4, a video as its cover; add_photo / add_video for a small file you have as bytes, otherwise get_upload_page gives the user a link to pick photos and videos; update_photo / delete_photo work on both; set_video_poster gives a video a cover; undo_last restores). milestoneKey links an item to a first time such as first_roll.",
+    "Album: photos and videos live in a shared album (list_photos to find them, media filters one kind; get_photo to see up to 4, a video as its cover; add_photo / add_video for a small file you have as bytes. Most chat apps cannot pass on a file the user sent in chat: then get_upload_page gives the user a link to pick photos and videos; update_photo / delete_photo work on both; set_video_poster gives a video a cover; undo_last restores). milestoneKey links an item to a first time such as first_roll.",
     "Pass a fresh clientRequestId (UUID) on each write so retries never double-log.",
   ].join("\n"),
   settingsSchema: feedingSettings,

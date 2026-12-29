@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.3",
+    date: "2026-12-29",
+    notes: {
+      en: ["App Space and Baby Log: the descriptions agents see for each tool now say only what the tool does. Advice on how to work with a space is in the guide agents read when they open it."],
+      "zh-CN": ["App Space 和宝宝日志：agent 看到的工具说明现在只写工具做什么，使用建议统一放在打开空间时读取的指南里。"],
+    },
+  },
+  {
     version: "v0.37.2",
     date: "2026-12-29",
     notes: {

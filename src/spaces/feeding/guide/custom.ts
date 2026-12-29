@@ -131,7 +131,7 @@ const addAgendaItem: WriteTool<{
   name: "add_agenda_item",
   title: "Add a to-do",
   description:
-    "Add the family's own to-do, e.g. 'pediatrician visit next Wednesday at 10:30' → text 'Pediatrician visit', date (resolve with get_space's localNow), time '10:30'. It shows on the agenda from 3 days before, stays until checked off, and is reminded the evening before and on the day. repeat daily / weekly for routines. Read back the date and time you stored.",
+    "Add the family's own to-do, e.g. 'pediatrician visit next Wednesday at 10:30' → text 'Pediatrician visit', date (in the space's time zone), time '10:30'. It shows on the agenda from 3 days before, stays until checked off, and is reminded the evening before and on the day. repeat daily / weekly is for routines. Returns the stored date and time.",
   minRole: "member",
   input: {
     text: itemText.describe("What to do, in the user's words"),
@@ -182,7 +182,7 @@ const updateAgendaItem: WriteTool<{
   kind: "write",
   name: "update_agenda_item",
   title: "Change a to-do",
-  description: "Change a to-do the family added (text, date, time, repeat, until). Your own need member; someone else's need admin. Pass null to clear time or until.",
+  description: "Change a to-do the family added (text, date, time, repeat, until). Your own need member; someone else's need admin. null clears time or until.",
   minRole: "member",
   input: {
     id: z.string(),

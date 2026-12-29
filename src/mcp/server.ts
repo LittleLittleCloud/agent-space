@@ -54,7 +54,7 @@ function instructions(mode: "root" | "space", spaceName?: string) {
   const common =
     `${brandOf("en")}: shared spaces that several people use through their own agents. Everyone reads and writes the same data, so always read before answering questions about the current state, and repeat every write back to the user. Call get_space first to learn who the user is in the space, the local time and how to use the space's tools. get_activity(sinceSeq) shows what changed since you last looked.`;
   return mode === "root"
-    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (app_call_action). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space when the user asks for one. Spaces of some types are not served here: list_spaces gives their own MCP URL, which the user adds as a separate connector to use them.`
+    ? `${common} This connection covers every space the user belongs to: list_spaces shows them. Space tools are prefixed with the space type (app_call_action). When spaceId is omitted the user's default space for that type is used; if the call fails with space_required, ask the user which space and pass spaceId. create_space makes a new space, only when the user asks for one and none in list_spaces fits. Spaces of some types are not served here: list_spaces gives their own MCP URL, which the user adds as a separate connector to use them. call_space_tool is for a space whose own tools you cannot see yet; prefer the typed tools when you have them.`
     : `${common} This connection is limited to the space "${spaceName}".`;
 }
 
@@ -151,7 +151,7 @@ export async function handleMcpRequest(
       "list_spaces",
       {
         title: "List my spaces",
-        description: "Spaces the user belongs to, with their type, the user's role and which one is the default for its type. A space this connection does not serve has its own mcpUrl: the user adds it as a separate connector to use that space.",
+        description: "Spaces the user belongs to, with their type, the user's role and which one is the default for its type. A space this connection does not serve is listed with its own mcpUrl.",
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -202,7 +202,7 @@ export async function handleMcpRequest(
       "create_space",
       {
         title: "Create a space",
-        description: `Creates a new space owned by the user and returns its id, web address, guide and tools. Only when the user asks for a new space: check list_spaces for one that already fits first. Types: ${rootTypes.map((t) => `${t.id} (${t.description.en})`).join(" ")}`,
+        description: `Creates a new space owned by the user and returns its id, web address, guide and tools. Types: ${rootTypes.map((t) => `${t.id} (${t.description.en})`).join(" ")}`,
         inputSchema: {
           type: z.enum(rootTypes.map((t) => t.id) as [string, ...string[]]),
           name: z.string().trim().min(1).max(80).describe("What members see, in the user's language."),
@@ -221,10 +221,10 @@ export async function handleMcpRequest(
       "call_space_tool",
       {
         title: "Call a space's tool by name",
-        description: `Runs one of these tools by name, for a space whose tools you cannot see yet, such as one create_space just made. ${rootTypes.map((t) => `${t.displayName.en}: ${t.tools.map((tool) => tool.name).join(", ")}.`).join(" ")} It reaches only the user's own spaces of ${rootTypes.length === 1 ? "this type" : "these types"}, with the same role checks; it runs nothing else. Prefer the typed tools when you have them.`,
+        description: `Runs one of a space's tools by name, for a space whose own tools are not in the tool list yet, such as a new one. ${rootTypes.map((t) => `${t.displayName.en}: ${t.tools.map((tool) => tool.name).join(", ")}.`).join(" ")} It reaches only the user's own spaces of ${rootTypes.length === 1 ? "this type" : "these types"}, with the same role checks; it runs nothing else.`,
         inputSchema: {
           spaceId: z.string(),
-          tool: z.string().describe("Name without the type prefix, as create_space lists it."),
+          tool: z.string().describe("The tool's name, without the type prefix."),
           args: z.record(z.string(), z.unknown()).optional().describe("The tool's arguments, matching its input schema."),
           clientRequestId: clientRequestIdSchema.optional(),
         },
@@ -246,7 +246,7 @@ export async function handleMcpRequest(
     "get_space",
     {
       title: "Get space context",
-      description: "The space's name, type, time zone and local time, its members, who the user is in it, and a guide to its tools. Call this before using a space.",
+      description: "The space's name, type, time zone and local time, its members, who the user is in it, and a guide to its tools.",
       inputSchema: fixed ? {} : { spaceId: optionalSpaceId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -270,7 +270,7 @@ export async function handleMcpRequest(
     "get_activity",
     {
       title: "What changed in the space",
-      description: "Recent writes by everyone in the space: who did what, when, through which agent. Pass sinceSeq (the cursor from your last call) to get only newer changes.",
+      description: "Recent writes by everyone in the space: who did what, when, through which agent. With sinceSeq (the cursor an earlier call returned), only newer changes.",
       inputSchema: {
         ...(fixed ? {} : { spaceId: optionalSpaceId }),
         sinceSeq: z.number().int().min(0).optional(),

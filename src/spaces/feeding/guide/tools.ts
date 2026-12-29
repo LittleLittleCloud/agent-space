@@ -34,11 +34,11 @@ const getMilestones: ReadTool<{
   name: "get_milestones",
   title: "Growth guide for the baby's age",
   description:
-    "Milestones, suggested activities, notes and see-a-doctor warning signs for the baby's current age (or a given month), each with its sources. Uses corrected age for babies born 3+ weeks early when a due date is set. Never judge whether the baby's development is normal: relay the items and their sources and suggest the family ask their doctor.",
+    "Milestones, suggested activities, notes and see-a-doctor warning signs for the baby's current age (or a given month), each with its sources. Uses corrected age for babies born 3+ weeks early when a due date is set. General information from those sources, not an assessment of the baby; that is for a doctor.",
   minRole: "viewer",
   input: {
     month: z.number().int().min(0).max(36).optional().describe("Age in completed months. Defaults to the baby's current age."),
-    lang: z.enum(LOCALES).default("en").describe("Language of the item texts. Agents can leave the default and translate."),
+    lang: z.enum(LOCALES).default("en").describe("Language of the item texts."),
   },
   async run(ctx, input) {
     const settings = guideSettingsOf(ctx);
