@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.4",
+    date: "2026-12-29",
+    notes: {
+      en: ["App Space, Baby Log and Machine Space each have their own icon at the standard address, so apps that list them as connectors can show it."],
+      "zh-CN": ["App Space、宝宝日志和 Machine Space 在标准地址提供各自的图标，把它们列为连接器的应用可以正确显示。"],
+    },
+  },
+  {
     version: "v0.37.3",
     date: "2026-12-29",
     notes: {

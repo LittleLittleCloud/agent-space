@@ -24,7 +24,7 @@ import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
 import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, TermsPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
-import { projectSite, SITE } from "./sites";
+import { projectSite, site, SITE } from "./sites";
 import { ProjectHome } from "./sites/project";
 import { KelivoUseCase } from "./sites/machine/kelivo";
 import { spaceTypes } from "./spaces/registry";
@@ -83,6 +83,12 @@ function publicPage(app: App, path: string, render: (c: Context<{ Bindings: Env 
 publicPage(app, "/", async (c, locale) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={locale} />)));
 app.get("/zh/", (c) => c.redirect(localizedPath("/", "zh-CN"), 301));
 
+// Claude and search engines look for a site's icon here. The three sites share public/, so each picks its own.
+app.get("/favicon.ico", async (c) => {
+  const icon = await c.env.ASSETS.fetch(new URL(site.icon.replace(/svg$/, "ico"), c.req.url));
+  // A copy, because the asset's own headers cannot be added to.
+  return new Response(icon.body, icon);
+});
 app.get("/robots.txt", (c) => c.text(robotsTxt()));
 app.get("/sitemap.xml", (c) => c.body(sitemapXml(), 200, { "content-type": "application/xml; charset=utf-8" }));
 
