@@ -36,7 +36,7 @@ describe("the project's address, where App Space used to be", () => {
 
   it("does not present Agent Space as an open-source project on any public page", async () => {
     for (const host of [PROJECT, APP]) {
-      for (const path of ["/", "/zh", "/privacy", "/zh/privacy", "/releases", "/zh/releases"]) {
+      for (const path of ["/", "/zh", "/privacy", "/zh/privacy", "/terms", "/zh/terms", "/releases", "/zh/releases"]) {
         const res = await fetchFrom(host + path);
         expect(res.status, host + path).toBe(200);
         expect(await res.text(), host + path).not.toMatch(/github\.com\/LittleLittleCloud|open.source|开源/i);
@@ -46,7 +46,7 @@ describe("the project's address, where App Space used to be", () => {
   });
 
   it("keeps the privacy policy, the release notes, robots.txt and a sitemap of its own", async () => {
-    for (const path of ["/privacy", "/zh/privacy", "/releases", "/zh/releases"]) {
+    for (const path of ["/privacy", "/zh/privacy", "/terms", "/zh/terms", "/releases", "/zh/releases"]) {
       const res = await fetchFrom(PROJECT + path);
       expect(res.status, path).toBe(200);
       expect(await res.text()).toContain(`<link rel="canonical" href="${PROJECT}${path}"/>`);

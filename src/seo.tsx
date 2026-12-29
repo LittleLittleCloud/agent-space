@@ -13,7 +13,7 @@ const env = workerEnv as unknown as Env;
  * also sends people whose choice (cookie) or browser is Chinese on to /zh; crawlers, which send neither,
  * get English there. Everything behind sign-in keeps one URL and follows the viewer.
  */
-export const PUBLIC_PATHS: string[] = ["/", ...(SITE === "machine" ? ["/use-cases/kelivo"] : []), "/releases", "/privacy"];
+export const PUBLIC_PATHS: string[] = ["/", ...(SITE === "machine" ? ["/use-cases/kelivo"] : []), "/releases", "/privacy", "/terms"];
 
 const PREFIX: Record<Locale, string> = { en: "", "zh-CN": "/zh" };
 /** hreflang values: "zh" covers every Chinese reader, not only zh-CN. */

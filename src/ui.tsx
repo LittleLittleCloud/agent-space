@@ -10,6 +10,7 @@ import type { PlanView } from "./platform/plans";
 import { USAGE_DAYS, type Usage } from "./platform/usage";
 import type { SpaceSummary } from "./platform/spaces";
 import { PRIVACY } from "./privacy";
+import { TERMS } from "./terms";
 import { RELEASES } from "./releases";
 import { SeoTags, localizedPath } from "./seo";
 import { spaceTypes } from "./spaces/registry";
@@ -205,6 +206,7 @@ export const Footer: FC<{ locale: Locale; of?: SiteInfo }> = ({ locale, of = sit
     <span>{brandOf(locale, of)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
     <a href={localizedPath("/releases", locale)}>{messagesFor(locale).footer.releaseNotes}</a>
     <a href={localizedPath("/privacy", locale)}>{messagesFor(locale).footer.privacy}</a>
+    <a href={localizedPath("/terms", locale)}>{messagesFor(locale).footer.terms}</a>
   </footer>
 );
 
@@ -799,7 +801,7 @@ const PlanPayments: FC<{ locale: Locale; plan: PlanView; payments: Payments; pai
             </div>
           </>
         )}
-        <p class="small muted" style="margin:0">{m.payNote}</p>
+        <p class="small muted" style="margin:0">{m.payNote} <a href={localizedPath("/terms", locale)}>{m.payTerms}</a></p>
         <p class="status small" role="status"></p>
       </form>
       {portal ? <form data-form="portal" id="portal"><p class="status small" role="status"></p></form> : null}
@@ -1062,16 +1064,19 @@ export const ReleasesPage: FC<{ locale: Locale; user: SessionUser | null; of?: S
   );
 };
 
-export const PrivacyPage: FC<{ locale: Locale; user: SessionUser | null; of?: SiteInfo }> = ({ locale, user, of = site }) => {
-  const p = PRIVACY[locale];
+type PolicyProps = { locale: Locale; user: SessionUser | null; of?: SiteInfo };
+export const PrivacyPage: FC<PolicyProps> = (props) => <PolicyPage {...props} page="privacy" text={PRIVACY[props.locale]} />;
+export const TermsPage: FC<PolicyProps> = (props) => <PolicyPage {...props} page="terms" text={TERMS[props.locale]} />;
+
+const PolicyPage: FC<PolicyProps & { page: "privacy" | "terms"; text: (typeof TERMS)[Locale] }> = ({ locale, user, of = site, page, text: p }) => {
   return (
-    <Layout locale={locale} title={p.title} description={p.description} path="/privacy" of={of} user={user} page="privacy">
+    <Layout locale={locale} title={p.title} description={p.description} path={`/${page}`} of={of} user={user} page={page}>
       <div class="stack" style="max-width:720px">
         <div class="page-head"><div><h1>{p.title}</h1><p class="sub">{p.updated}</p></div></div>
         <article class="card stack">
           <p>{p.intro}</p>
           {p.sections.map((section) => (
-            <section class="stack">
+            <section class="stack" id={section.id}>
               <h2>{section.heading}</h2>
               {section.paragraphs.map((text) => <p>{text}</p>)}
             </section>

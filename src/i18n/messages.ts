@@ -217,6 +217,7 @@ const en = {
     payManage: "Payment method and invoices",
     payCredit: "Add credit",
     payCreditAmount: "Amount of credit",
+    payTerms: "Terms and refunds",
     payNote: "You pay on a page of Stripe's, which sells this for us as Link and adds tax where it applies. Subscriptions renew until you cancel; credit does not expire and is used only after a Pro plan's included usage.",
     paidPro: "Thank you. You are on Pro.",
     paidProSoon: "If you have just paid, Pro starts as soon as Stripe confirms it, usually within a minute. Reload this page to see it.",
@@ -260,7 +261,7 @@ const en = {
       machine_do_messages: "Machine relay messages",
     },
   },
-  footer: { releaseNotes: "Release notes", privacy: "Privacy" },
+  footer: { releaseNotes: "Release notes", privacy: "Privacy", terms: "Terms" },
   releases: { title: "Release notes", description: "What changed in each release of App Space, Baby Log and Machine Space.", current: "current", running: (v: string) => `Running ${v}` },
   email: {
     codeSubject: (code: string, brand: string) => `${code} is your ${brand} sign-in code`,
@@ -541,6 +542,7 @@ const zh: AppMessages = {
     payManage: "付款方式和发票",
     payCredit: "充值",
     payCreditAmount: "充值金额",
+    payTerms: "条款与退款",
     payNote: "在 Stripe 的页面上付款，由 Stripe 以 Link 的名义代为销售，部分地区会另加税。订阅会自动续费，可以随时取消。余额不会过期，Pro 包含的用量用完后才会用到。",
     paidPro: "谢谢，你现在是 Pro。",
     paidProSoon: "如果你刚付完款，Stripe 确认后 Pro 就会开始，通常不到一分钟。刷新页面即可看到。",
@@ -584,7 +586,7 @@ const zh: AppMessages = {
       machine_do_messages: "机器中继消息数",
     },
   },
-  footer: { releaseNotes: "更新说明", privacy: "隐私政策" },
+  footer: { releaseNotes: "更新说明", privacy: "隐私政策", terms: "条款与退款" },
   releases: { title: "更新说明", description: "App Space、宝宝日志和 Machine Space 每个版本的更新内容。", current: "当前版本", running: (v) => `当前运行 ${v}` },
   email: {
     codeSubject: (code, brand) => `${brand} 登录验证码：${code}`,
