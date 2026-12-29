@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "machine-space": {
+      "type": "http",
+      "url": "https://machine.littlelittlecloud.com/mcp"
+    }
+  }
+}

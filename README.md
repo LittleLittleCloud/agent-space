@@ -80,7 +80,7 @@ An app is code, and it runs where it can't hurt anyone:
 - Each app runs in its own isolated sandbox with no network access of its own; it can reach only the hosts its actions list.
 - The page runs in a locked-down frame that can't touch your account or your other spaces.
 - An action either saves all its changes or none of them.
-- Usage is paid from the owner's credit, never from members. Every account starts with free credit, and you can see what each app uses on the usage page.
+- Usage counts toward the owner's plan, never the members'. Every account starts on the Free plan, and you can see what is used on the usage page.
 - The whole service is open source under the MIT license. Read the code, audit it, or run your own.
 
 ## Get started in 2 minutes

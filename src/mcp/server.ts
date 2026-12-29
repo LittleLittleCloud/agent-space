@@ -221,10 +221,10 @@ export async function handleMcpRequest(
       "call_space_tool",
       {
         title: "Call a space's tool by name",
-        description: "Runs one of the App space tools listed here (list_actions, call_action, write_app_file and the rest) by name, for a space whose tools you cannot see yet, such as one create_space just made. It reaches only the user's App spaces, with the same role checks; it runs nothing else. Prefer the typed tools when you have them.",
+        description: `Runs one of these tools by name, for a space whose tools you cannot see yet, such as one create_space just made. ${rootTypes.map((t) => `${t.displayName.en}: ${t.tools.map((tool) => tool.name).join(", ")}.`).join(" ")} It reaches only the user's own spaces of ${rootTypes.length === 1 ? "this type" : "these types"}, with the same role checks; it runs nothing else. Prefer the typed tools when you have them.`,
         inputSchema: {
           spaceId: z.string(),
-          tool: z.string().describe("Name without the type prefix, as create_space lists it, e.g. write_app_file."),
+          tool: z.string().describe("Name without the type prefix, as create_space lists it."),
           args: z.record(z.string(), z.unknown()).optional().describe("The tool's arguments, matching its input schema."),
           clientRequestId: clientRequestIdSchema.optional(),
         },

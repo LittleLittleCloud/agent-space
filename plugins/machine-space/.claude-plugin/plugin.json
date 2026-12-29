@@ -1,0 +1,26 @@
+{
+  "name": "machine-space",
+  "displayName": "Machine Space",
+  "version": "1.0.0",
+  "description": "Let Claude use computers you own. Pair a Mac, Linux or Windows computer, then have Claude run commands, builds and tests on it, in a container or directly, and use its screen and browser if you turn that on.",
+  "author": {
+    "name": "LittleLittleCloud",
+    "url": "https://github.com/LittleLittleCloud"
+  },
+  "homepage": "https://machine.littlelittlecloud.com",
+  "repository": "https://github.com/LittleLittleCloud/agent-space",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "remote-development",
+    "shell",
+    "remote-desktop",
+    "computer",
+    "self-hosted",
+    "homelab"
+  ],
+  "icon": "./icon.svg",
+  "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/plugins/machine-space/README.md",
+  "supportUrl": "https://github.com/LittleLittleCloud/agent-space/issues",
+  "privacyPolicyUrl": "https://machine.littlelittlecloud.com/privacy"
+}
