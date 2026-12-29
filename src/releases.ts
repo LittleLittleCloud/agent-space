@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.1",
+    date: "2026-12-29",
+    notes: {
+      en: ["Machine Space: the Free plan has 5 computers instead of 1. App Space and Baby Log have no changes."],
+      "zh-CN": ["Machine Space：Free 套餐从 1 台电脑改为 5 台。App Space 和宝宝日志没有变化。"],
+    },
+  },
+  {
     version: "v0.37.0",
     date: "2026-12-29",
     notes: {

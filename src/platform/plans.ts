@@ -21,7 +21,7 @@ export const FREE_LIMITS = { apps: 3, runs: 10_000, publishes: 100, schedules: 1
 /** Baby Log's: text is not limited. */
 export const FREE_FEED_LIMITS = { fileBytes: 1024 * MB } as const;
 /** Machine Space's. calls: what the site passes on to the computers in a month (callMachine). No remote desktop. */
-export const FREE_MACHINE_LIMITS = { machines: 1, calls: 2000 } as const;
+export const FREE_MACHINE_LIMITS = { machines: 5, calls: 2000 } as const;
 /** Everything else is paid for, and the limits of each space apply (APP_LIMITS, SCHEDULE_LIMITS, BLOB_LIMITS). */
 export const PRO_LIMITS = { apps: 20, machines: 20 } as const;
 
@@ -175,7 +175,7 @@ export async function checkMachineCall(env: Env, spaceId: string, machineId: str
   if (!ownerId || !plan) return;
   const machines = machineLimit(plan);
   if (!(await machinesOf(env, ownerId)).slice(0, machines).some((m) => m.id === machineId)) {
-    throw limit(`This computer is paused: its owner's plan has ${machines === 1 ? "1 computer" : `${machines} computers`}, and they have more. They choose which ones work on their Usage page.`);
+    throw limit(`This computer is paused: its owner's plan has ${machines} computers, and they have more. They choose which ones work on their Usage page.`);
   }
   if (plan.plan === "pro") {
     if (plan.available <= 0) throw new SpaceError("credit_exhausted", `No new commands: the credit of this computer's owner is used up. ${USAGE_PAGE}`);
@@ -198,7 +198,7 @@ export async function checkNewMachine(env: Env, spaceId: string) {
   if (!ownerId || !plan) return;
   const machines = machineLimit(plan);
   if ((await machinesOf(env, ownerId)).length >= machines) {
-    throw limit(`The plan of this space's owner has ${machines === 1 ? "1 computer" : `${machines} computers`} over all their spaces, and they have that many. Remove one first.`);
+    throw limit(`The plan of this space's owner has ${machines} computers over all their spaces, and they have that many. Remove one first.`);
   }
 }
 
@@ -214,7 +214,7 @@ export async function keepItems(env: Env, userId: string, service: Service, ids:
   const plan = await planOf(env, userId, service);
   const { items, itemLimit } = plan ? await itemsOf(env, userId, service, plan) : { items: [], itemLimit: null };
   if (itemLimit === null) throw new SpaceError("invalid_input", "There is nothing to choose: everything works.");
-  if (!Array.isArray(ids) || !ids.length || new Set(ids).size > itemLimit) throw new SpaceError("invalid_input", itemLimit === 1 ? "Choose one." : `Choose 1 to ${itemLimit}.`);
+  if (!Array.isArray(ids) || !ids.length || new Set(ids).size > itemLimit) throw new SpaceError("invalid_input", `Choose 1 to ${itemLimit}.`);
   if (!ids.every((id) => items.some((item) => item.id === id))) throw new SpaceError("not_found", "Choose from what you own.");
   const kept = "SET kept_at = CASE WHEN";
   await env.DB.prepare(

@@ -321,30 +321,31 @@ describe("Machine Space", () => {
     await checkMachineCall(env, spaceId, ids[0]!);
   });
 
-  it("has one computer on Free and more on Pro", async () => {
-    const { owner, spaceId } = await computers(1);
+  it("has five computers on Free and more on Pro", async () => {
+    const { owner, spaceId } = await computers(FREE_MACHINE_LIMITS.machines - 1);
     const add = () => as(owner, "POST", `/api/spaces/${spaceId}/machines`, { name: `New ${crypto.randomUUID().slice(0, 6)}` });
+    expect((await add()).status).toBe(201);
     const refused = await add();
     expect(refused.status).toBe(402);
-    expect(refused.text).toContain("1 computer over all");
+    expect(refused.text).toContain("5 computers over all");
     getPlan.mockResolvedValue(pro(1));
-    for (let i = 1; i < PRO_LIMITS.machines; i++) expect((await add()).status).toBe(201);
+    for (let i = FREE_MACHINE_LIMITS.machines; i < PRO_LIMITS.machines; i++) expect((await add()).status).toBe(201);
     expect((await add()).text).toContain(`${PRO_LIMITS.machines} computers`);
     getPlan.mockResolvedValue(null);
     await checkNewMachine(env, spaceId);
   });
 
-  it("lets the owner choose which computer works", async () => {
-    const { owner, spaceId, ids } = await computers(3);
-    const [a, b, c] = ids as [string, string, string];
-    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, true, true]);
-    await expect(keepItems(env, owner.id, "machine", [a, b])).rejects.toMatchObject({ code: "invalid_input" });
+  it("lets the owner choose which computers work", async () => {
+    const { owner, spaceId, ids } = await computers(7);
+    const c = ids[6]!;
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, false, false, false, false, true, true]);
+    await expect(keepItems(env, owner.id, "machine", ids.slice(0, 6))).rejects.toMatchObject({ code: "invalid_input" });
     await expect(keepItems(env, owner.id, "machine", [(await computers(1)).ids[0]])).rejects.toMatchObject({ code: "not_found" });
     await keepItems(env, owner.id, "machine", [c]);
-    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([true, true, false]);
-    expect((await planView(env, owner.id, "machine"))!.items[0]).toEqual({ id: c, name: "PC 2 · Lab", runs: true });
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, false, false, false, true, true, false]);
+    expect((await planView(env, owner.id, "machine"))!.items[0]).toEqual({ id: c, name: "PC 6 · Lab", runs: true });
     getPlan.mockResolvedValue(pro(1));
-    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual([false, false, false]);
+    expect(await Promise.all(ids.map((id) => paused(spaceId, id)))).toEqual(ids.map(() => false));
     const heir = await addMember(owner, spaceId, "admin", "Heir");
     await apiCall(owner, "POST", `/spaces/${spaceId}/transfer`, { userId: heir.id });
     expect(await appEnv.DB.prepare("SELECT COUNT(*) AS n FROM machine WHERE space_id = ? AND kept_at IS NOT NULL").bind(spaceId).first("n")).toBe(0);
