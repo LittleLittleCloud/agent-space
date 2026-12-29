@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "app-space": {
-      "type": "http",
-      "url": "https://appspace.littlelittlecloud.com/mcp"
-    }
-  }
-}
