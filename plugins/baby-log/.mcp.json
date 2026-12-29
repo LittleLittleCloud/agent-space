@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "baby-log": {
+      "type": "http",
+      "url": "https://feed.littlelittlecloud.com/mcp"
+    }
+  }
+}

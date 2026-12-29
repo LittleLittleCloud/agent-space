@@ -1,6 +1,6 @@
 {
   "name": "agent-space",
-  "description": "The App Space plugin: shared apps for families and teams, built and used through the agent each member already has.",
+  "description": "Plugins for App Space, Machine Space and Baby Log: shared spaces that people use through the agent each already has.",
   "owner": {
     "name": "LittleLittleCloud",
     "url": "https://github.com/LittleLittleCloud"
@@ -8,10 +8,24 @@
   "plugins": [
     {
       "name": "app-space",
-      "source": "./plugin",
+      "source": "./plugins/app-space",
       "description": "Shared apps you build by talking. Describe an app (a chore chart, a grocery list, a booking sheet) and Claude builds it; everyone you invite uses the same page and data from the web or their own agent.",
       "category": "productivity",
       "homepage": "https://appspace.littlelittlecloud.com"
+    },
+    {
+      "name": "machine-space",
+      "source": "./plugins/machine-space",
+      "description": "Let Claude use computers you own. Pair a Mac, Linux or Windows computer, then have Claude run commands, builds and tests on it, in a container or directly, and use its screen and browser if you turn that on.",
+      "category": "development",
+      "homepage": "https://machine.littlelittlecloud.com"
+    },
+    {
+      "name": "baby-log",
+      "source": "./plugins/baby-log",
+      "description": "A shared log for your baby's feeds, diapers, sleep, growth and photos. Tell Claude what happened and it writes it down; everyone you invite sees the same log on the web or through their own agent.",
+      "category": "productivity",
+      "homepage": "https://feed.littlelittlecloud.com"
     }
   ],
   "renames": {
