@@ -14,6 +14,32 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.0",
+    date: "2026-12-29",
+    notes: {
+      en: [
+        "From December 30 (UTC), App Space, Baby Log and Machine Space each have a Free and a Pro plan. You start on Free and pay nothing unless you subscribe. The starter credit ends then.",
+        "App Space Free: 3 apps, and each month 10,000 runs and 100 publishes of code; 200 MB of files; 1 scheduled action, at most once an hour. Pro: up to 20 apps.",
+        "Baby Log Free: everything, with 1 GB for photos and videos. Pro: more storage.",
+        "Machine Space Free: 1 computer and 2,000 commands a month, without the remote desktop. Pro: up to 20 computers, with the remote desktop.",
+        "If you have more than Free allows, nothing is deleted: on the Usage page you choose which apps or computer keep working.",
+        "Usage page: see your plan and what you have used, subscribe to Pro for a month or a year, add credit, and manage or cancel your subscription. Stripe handles the payments; it does not sell in every country.",
+        "You get an email when 80% and 100% of your plan is used.",
+        "Terms of service and refund rules are at /terms.",
+      ],
+      "zh-CN": [
+        "从 12 月 30 日（UTC）起，App Space、宝宝日志和 Machine Space 各有 Free 和 Pro 两种套餐。所有人从 Free 开始，不订阅就不收费。赠金同时结束。",
+        "App Space Free：3 个应用，每月 1 万次运行、100 次代码发布，200 MB 文件，1 个定时操作（最多每小时一次）。Pro：最多 20 个应用。",
+        "宝宝日志 Free：全部功能，照片和视频共 1 GB。Pro：更多存储。",
+        "Machine Space Free：1 台电脑，每月 2000 条命令，不含远程桌面。Pro：最多 20 台电脑，含远程桌面。",
+        "超出 Free 的内容不会删除：可以在用量页选择哪些应用或哪台电脑继续使用。",
+        "用量页：可以查看套餐和用量，按月或按年订阅 Pro，充值，管理或取消订阅。付款由 Stripe 处理，有些国家和地区暂时不能购买。",
+        "套餐用到 80% 和 100% 时会发邮件提醒。",
+        "服务条款和退款规则见 /zh/terms。",
+      ],
+    },
+  },
+  {
     version: "v0.36.0",
     date: "2026-12-27",
     notes: {

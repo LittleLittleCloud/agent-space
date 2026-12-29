@@ -58,8 +58,7 @@
       // Billing neither: without a cron they report nothing.
       "services": [
         { "binding": "AUTH", "service": "littlelittlecloud-auth-preview", "entrypoint": "AuthRpc" },
-        // Plans, credit and bills (src/platform/billing-service.ts). Production gets it when plans start there:
-        // from then on this product's usage counts, and until then it would use up credit shared with App Space.
+        // Plans, credit and bills, shared by every product (src/platform/billing-service.ts).
         { "binding": "BILLING", "service": "littlelittlecloud-billing-preview", "entrypoint": "BillingRpc" }
       ],
       // Workers Previews, one per pull request (pr.yml): they share this environment's D1, KV and
@@ -120,7 +119,10 @@
         "VAPID_PUBLIC_KEY": "BBWSyPpCKytOYEYENEan-J82DZisqlWzCVCuuqShbYem5YMC5Wi4pjTHK-yZCTfJFnFvQUKewagKoXSB_ZdWTCo"
       },
       // As in preview. Without this and AUTH_ISSUER the site goes back to its own sign-in for MCP clients.
-      "services": [{ "binding": "AUTH", "service": "littlelittlecloud-auth", "entrypoint": "AuthRpc" }]
+      "services": [
+        { "binding": "AUTH", "service": "littlelittlecloud-auth", "entrypoint": "AuthRpc" },
+        { "binding": "BILLING", "service": "littlelittlecloud-billing", "entrypoint": "BillingRpc" }
+      ]
     }
   }
 }
