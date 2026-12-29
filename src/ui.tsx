@@ -186,6 +186,7 @@ export const Head: FC<{ locale: Locale; title: string; description?: string | un
     {of.manifest ? <link rel="manifest" href={of.manifest} /> : null}
     <meta name="theme-color" content={of.themeColor?.light ?? "#f6f4ef"} media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content={of.themeColor?.dark ?? "#0e1311"} media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href={of.icon} type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     {of.stylesheet ? <link rel="stylesheet" href={of.stylesheet} /> : null}

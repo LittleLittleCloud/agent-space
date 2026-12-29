@@ -81,3 +81,12 @@ describe("what search engines may index", () => {
     expect(locs).toEqual(PUBLIC_PATHS.flatMap((p) => [`${BASE}${localizedPath(p, "zh-CN")}`, `${BASE}${p}`]));
   });
 });
+
+it("serves the site's own icon at /favicon.ico, and every site has one", async () => {
+  const res = await get("/favicon.ico");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toMatch(/^image\//);
+  const files = await Promise.all(["/icon.ico", "/feed/icon.ico", "/machine/icon.ico"].map(async (path) => new Uint8Array(await (await appEnv.ASSETS.fetch(`${BASE}${path}`)).arrayBuffer())));
+  for (const file of files) expect([...file.slice(0, 4)]).toEqual([0, 0, 1, 0]);
+  expect(new Uint8Array(await res.arrayBuffer())).toEqual(files[0]);
+});
