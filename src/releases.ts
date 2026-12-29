@@ -14,6 +14,20 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.5",
+    date: "2026-12-29",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27.2): a job that never started or never ended no longer keeps its place among the 4 that can run at once. msc notices when nothing runs a job any more and marks it lost, and exec_kill always ends a job or says that it couldn't.",
+        "On Windows, a job in host mode ends when its command does, even if a program it started keeps running, and a status file that is in use for a moment no longer leaves a job stuck.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27.2）：没启动成功或一直不结束的任务，不再占着同时运行 4 个任务的名额。任务背后的进程已经不在时，msc 会发现并标为 lost；exec_kill 要么结束任务，要么明确说没能结束。",
+        "在 Windows 上，host mode 的任务在命令结束时就结束，即使它启动的程序还在运行；状态文件短暂被占用也不会再让任务卡住。",
+      ],
+    },
+  },
+  {
     version: "v0.37.4",
     date: "2026-12-29",
     notes: {

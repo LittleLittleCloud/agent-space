@@ -95,6 +95,73 @@ public class JobsTests
         Assert.True(File.Exists(Path.Combine(Paths.JobsDir, (string)result["jobId"]!, "background")));
     }
 
+    private static readonly ConnectorConfig Config = new() { MachineId = "m1234567", Name = "Test" };
+    private static long Hours(int n) => Jobs.Now - n * 3_600_000L;
+
+    [Fact]
+    public async Task KillsAJobThatNeverStarted()
+    {
+        Job("j-never", new() { ["status"] = "starting", ["startedAt"] = Hours(6) });
+        var killed = await Jobs.Kill(new FakeBackend(), Config, "j-never");
+        Assert.Equal("killed", (string?)killed["status"]);
+        Assert.DoesNotContain(Jobs.Running(), j => (string?)j["id"] == "j-never");
+
+        Job("j-young", new() { ["status"] = "starting" });
+        Assert.Equal("busy", (await Assert.ThrowsAsync<JobError>(() => Jobs.Kill(new FakeBackend(), Config, "j-young"))).Code);
+        Directory.Delete(Path.Combine(Paths.JobsDir, "j-young"), recursive: true);
+    }
+
+    [Fact]
+    public async Task KillFreesTheSlotWhenTheRunnerNeverWritesTheEnd()
+    {
+        Job("j-hung", new() { ["status"] = "running", ["pid"] = 12345, ["startedAt"] = Hours(1) });
+        var killed = await Jobs.Kill(new FakeBackend { Live = ["j-hung", "j-another"] }, Config, "j-hung");
+        Assert.Equal("killed", (string?)killed["status"]);
+        Assert.Equal("killed", (string?)Jobs.ReadMeta("j-hung")["status"]);
+    }
+
+    [Fact]
+    public async Task KillSaysSoWhenItCannotConfirmTheEnd()
+    {
+        Job("j-stays", new() { ["status"] = "starting", ["startedAt"] = Hours(1) });
+        await Assert.ThrowsAsync<JobError>(() => Jobs.Kill(new FakeBackend { Live = ["j-stays"], EndRunnerWorks = false }, Config, "j-stays"));
+        Assert.Equal("container", (await Assert.ThrowsAsync<JobError>(() => Jobs.Kill(new FakeBackend { Live = null }, Config, "j-stays"))).Code);
+        Assert.False(Jobs.IsFinal(Jobs.ReadMeta("j-stays")));
+        Directory.Delete(Path.Combine(Paths.JobsDir, "j-stays"), recursive: true);
+    }
+
+    [Fact]
+    public async Task ReconcileMarksOnlyJobsWithoutARunnerAsLost()
+    {
+        Job("j-gone", new() { ["status"] = "starting", ["startedAt"] = Hours(1) });
+        Job("j-live", new() { ["status"] = "running", ["startedAt"] = Hours(1) });
+        Job("j-new", new() { ["status"] = "starting" });
+        await Jobs.Reconcile(new FakeBackend { Live = null }, Config); // Docker doesn't answer: nothing changes
+        Assert.Equal("starting", (string?)Jobs.ReadMeta("j-gone")["status"]);
+        await Jobs.Reconcile(new FakeBackend { Live = ["j-live"] }, Config);
+        Assert.Equal("lost", (string?)Jobs.ReadMeta("j-gone")["status"]);
+        Assert.Equal("running", (string?)Jobs.ReadMeta("j-live")["status"]);
+        Assert.Equal("starting", (string?)Jobs.ReadMeta("j-new")["status"]);
+        foreach (var id in new[] { "j-live", "j-new" }) Directory.Delete(Path.Combine(Paths.JobsDir, id), recursive: true);
+    }
+
+    [Fact]
+    public async Task StuckJobsDoNotBlockExec()
+    {
+        for (var i = 0; i < Jobs.MaxRunning; i++) Job($"j-stuck{i}", new() { ["status"] = "starting", ["startedAt"] = Hours(2) });
+        var result = await Jobs.Start(new FakeBackend(), Config, "echo hi", null, 0, null);
+        Assert.Equal("running", (string?)result["status"]);
+        Directory.Delete(Path.Combine(Paths.JobsDir, (string)result["jobId"]!), recursive: true);
+    }
+
+    [Fact]
+    public void FindsRunnersInAProcessList()
+    {
+        var list = "/sbin/docker-init -- sleep infinity\n/opt/agentspace/msc jobrun /jobs/jabc-1 /workspace echo x\n"
+            + "/bin/bash -c echo /opt/agentspace/msc jobrun /jobs/jabc-2 /workspace\nps -ww -eo args";
+        Assert.Equal(["jabc-1"], DockerBackend.RunnersIn(list));
+    }
+
     private sealed class FakeBackend : IExecutionBackend
     {
         public List<(string JobId, string Cwd, string Command)> Started { get; } = [];
@@ -108,7 +175,15 @@ public class JobsTests
             Started.Add((jobId, cwd, command));
             return Task.FromResult(new ProcResult(0, "", ""));
         }
-        public Task Signal(ConnectorConfig config, long pid, string signal) => Task.CompletedTask;
+        public Task Signal(ConnectorConfig config, long pid, string signal, long startedAt = 0) => Task.CompletedTask;
+        public HashSet<string>? Live { get; set; } = [];
+        public bool EndRunnerWorks { get; init; } = true;
+        public Task<HashSet<string>?> LiveJobs(ConnectorConfig config, IReadOnlyList<JsonObject> jobs) => Task.FromResult(Live?.ToHashSet());
+        public Task EndRunner(ConnectorConfig config, JsonObject job)
+        {
+            if (EndRunnerWorks) Live?.Remove((string)job["id"]!);
+            return Task.CompletedTask;
+        }
         public Task<BackendStatus> Status(ConnectorConfig config) => Task.FromResult(new BackendStatus("running", true, []));
         public Task Remove(string machineId) => Task.CompletedTask;
         public Task<List<Check>> Diagnose(ConnectorConfig config, MachineSettings settings) => Task.FromResult(new List<Check>());

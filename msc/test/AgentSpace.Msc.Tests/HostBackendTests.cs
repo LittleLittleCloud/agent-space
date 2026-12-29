@@ -96,6 +96,45 @@ public class HostBackendTests
     }
 
     [Fact]
+    public async Task SavesTheStatusWhileSomeoneReadsTheFile()
+    {
+        // On Windows a reader that doesn't share the file (an antivirus, msc before 0.27.2) blocks replacing it.
+        var dir = NewJob("x");
+        var reader = new FileStream(Path.Combine(dir, "meta.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        var run = Task.Run(() => HostJob.Run([dir, Path.GetTempPath(), "exit 4"]));
+        await Task.Delay(1000);
+        if (Windows) Assert.Equal("starting", (string?)JobFile.Read(Path.Combine(dir, "meta.json"))["status"]);
+        reader.Dispose();
+        await run;
+        Assert.Equal("exited", (string?)Meta(dir)["status"]);
+        Assert.Equal(4, (int?)Meta(dir)["exitCode"]);
+    }
+
+    [Fact]
+    public async Task OnWindowsAJobEndsWithPwshEvenIfAChildKeepsItsOutputOpen()
+    {
+        if (!Windows) return; // elsewhere the job is the whole process group, which exec_kill ends
+        var dir = NewJob("x");
+        var run = HostJob.Run([dir, Path.GetTempPath(),
+            "$i = [Diagnostics.ProcessStartInfo]::new('ping', '-n 60 127.0.0.1'); $i.UseShellExecute = $false; [void][Diagnostics.Process]::Start($i); Write-Output done; exit 7"]);
+        Assert.Same(run, await Task.WhenAny(run, Task.Delay(30_000)));
+        Assert.Equal("exited", (string?)Meta(dir)["status"]);
+        Assert.Equal(7, (int?)Meta(dir)["exitCode"]);
+        Assert.Contains("done", File.ReadAllText(Path.Combine(dir, "out")));
+    }
+
+    [Fact]
+    public async Task TellsAJobsProcessesFromOthersWithTheSamePid()
+    {
+        var self = System.Diagnostics.Process.GetCurrentProcess();
+        var started = new DateTimeOffset(self.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds();
+        JsonObject Job(string id, long pid, long at) => new() { ["id"] = id, ["runner"] = pid, ["startedAt"] = at };
+        var live = await HostBackend.Instance.LiveJobs(Config, [Job("same", self.Id, started), Job("reused", self.Id, started - 3_600_000), Job("none", int.MaxValue, started), new() { ["id"] = "never", ["startedAt"] = started }]);
+        Assert.Equal(["same"], live!);
+        await HostBackend.Instance.Signal(Config, self.Id, "KILL", started - 3_600_000); // must not end this test run
+    }
+
+    [Fact]
     public async Task KeepsOnlyTheTailPastTheCap()
     {
         Environment.SetEnvironmentVariable("AGENTSPACE_OUTPUT_CAP", "1000");

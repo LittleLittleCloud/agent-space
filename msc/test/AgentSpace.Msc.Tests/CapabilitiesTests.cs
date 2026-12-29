@@ -82,7 +82,9 @@ public class CapabilitiesTests
         public Task<bool> Ensure(ConnectorConfig config, MachineSettings settings, Action<string>? progress = null) => Task.FromResult(false);
         public Task<bool> IsRunning(ConnectorConfig config) => Task.FromResult(false);
         public Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command) => throw new NotSupportedException();
-        public Task Signal(ConnectorConfig config, long pid, string signal) => Task.CompletedTask;
+        public Task Signal(ConnectorConfig config, long pid, string signal, long startedAt = 0) => Task.CompletedTask;
+        public Task<HashSet<string>?> LiveJobs(ConnectorConfig config, IReadOnlyList<JsonObject> jobs) => Task.FromResult<HashSet<string>?>([]);
+        public Task EndRunner(ConnectorConfig config, JsonObject job) => Task.CompletedTask;
         public Task<BackendStatus> Status(ConnectorConfig config) => Task.FromResult(new BackendStatus("missing", false, new JsonObject()));
         public Task Remove(string machineId) => Task.CompletedTask;
         public Task<List<Check>> Diagnose(ConnectorConfig config, MachineSettings settings) => Task.FromResult(new List<Check>());

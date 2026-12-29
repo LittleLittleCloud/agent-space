@@ -119,6 +119,13 @@ public class RealDockerTests
             Assert.Equal("0", left.Stdout.Trim());
 
             // Past the 50 MB cap only the tail stays, and `base` says how much was dropped.
+            // A job whose runner died without a word is found out, and one that hangs can be ended.
+            var orphan = (string)(await Jobs.Start(backend, config, "sleep 300", null, 1, null))["jobId"]!;
+            Assert.Contains(orphan, (await backend.LiveJobs(config, []))!);
+            await backend.EndRunner(config, Jobs.ReadMeta(orphan));
+            Assert.DoesNotContain(orphan, (await backend.LiveJobs(config, []))!);
+            Assert.Equal("killed", (string?)(await Jobs.Kill(backend, config, orphan))["status"]);
+
             var big = await Jobs.Start(backend, config, "head -c 60000000 /dev/zero | tr '\\0' x; echo; echo tail-end", null, 120, null);
             Assert.Equal("exited", (string?)big["status"]);
             var meta = Jobs.ReadMeta((string)big["jobId"]!);

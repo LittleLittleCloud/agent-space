@@ -14,9 +14,58 @@ public sealed class JobError(string code, string message) : Exception(message)
     public string Code { get; } = code;
 }
 
+/// <summary>
+/// meta.json, which the connector and msc jobrun both read and write (across Docker Desktop's file sharing in
+/// container mode). On Windows a file can't be replaced while someone reads it, so readers share it as far as they
+/// can and writers try again: a runner that failed here used to die and leave its job "starting" or "running".
+/// </summary>
+internal static class JobFile
+{
+    private const int Tries = 100;
+    private const int RetryMs = 50;
+
+    public static JsonObject Read(string path)
+    {
+        for (var i = 1; ; i++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                return JsonNode.Parse(reader.ReadToEnd())!.AsObject();
+            }
+            catch (Exception error) when (i < 5 && error is IOException or UnauthorizedAccessException && File.Exists(path))
+            {
+                Thread.Sleep(RetryMs); // being replaced
+            }
+        }
+    }
+
+    /// <summary>`writer` keeps the connector's and the runner's temporary files apart.</summary>
+    public static void Write(string path, JsonObject meta, string writer)
+    {
+        var tmp = $"{path}.{writer}.tmp";
+        for (var i = 1; ; i++)
+        {
+            try
+            {
+                File.WriteAllText(tmp, meta.ToJsonString());
+                File.Move(tmp, path, overwrite: true);
+                return;
+            }
+            catch (Exception error) when (i < Tries && error is IOException or UnauthorizedAccessException && Directory.Exists(Path.GetDirectoryName(path)))
+            {
+                Thread.Sleep(RetryMs);
+            }
+        }
+    }
+}
+
 public static partial class Jobs
 {
     public const int MaxRunning = 4;
+    /// <summary>How long a job may take to show a sign of life before it counts as one that never started.</summary>
+    internal const long StartGraceMs = 60_000;
     private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
     private static readonly HashSet<string> Final = ["exited", "killed", "lost"];
 
@@ -42,7 +91,7 @@ public static partial class Jobs
         if (!IdPattern().IsMatch(id)) throw new JobError("not_found", $"No job {id}.");
         try
         {
-            return JsonNode.Parse(File.ReadAllText(Path.Combine(Dir(id), "meta.json")))!.AsObject();
+            return JobFile.Read(Path.Combine(Dir(id), "meta.json"));
         }
         catch
         {
@@ -50,11 +99,17 @@ public static partial class Jobs
         }
     }
 
-    private static void WriteMeta(string id, JsonObject meta)
+    private static void WriteMeta(string id, JsonObject meta) => JobFile.Write(Path.Combine(Dir(id), "meta.json"), meta, "msc");
+
+    /// <summary>Ends a job whose runner can't do it any more. A status the runner wrote meanwhile stays.</summary>
+    private static JsonObject Finish(string id, string status)
     {
-        var file = Path.Combine(Dir(id), "meta.json");
-        File.WriteAllText(file + ".tmp", meta.ToJsonString());
-        File.Move(file + ".tmp", file, overwrite: true);
+        var meta = ReadMeta(id);
+        if (IsFinal(meta)) return meta;
+        meta["status"] = status;
+        meta["finishedAt"] = Now;
+        WriteMeta(id, meta);
+        return meta;
     }
 
     private static bool Flag(string id, string name) => File.Exists(Path.Combine(Dir(id), name));
@@ -150,6 +205,7 @@ public static partial class Jobs
     /// <summary>Starts a command in the container and waits up to `wait` seconds for it to end.</summary>
     public static async Task<JsonObject> Start(IExecutionBackend backend, ConnectorConfig config, string command, string? cwd, int wait, JsonNode? actor)
     {
+        if (Running().Count >= MaxRunning) await Reconcile(backend, config);
         if (Running().Count >= MaxRunning)
             throw new JobError("busy", $"{MaxRunning} jobs are already running on this machine; wait for one to finish or stop one with exec_kill.");
         var id = NewId();
@@ -191,27 +247,77 @@ public static partial class Jobs
         return Summary(ReadMeta(jobId), ReadOutput(jobId, offset, maxBytes));
     }
 
-    /// <summary>SIGTERM to the job's process group, SIGKILL after 5 s if it is still there. procps kill needs "--" before a negative pid.</summary>
+    /// <summary>
+    /// SIGTERM to the job's process group, SIGKILL after 5 s if it is still there. The runner then writes the final
+    /// status; if it doesn't (it hangs, or it is gone), it is ended too and the status is written here, so the job
+    /// always gives its slot back. Throws when the job can't be confirmed to have ended.
+    /// </summary>
     public static async Task<JsonObject> Kill(IExecutionBackend backend, ConnectorConfig config, string jobId)
     {
         var meta = ReadMeta(jobId);
         if (IsFinal(meta)) return Summary(meta, null);
-        var pid = (long?)meta["pid"];
-        if (pid is null or 0) throw new JobError("busy", "The job is still starting; try again in a moment.");
+        var startedAt = (long?)meta["startedAt"] ?? 0;
+        var pid = PidOf(jobId, meta);
+        if (pid is null && Now - startedAt < StartGraceMs) throw new JobError("busy", "The job is still starting; try again in a moment.");
         SetFlag(jobId, "kill");
-        await backend.Signal(config, pid.Value, "TERM");
-        for (var i = 0; i < 25 && !IsFinal(meta); i++)
+        if (pid is { } group)
         {
-            await Task.Delay(200);
-            meta = ReadMeta(jobId);
+            await backend.Signal(config, group, "TERM", startedAt);
+            for (var i = 0; i < 25 && !IsFinal(meta); i++)
+            {
+                await Task.Delay(200);
+                meta = ReadMeta(jobId);
+            }
+            if (!IsFinal(meta)) await backend.Signal(config, group, "KILL", startedAt);
+            for (var i = 0; i < 10 && !IsFinal(meta); i++)
+            {
+                await Task.Delay(200);
+                meta = ReadMeta(jobId);
+            }
         }
-        if (!IsFinal(meta)) await backend.Signal(config, pid.Value, "KILL");
-        for (var i = 0; i < 10 && !IsFinal(meta); i++)
+        if (IsFinal(meta)) return Summary(meta, null);
+
+        await backend.EndRunner(config, meta);
+        HashSet<string>? live = null;
+        for (var i = 0; i < 5; i++)
         {
+            live = await backend.LiveJobs(config, [meta]);
+            if (live is null || !live.Contains(jobId)) break;
             await Task.Delay(200);
-            meta = ReadMeta(jobId);
         }
-        return Summary(meta, null);
+        if (live is null) throw new JobError("container", "Couldn't check whether the job ended: the work container doesn't answer. Try again, or call diagnose.");
+        if (live.Contains(jobId)) throw new JobError("busy", "The job didn't end when it was told to; try exec_kill again.");
+        return Summary(Finish(jobId, "killed"), null);
+    }
+
+    /// <summary>The command's process group: from meta.json, else from the file its shell writes first.</summary>
+    private static long? PidOf(string id, JsonObject meta)
+    {
+        if ((long?)meta["pid"] is > 0 and var pid) return pid;
+        try { return long.TryParse(File.ReadAllText(Path.Combine(Dir(id), "pid")).Trim(), out var written) && written > 0 ? written : null; }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Marks unfinished jobs as lost when their runner is gone: it never started, was killed, or went with a container
+    /// or computer that restarted while msc wasn't looking. Nothing changes while the backend can't tell.
+    /// </summary>
+    public static async Task Reconcile(IExecutionBackend backend, ConnectorConfig config)
+    {
+        List<JsonObject> Old() => Running().Where(j => Now - ((long?)j["startedAt"] ?? 0) >= StartGraceMs).ToList();
+        async Task<List<string>> Gone(List<JsonObject> jobs) =>
+            jobs.Count > 0 && await backend.LiveJobs(config, jobs) is { } live
+                ? jobs.Select(j => (string)j["id"]!).Where(id => !live.Contains(id)).ToList()
+                : [];
+
+        var gone = await Gone(Old());
+        if (gone.Count == 0) return;
+        // A runner that just ended may have written a status that isn't visible here yet: look twice.
+        await Task.Delay(1000);
+        foreach (var id in await Gone(Old().Where(j => gone.Contains((string)j["id"]!)).ToList()))
+        {
+            if ((string?)Finish(id, "lost")["status"] == "lost") Log.Write($"job {id}: its runner is gone; marked lost");
+        }
     }
 
     /// <summary>After the container (re)started, whatever was running in it is gone.</summary>

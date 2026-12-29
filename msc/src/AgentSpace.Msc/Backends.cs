@@ -5,6 +5,7 @@
 // and browser) and "host" (host mode: directly on the computer, no container; commands only while the person at
 // the computer turns shell on with msc set shell on; for a VM or a dedicated computer). Planned (issue #78): "host-sandbox" (native, sandboxed on the host OS).
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace AgentSpace.Msc;
 
@@ -30,8 +31,14 @@ public interface IExecutionBackend
     /// <summary>Starts msc jobrun for one job, detached.</summary>
     Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command);
 
-    /// <summary>Sends TERM or KILL to a job's process group.</summary>
-    Task Signal(ConnectorConfig config, long pid, string signal);
+    /// <summary>Sends TERM or KILL to a job's process group. startedAt (0: unknown) is the job's, to tell a reused pid.</summary>
+    Task Signal(ConnectorConfig config, long pid, string signal, long startedAt = 0);
+
+    /// <summary>The ids of the jobs whose msc jobrun still runs, at least those among `jobs` (their meta.json); null when that can't be told now.</summary>
+    Task<HashSet<string>?> LiveJobs(ConnectorConfig config, IReadOnlyList<JsonObject> jobs);
+
+    /// <summary>Ends a job's msc jobrun itself, when signalling its command didn't end the job.</summary>
+    Task EndRunner(ConnectorConfig config, JsonObject job);
 
     Task<BackendStatus> Status(ConnectorConfig config);
 
@@ -79,7 +86,7 @@ public static class Backends
 /// the remote desktop) and Chrome on it (browser use) always there. The desktop starts on first use; Chrome is
 /// downloaded on this computer the first time the browser is used and mounted read-only (Chrome.cs).
 /// </summary>
-public sealed class DockerBackend : IExecutionBackend
+public sealed partial class DockerBackend : IExecutionBackend
 {
     public static readonly DockerBackend Instance = new();
 
@@ -156,8 +163,31 @@ public sealed class DockerBackend : IExecutionBackend
     public Task<ProcResult> StartJob(ConnectorConfig config, string jobId, string cwd, string command) =>
         Docker.Run(["exec", "-d", Docker.ContainerName(config.MachineId), "/opt/agentspace/msc", "jobrun", JobPath(jobId), cwd, command], TimeSpan.FromSeconds(30));
 
-    public Task Signal(ConnectorConfig config, long pid, string signal) =>
-        Docker.Run(["exec", Docker.ContainerName(config.MachineId), "kill", $"-{signal}", "--", $"-{pid}"], TimeSpan.FromSeconds(15));
+    /// <summary>procps kill needs "--" before a negative pid.</summary>
+    public async Task Signal(ConnectorConfig config, long pid, string signal, long startedAt = 0)
+    {
+        // A job from before the container last started is gone, and its pid may be another job's now.
+        if (startedAt > 0 && await Docker.Inspect(config.MachineId) is { } container && container.StartedAt > startedAt) return;
+        await Docker.Run(["exec", Docker.ContainerName(config.MachineId), "kill", $"-{signal}", "--", $"-{pid}"], TimeSpan.FromSeconds(15));
+    }
+
+    public async Task<HashSet<string>?> LiveJobs(ConnectorConfig config, IReadOnlyList<JsonObject> jobs)
+    {
+        if (await Docker.Inspect(config.MachineId) is not { } container) return null; // Docker is down, or not set up yet
+        if (!container.Running) return [];
+        var listed = await Docker.Run(["exec", Docker.ContainerName(config.MachineId), "ps", "-ww", "-eo", "args"], TimeSpan.FromSeconds(15));
+        return listed.Ok ? RunnersIn(listed.Stdout) : null;
+    }
+
+    /// <summary>The jobs whose msc jobrun is in a `ps -eo args` listing.</summary>
+    internal static HashSet<string> RunnersIn(string listing) =>
+        [.. RunnerLine().Matches(listing).Select(m => m.Groups[1].Value)];
+
+    [GeneratedRegex(@"^/opt/agentspace/msc jobrun /jobs/([a-z0-9-]+) ", RegexOptions.Multiline)]
+    private static partial Regex RunnerLine();
+
+    public Task EndRunner(ConnectorConfig config, JsonObject job) =>
+        Docker.Run(["exec", Docker.ContainerName(config.MachineId), "pkill", "-KILL", "-f", "--", $"^/opt/agentspace/msc jobrun /jobs/{(string?)job["id"]} "], TimeSpan.FromSeconds(15));
 
     public async Task<BackendStatus> Status(ConnectorConfig config)
     {
