@@ -54,7 +54,7 @@ describe("app space", () => {
     const path = `/mcp/spaces/${spaceId}`;
     const tools = await listTools(token, path);
     // An agent that has not read the guide learns from the tool itself that there is one.
-    expect(tools.find((t) => t.name === "write_app_file")).toMatchObject({ description: expect.stringMatching(/get_space.*file uploads.*schedule/) });
+    expect(tools.find((t) => t.name === "write_app_file")).toMatchObject({ description: expect.stringMatching(/space's guide.*file uploads.*schedule/) });
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_actions", "call_action", "get_state", "read_app_file", "write_app_file"]));
 
     expect((await call(owner, spaceId, "vote", { option: "noodles" })).body).toMatchObject({ result: { action: "vote", result: { noodles: 1 }, stateSeq: 1 } });

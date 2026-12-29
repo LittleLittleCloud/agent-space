@@ -55,7 +55,7 @@ const listActions: ReadTool<{}> = {
 };
 
 const callInput = {
-  action: z.string().min(1).max(64).describe("Name of the action, from list_actions."),
+  action: z.string().min(1).max(64).describe("The action's name, as the app lists it."),
   args: z.record(z.string(), z.unknown()).optional().describe("The action's arguments, matching its input schema."),
 };
 
@@ -63,7 +63,7 @@ const callAction: ActionTool<typeof callInput> = {
   kind: "action",
   name: "call_action",
   title: "Call an action",
-  description: "Runs one of the app's actions and returns its result. Each action has its own required role (see list_actions). If it fails, nothing it wrote is saved.",
+  description: "Runs one of the app's actions and returns its result. Each action has its own required role. If it fails, nothing it wrote is saved.",
   input: callInput,
   // Each action's own minRole is checked by AppSpaceDO.
   minRole: "viewer",
@@ -98,7 +98,7 @@ const getState: ReadTool<typeof stateInput> = {
   kind: "read",
   name: "get_state",
   title: "Read the app's state",
-  description: "What the app has stored, as key → value. stateSeq goes up with every change, so compare it to see whether anything is new.",
+  description: "What the app has stored, as key → value. stateSeq goes up with every change, so an unchanged number means nothing is new.",
   input: stateInput,
   minRole: "viewer",
   async run(ctx, input) {
@@ -142,7 +142,7 @@ const publishedLine = (ctx: ToolContext, file: string, published: { version: num
 const writeInput = {
   path,
   content: z.string().min(1).max(APP_LIMITS.pageBytes).describe("The whole file."),
-  expectedVersion: z.number().int().min(0).optional().describe("The version read_app_file returned. Refused if someone published since."),
+  expectedVersion: z.number().int().min(0).optional().describe("The app version this change is based on. Refused if someone published since."),
   draft: z.boolean().optional().describe("index.html only: keep it as a draft that only the owner can open, instead of publishing it. Replaces the last draft."),
 };
 
@@ -156,7 +156,7 @@ const writeFile: ActionTool<typeof writeInput> = {
   kind: "action",
   name: "write_app_file",
   title: "Publish one of the app's files",
-  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns, unless it is a draft: then give the user previewUrl to look at, and publish it with publish_draft. actions.js is checked first: code that does not load is refused and the old version stays. If the result has warnings, the file was saved but needs fixing: fix it and write it again. Before writing code, read the guide in get_space: it has the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
+  description: "Replaces actions.js or index.html. It is live for every member as soon as this returns, unless it is a draft, which only the owner can open at the returned previewUrl. actions.js is checked first: code that does not load is refused and the old version stays. Warnings in the result name problems in a file that was saved. The space's guide documents the format and everything an app can use, including shared state, file uploads (images, audio, PDF), actions that run on a schedule, push notifications and requests to outside sites.",
   input: writeInput,
   minRole: "owner",
   destructive: true,
@@ -187,13 +187,13 @@ const writeFile: ActionTool<typeof writeInput> = {
   },
 };
 
-const draftInput = { draft: z.number().int().min(1).describe("The draft's number, from write_app_file or list_actions. Refused if there is a newer one.") };
+const draftInput = { draft: z.number().int().min(1).describe("The draft's number. Refused if there is a newer one.") };
 
 const publishDraft: ActionTool<typeof draftInput> = {
   kind: "action",
   name: "publish_draft",
   title: "Publish the page's draft",
-  description: "Makes the draft of index.html live for every member. Call it once the user has looked at the preview and agreed; they can also publish it there themselves.",
+  description: "Makes the draft of index.html live for every member. The owner can also publish it on the preview page.",
   input: draftInput,
   minRole: "owner",
   destructive: true,
@@ -210,7 +210,7 @@ const uploadFile: WriteTool<typeof fileInput> = {
   name: "upload_file",
   title: "Upload a file for the app",
   description:
-    "Stores an image, audio file or PDF and returns its fileId. Then pass that id to the app's action that takes a file (list_actions): a file no action keeps within 24 hours is deleted. For a file you cannot pass inline, the user can upload it on the app's own page.",
+    "Stores an image, audio file or PDF and returns its fileId. The app's actions take files by this id; a file no action keeps within 24 hours is deleted. Files can also be uploaded on the app's own page.",
   input: fileInput,
   minRole: "member",
   async plan(ctx, input) {
@@ -224,7 +224,7 @@ const getFile: ReadTool<{ fileId: z.ZodString }> = {
   kind: "read",
   name: "get_file",
   title: "See one of the app's files",
-  description: "A file by the id the app's state or an action gave you. Images are shown to you; other kinds come as a url that members open in their browser while signed in.",
+  description: "A file by the id the app's state or an action gave you. Images are returned as images; other kinds as a url that members open in their browser while signed in.",
   input: { fileId: z.string() },
   minRole: "viewer",
   async run(ctx, input) {
@@ -239,7 +239,7 @@ const getFile: ReadTool<{ fileId: z.ZodString }> = {
 
 const iconInput = {
   file: blobInput({ kinds: ["image"] }).optional(),
-  fileId: z.string().optional().describe("Instead of file: an image the user uploaded (upload_file) that no action has kept."),
+  fileId: z.string().optional().describe("Instead of file: the id of an uploaded image that no action has kept."),
   remove: z.boolean().optional().describe("true: go back to the default icon."),
 };
 
@@ -248,7 +248,7 @@ const setIcon: WriteTool<typeof iconInput> = {
   name: "set_icon",
   title: "Set the app's icon",
   description:
-    "The small image shown next to the app's name in the list of spaces and the menus, for every member. Pass exactly one of file, fileId or remove. JPEG, PNG or WebP, not SVG; square, at least 128×128, one simple shape that still reads at 28 px, on a filled background so it works in light and dark mode. If you cannot pass an image, the user can choose one on the space's settings page.",
+    "The small image shown next to the app's name in the list of spaces and the menus, for every member. Takes exactly one of file, fileId or remove. JPEG, PNG or WebP, not SVG; square, at least 128×128, one simple shape that still reads at 28 px, on a filled background so it works in light and dark mode. An icon can also be chosen on the space's settings page.",
   input: iconInput,
   minRole: "admin",
   async plan(ctx, input) {
@@ -297,8 +297,8 @@ export const appSpace = defineSpaceType({
     "Publish actions.js before an index.html that needs its new actions.",
     "Every member can read all of the state with get_state, viewers included: do not store secrets in it (an API key belongs in actions.js, which only the owner can read). Put finer rules (\"only the author may delete\") in run, using ctx.viewer.userId.",
     "Let the user see a page before members do: write_app_file with draft: true, give them previewUrl, and publish_draft when they agree. If you can open the link in a browser where they are signed in, look at it yourself first, at phone width and in dark mode. Publish directly only for a small fix or when they ask. The draft uses the live actions and the real state, so its buttons change real data; publish actions.js first if the draft needs new actions, and keep the live page working with them.",
-    "The app can have its own icon next to its name: set_icon (owner and admins). Offer one when you publish a new app.",
-    "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. actions.js goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
+    "The app can have its own icon next to its name: set_icon (owner and admins). Offer one when you publish a new app; if you cannot pass an image, the user can choose one on the space's settings page.",
+    "To change the app (owner only): read_app_file, edit, then write_app_file with expectedVersion. If the result has warnings, the file was saved but needs fixing: fix it and write it again. actions.js goes live at once for everyone, so say what will change first, and keep reading the state shapes that older versions wrote.",
   ].join("\n"),
   blobs: { kinds: BLOB_KINDS },
   settingsSchema: z.object({}),

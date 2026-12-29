@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod/v4";
 
 import { addMember, apiCall, callTool, connectAgent, createAppSpace, createFeedingSpace, listTools, request, rpc, signUp } from "./helpers";
 import { ROOT_SPACE_TYPES, spaceTypes } from "../src/spaces/registry";
@@ -37,6 +38,19 @@ describe("MCP endpoints", () => {
     expect((await rpc(spaceToken, "/mcp", "tools/list")).status).toBe(403);
     const other = await createFeedingSpace(mom, "第二个");
     expect((await rpc(spaceToken, `/mcp/spaces/${other}`, "tools/list")).status).toBe(403);
+  });
+
+  // The Claude directory lists these two: their descriptions say what a tool does, the guide says how to work with it.
+  it("describes App Space's and Baby Log's tools without directions to the model or to other tools", () => {
+    for (const type of [spaceTypes.get("app")!, spaceTypes.get("feeding")!]) {
+      const names = [...type.tools.map((t) => t.name), "get_space", "list_spaces", "get_activity", "create_space", "call_space_tool"];
+      for (const tool of type.tools) {
+        const text = JSON.stringify([tool.description, z.toJSONSchema(z.object(tool.input), { io: "input", unrepresentable: "any" })]);
+        const named = names.filter((name) => name.includes("_") && name !== tool.name && new RegExp(`\\b${name}\\b`).test(text));
+        expect(named, tool.name).toEqual([]);
+        expect(text, tool.name).not.toMatch(/\b(read (it|the stored entry) back|call (this|it)|use it|give (it to )?the user|you cannot|never judge|prefer)\b/i);
+      }
+    }
   });
 
   it("shares one log across family members' different agents", async () => {

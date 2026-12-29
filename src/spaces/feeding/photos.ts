@@ -254,7 +254,7 @@ const addPhoto: WriteTool<typeof addPhotoShape> = {
   name: "add_photo",
   title: "Add a photo to the album",
   description:
-    "Add one small photo (JPEG, PNG, WebP or HEIC, at most 5 MB) to the family album, sent inline as base64. Most chat apps cannot pass a photo the user sent in chat as a tool argument: if you do not have the image bytes, give the user the album's upload page instead. The server shrinks the photo and removes its location data.",
+    "Add one small photo (JPEG, PNG, WebP or HEIC, at most 5 MB) to the family album, sent inline as base64. The server shrinks the photo and removes its location data.",
   minRole: "member",
   input: addPhotoShape,
   async plan(ctx, input) {
@@ -274,7 +274,7 @@ const addVideo: WriteTool<typeof addVideoShape> = {
   kind: "write",
   name: "add_video",
   title: "Add a video to the album",
-  description: `Add one short video (MP4, MOV or WebM, at most ${AGENT_BLOB_MAX_BYTES / MB} MB) to the family album, sent inline as base64, optionally with a cover image. Most chat apps cannot pass a video the user sent in chat as a tool argument: give the user the album's upload page instead (get_upload_page), which takes videos up to ${BLOB_LIMITS.videoBytes / MB} MB.`,
+  description: `Add one short video (MP4, MOV or WebM, at most ${AGENT_BLOB_MAX_BYTES / MB} MB) to the family album, sent inline as base64, optionally with a cover image. The album's upload page takes videos up to ${BLOB_LIMITS.videoBytes / MB} MB.`,
   minRole: "member",
   input: addVideoShape,
   async plan(ctx, input) {
@@ -321,7 +321,7 @@ const updatePhoto: WriteTool<typeof updatePhotoShape> = {
   name: "update_photo",
   title: "Edit a photo or video",
   description:
-    "Change the caption, date or milestone of an album photo or video (photoId is the id list_photos returns for either). Your own need member; someone else's need admin. Pass null to clear caption or milestoneKey.",
+    "Change the caption, date or milestone of an album photo or video (photoId is the id of either). Your own need member; someone else's need admin. null clears caption or milestoneKey.",
   minRole: "member",
   input: updatePhotoShape,
   async plan(ctx, input) {
@@ -351,7 +351,7 @@ const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
   name: "delete_photo",
   title: "Delete a photo or video",
   description:
-    "Remove a photo or video from the album. undo_last restores it for 30 days; after that the file is gone. Your own need member; someone else's need admin.",
+    "Remove a photo or video from the album. It can be restored for 30 days; after that the file is gone. Your own need member; someone else's need admin.",
   minRole: "member",
   destructive: true,
   input: { photoId: z.string() },
@@ -375,7 +375,7 @@ const deletePhoto: WriteTool<{ photoId: z.ZodString }> = {
 };
 
 const setVideoPosterShape = {
-  photoId: z.string().describe("A video's id from list_photos"),
+  photoId: z.string().describe("The video's id"),
   posterBlobId: z.string().optional().describe("An uploaded image (the web app's upload)"),
   poster: blobInput({ kinds: ["image"] }).optional().describe("Or the image passed inline"),
 };
@@ -385,7 +385,7 @@ const setVideoPoster: WriteTool<typeof setVideoPosterShape> = {
   name: "set_video_poster",
   title: "Set a video's cover",
   description:
-    "Give an album video the image its tile, the home page and get_photo show. Any member may add one to a video without a cover (the album does it by itself when a video without one is played); replacing a cover needs the uploader or an admin. Pass posterBlobId or poster.",
+    "Give an album video the image its tile, the home page and the photo view show. Any member may add one to a video without a cover (the album does it by itself when a video without one is played); replacing a cover needs the uploader or an admin. Takes posterBlobId or poster.",
   minRole: "member",
   input: setVideoPosterShape,
   async plan(ctx, input) {
@@ -455,7 +455,7 @@ const listPhotos: ReadTool<typeof listPhotosShape> = {
   name: "list_photos",
   title: "List album photos and videos",
   description:
-    "Album photos and videos newest first (by when they were taken), with media (photo or video), caption, milestone, who added them, the baby's age then and a video's length. Metadata only, no images. Filter by date range, milestoneKey or media; page with nextCursor.",
+    "Album photos and videos newest first (by when they were taken), with media (photo or video), caption, milestone, who added them, the baby's age then and a video's length. Metadata only, no images. Filter by date range, milestoneKey or media; nextCursor continues the list.",
   minRole: "viewer",
   input: listPhotosShape,
   async run(ctx, input) {
@@ -485,14 +485,14 @@ const listPhotos: ReadTool<typeof listPhotosShape> = {
 };
 
 const getPhotoShape = {
-  photoIds: z.array(z.string()).min(1).max(MAX_RESULT_IMAGES).describe(`Ids from list_photos (photos or videos), at most ${MAX_RESULT_IMAGES}`),
+  photoIds: z.array(z.string()).min(1).max(MAX_RESULT_IMAGES).describe(`Ids of album photos or videos, at most ${MAX_RESULT_IMAGES}`),
 };
 
 const getPhoto: ReadTool<typeof getPhotoShape> = {
   kind: "read",
   name: "get_photo",
   title: "Look at album photos",
-  description: `Returns up to ${MAX_RESULT_IMAGES} album photos as images (display size) with the same metadata as list_photos. A video comes as its cover image, if it has one; the video itself plays in the album. Use it when the user wants to see a photo or asks what is in one.`,
+  description: `Returns up to ${MAX_RESULT_IMAGES} album photos as images (display size) with their metadata. A video comes as its cover image, if it has one; the video itself plays in the album.`,
   minRole: "viewer",
   input: getPhotoShape,
   async run(ctx, input) {
@@ -519,7 +519,7 @@ const getUploadPage: ReadTool<Record<string, never>> = {
   name: "get_upload_page",
   title: "Link to upload photos and videos",
   description:
-    "A link to the album's upload page. Give it to the user when they want to add photos or videos from their phone or computer, or when a file is too large to pass to add_photo or add_video. They pick them there; every family member sees them in the album.",
+    "A link to the album's upload page. Members pick photos and videos there from their phone or computer, including files too large to send through a tool; every family member sees them in the album.",
   minRole: "member",
   input: {},
   async run(ctx) {
