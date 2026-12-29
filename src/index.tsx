@@ -22,7 +22,7 @@ import { api } from "./routes/api";
 import { SPACE_PAGE_CSP } from "./spaces/app/routes";
 import { connectorRoutes } from "./spaces/machine/routes";
 import { authorize } from "./routes/authorize";
-import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
+import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, NewSpacePage, ReleasesPage, PrivacyPage, TermsPage, SettingsPage, UsagePage, SpacePage, SpacesPage } from "./ui";
 import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
 import { projectSite, SITE } from "./sites";
 import { ProjectHome } from "./sites/project";
@@ -93,6 +93,7 @@ if (SITE === "machine") {
 }
 
 publicPage(app, "/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+publicPage(app, "/terms", async (c, locale) => c.html(<TermsPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 app.get("/login", (c) =>
   c.html(<LoginPage locale={localeOf(c)} next={safeNext(c.req.query("next"))} showPassword={passwordSignIn(c.env)} />),
@@ -207,7 +208,7 @@ export { MachineDO } from "./spaces/machine/do";
 
 /**
  * agentspace.* (PROJECT_URL), where App Space used to be: the project's introduction page, the release
- * notes and the privacy policy. Every other address belongs to App Space and goes to the same path on
+ * notes, the privacy policy and the terms. Every other address belongs to App Space and goes to the same path on
  * APP_URL. 308 keeps the method and body, so MCP and OAuth POSTs from agents still arrive there.
  * Browsers may keep the redirect for an hour only, so that a release can be rolled back.
  */
@@ -222,6 +223,7 @@ project.get("/locale/:locale", switchLanguage);
 publicPage(project, "/", async (c, locale) => c.html(<ProjectHome locale={locale} />));
 publicPage(project, "/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={null} of={projectSite} />));
 publicPage(project, "/privacy", async (c, locale) => c.html(<PrivacyPage locale={locale} user={null} of={projectSite} />));
+publicPage(project, "/terms", async (c, locale) => c.html(<TermsPage locale={locale} user={null} of={projectSite} />));
 project.get("/robots.txt", (c) => c.text(robotsTxt(projectSite)));
 project.get("/sitemap.xml", (c) => c.body(sitemapXml(projectSite), 200, { "content-type": "application/xml; charset=utf-8" }));
 project.notFound((c) => {
