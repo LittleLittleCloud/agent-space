@@ -5,7 +5,7 @@ import type { Locale } from "./i18n";
  * stores something new, sends data somewhere new or changes retention, update
  * both languages here and bump UPDATED.
  */
-export const PRIVACY_UPDATED = "2026-12-28";
+export const PRIVACY_UPDATED = "2026-12-29";
 
 type Section = { heading: string; paragraphs: string[] };
 
@@ -15,7 +15,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
     description: "What App Space, Baby Log and Machine Space store about you, what it is used for, and how to delete it.",
     updated: `Last updated ${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space lets a family or a team share spaces through the web app and through the AI agents its members connect. This policy covers the products built on it, App Space (appspace.littlelittlecloud.com, shared apps built by talking), Baby Log (feed.littlelittlecloud.com) and Machine Space (machine.littlelittlecloud.com, shared computers), the introduction page at agentspace.littlelittlecloud.com, the products' MCP servers, the sign-in service they share, auth.littlelittlecloud.com, and the Claude plugin that connects to appspace.littlelittlecloud.com.",
+      "Agent Space lets a family or a team share spaces through the web app and through the AI agents its members connect. This policy covers the products built on it, App Space (appspace.littlelittlecloud.com, shared apps built by talking), Baby Log (feed.littlelittlecloud.com) and Machine Space (machine.littlelittlecloud.com, shared computers), the introduction page at agentspace.littlelittlecloud.com, the products' MCP servers, the sign-in service they share, auth.littlelittlecloud.com, and the products' Claude plugins.",
     sections: [
       {
         heading: "What we store",
@@ -23,6 +23,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "Your account: your email address and name. You sign in with a one-time code sent to your email; there is no password. The shared sign-in service keeps a copy of your email address and name, so that one account works on all three sites.",
           "Sign-in sessions: the IP address and browser user agent of each signed-in session, to keep it secure.",
           "What you and your space's members put in a space: an app's code, page and data, its records (for example chores, votes, expenses, feeds), the photos, voice notes, PDFs and other files you upload, and for a shared computer the commands run and their output.",
+          "Each shared computer: its name, operating system, the version of the connector on it, its settings, and the names of the folders shared from it. Screenshots and web pages that an agent looks at there pass through our server to the agent; we do not keep the screenshots.",
           "An activity log of every change: who made it, when, and from which connection (the web app or a named agent such as Claude).",
           "Agent connections: which agent client you authorized, the space it may use, and the access tokens it was issued. The shared sign-in service issues and keeps these tokens.",
           "Notifications: the push subscription of each device you turn notifications on for, and your notification and quiet-hours settings.",
@@ -81,7 +82,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
     description: "App Space、宝宝日志和 Machine Space 保存哪些数据、用来做什么，以及怎么删除。",
     updated: `最后更新：${PRIVACY_UPDATED}`,
     intro:
-      "Agent Space 让家庭或团队通过网页和各自连接的 AI agent 共享空间。本政策适用于基于它构建的产品：App Space（appspace.littlelittlecloud.com，用对话搭建的共享应用）、宝宝日志（feed.littlelittlecloud.com）和 Machine Space（machine.littlelittlecloud.com，共享电脑），介绍页 agentspace.littlelittlecloud.com，这些产品的 MCP 服务器、三个网站共用的登录服务 auth.littlelittlecloud.com，以及连接 appspace.littlelittlecloud.com 的 Claude 插件。",
+      "Agent Space 让家庭或团队通过网页和各自连接的 AI agent 共享空间。本政策适用于基于它构建的产品：App Space（appspace.littlelittlecloud.com，用对话搭建的共享应用）、宝宝日志（feed.littlelittlecloud.com）和 Machine Space（machine.littlelittlecloud.com，共享电脑），介绍页 agentspace.littlelittlecloud.com，这些产品的 MCP 服务器、三个网站共用的登录服务 auth.littlelittlecloud.com，以及这些产品的 Claude 插件。",
     sections: [
       {
         heading: "我们存储什么",
@@ -89,6 +90,7 @@ export const PRIVACY: Record<Locale, { title: string; description: string; updat
           "你的账号：邮箱地址和名字。登录使用发到邮箱的一次性验证码，没有密码。共用的登录服务也保存一份你的邮箱地址和名字，让同一个账号可以用于三个网站。",
           "登录会话：每个已登录会话的 IP 地址和浏览器 user agent，用于保障安全。",
           "你和空间成员放进空间的内容：应用的代码、页面和数据，各类记录（如家务、投票、支出、喂奶），上传的照片、语音、PDF 等文件；共享电脑则包括运行的命令及其输出。",
+          "每台共享电脑：名称、操作系统、连接器版本、设置，以及从它共享的文件夹名。agent 在上面看到的截图和网页内容会经过我们的服务器传给 agent；我们不保存截图。",
           "每次修改的活动记录：谁改的、什么时候、通过哪个连接（网页或某个 agent，如 Claude）。",
           "Agent 连接：你授权了哪个 agent 客户端、它能使用哪个空间，以及发给它的访问令牌。这些令牌由共用的登录服务签发和保存。",
           "通知：你开启通知的每台设备的推送订阅，以及你的通知和免打扰设置。",

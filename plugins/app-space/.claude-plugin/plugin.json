@@ -22,5 +22,6 @@
   "icon": "./icon.svg",
   "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/plugins/app-space/README.md",
   "supportUrl": "https://github.com/LittleLittleCloud/agent-space/issues",
-  "privacyPolicyUrl": "https://appspace.littlelittlecloud.com/privacy"
+  "privacyPolicyUrl": "https://appspace.littlelittlecloud.com/privacy",
+  "termsOfServiceUrl": "https://appspace.littlelittlecloud.com/terms"
 }

@@ -23,5 +23,6 @@
   "icon": "./icon.svg",
   "documentationUrl": "https://github.com/LittleLittleCloud/agent-space/blob/main/plugins/baby-log/README.md",
   "supportUrl": "https://github.com/LittleLittleCloud/agent-space/issues",
-  "privacyPolicyUrl": "https://feed.littlelittlecloud.com/privacy"
+  "privacyPolicyUrl": "https://feed.littlelittlecloud.com/privacy",
+  "termsOfServiceUrl": "https://feed.littlelittlecloud.com/terms"
 }

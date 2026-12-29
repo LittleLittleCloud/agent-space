@@ -17,8 +17,8 @@ export const RELEASES: Release[] = [
     version: "v0.37.2",
     date: "2026-12-29",
     notes: {
-      en: ["Machine Space and Baby Log: the tool that agents use in a space they just created now describes that product's own tools.", "Claude plugins for Machine Space and Baby Log are in our plugin marketplace."],
-      "zh-CN": ["Machine Space 和宝宝日志：agent 在刚创建的空间里使用的工具，说明改为对应该产品自己的工具。", "我们的插件市场新增 Machine Space 和宝宝日志的 Claude 插件。"],
+      en: ["Machine Space and Baby Log: the tool that agents use in a space they just created now describes that product's own tools.", "Claude plugins for Machine Space and Baby Log are in our plugin marketplace.", "Privacy policy: it now covers these plugins and says what we store about a shared computer, and that screenshots are not kept."],
+      "zh-CN": ["Machine Space 和宝宝日志：agent 在刚创建的空间里使用的工具，说明改为对应该产品自己的工具。", "我们的插件市场新增 Machine Space 和宝宝日志的 Claude 插件。", "隐私政策：涵盖这些插件，并写明共享电脑会保存哪些信息，以及不保存截图。"],
     },
   },
   {
