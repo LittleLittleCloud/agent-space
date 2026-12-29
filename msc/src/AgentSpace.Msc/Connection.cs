@@ -279,6 +279,7 @@ public sealed class Connection(ConnectorConfig initial)
     private async Task Chores(CancellationToken ct)
     {
         var lastSweep = 0L;
+        var lastReconcile = 0L;
         Proc.RefreshPath();
         using var timer = new PeriodicTimer(Watch);
         while (await timer.WaitForNextTickAsync(ct))
@@ -289,6 +290,11 @@ public sealed class Connection(ConnectorConfig initial)
                 await CheckSettings();
                 await CheckGrants();
                 if (Sizes.DiskDue(config, settings)) _ = MeasureDisk(settings);
+                if (Jobs.Now - lastReconcile > 60_000)
+                {
+                    lastReconcile = Jobs.Now;
+                    await Jobs.Reconcile(Backend, config);
+                }
                 var running = Jobs.Running().Count;
                 if (sharesPending && pending is null && running == 0)
                 {

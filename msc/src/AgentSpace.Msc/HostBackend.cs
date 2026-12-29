@@ -53,8 +53,9 @@ public sealed class HostBackend : IExecutionBackend
         }
     }
 
-    public Task Signal(ConnectorConfig config, long pid, string signal)
+    public Task Signal(ConnectorConfig config, long pid, string signal, long startedAt = 0)
     {
+        if (startedAt > 0 && Belongs(pid, startedAt) == false) return Task.CompletedTask; // someone else's process now
         if (!OperatingSystem.IsWindows()) return Proc.Run("kill", [$"-{signal}", "--", $"-{pid}"], TimeSpan.FromSeconds(15));
         // Windows has no signals or process groups: end pwsh and everything it started (TERM and KILL alike).
         try
@@ -65,6 +66,57 @@ public sealed class HostBackend : IExecutionBackend
         catch
         {
             // Already gone.
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Whether the process with this pid is a job's: systems reuse pids (after a restart above all), and a job's own
+    /// processes start right after the job. Null when there is no such process.
+    /// </summary>
+    internal static bool? Belongs(long pid, long startedAt)
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            if (process.HasExited) return null;
+            var started = new DateTimeOffset(process.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds();
+            return Math.Abs(started - startedAt) < 120_000;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // ended while we looked
+        }
+        catch
+        {
+            return false; // another user's process: not one msc started
+        }
+    }
+
+    /// <summary>The runner's pid, or the command's for a job from before msc 0.27.2, which recorded only that.</summary>
+    private static bool Alive(JsonObject job) =>
+        ((long?)job["runner"] ?? (long?)job["pid"]) is { } pid && Belongs(pid, (long?)job["startedAt"] ?? 0) == true;
+
+    public Task<HashSet<string>?> LiveJobs(ConnectorConfig config, IReadOnlyList<JsonObject> jobs) =>
+        Task.FromResult<HashSet<string>?>([.. jobs.Where(Alive).Select(j => (string)j["id"]!)]);
+
+    public Task EndRunner(ConnectorConfig config, JsonObject job)
+    {
+        if ((long?)job["runner"] is { } runner && Belongs(runner, (long?)job["startedAt"] ?? 0) == true)
+        {
+            try
+            {
+                using var process = Process.GetProcessById((int)runner);
+                process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // Already gone.
+            }
         }
         return Task.CompletedTask;
     }
@@ -117,6 +169,8 @@ public static class HostJob
 {
     public static long Cap => long.TryParse(Environment.GetEnvironmentVariable("AGENTSPACE_OUTPUT_CAP"), out var cap) ? cap : 50L * 1024 * 1024;
 
+    private const int DrainMs = 3000;
+
     public const string InstallPowerShell = "Install PowerShell 7: winget install --id Microsoft.PowerShell --source winget";
 
     /// <summary>PowerShell 7 on PATH or where its installer puts it; null if it isn't there.</summary>
@@ -151,18 +205,18 @@ public static class HostJob
         var (dir, cwd, command) = (args[0], args[1], args[2]);
         var metaPath = Path.Combine(dir, "meta.json");
         var outPath = Path.Combine(dir, "out");
-        var meta = JsonNode.Parse(await File.ReadAllTextAsync(metaPath)) as JsonObject ?? [];
+        var meta = JobFile.Read(metaPath);
         void Save(params (string Key, JsonNode? Value)[] changes)
         {
             lock (meta)
             {
                 foreach (var (key, value) in changes) meta[key] = value;
-                var tmp = metaPath + ".tmp";
-                File.WriteAllText(tmp, meta.ToJsonString());
-                File.Move(tmp, metaPath, overwrite: true);
+                JobFile.Write(metaPath, meta, "jobrun");
             }
         }
         long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        Save(("runner", Environment.ProcessId)); // how the host backend tells whether the job still runs
 
         if (!Directory.Exists(cwd))
         {
@@ -201,17 +255,34 @@ public static class HostJob
             foreach (var arg in new[] { "-c", "set -m; /bin/bash -c \"$1\" </dev/null 2>&1 & echo \"$!\" > \"$2\"; exec 2>/dev/null; wait \"$!\"", "jobrun", command, pidFile })
                 info.ArgumentList.Add(arg);
             process = Process.Start(info)!;
-            for (var i = 0; i < 100 && !File.Exists(pidFile); i++) await Task.Delay(50);
-            if (long.TryParse((await TryRead(pidFile))?.Trim(), out var group)) pid = group;
+            // The file is there a moment before the pid is in it, and a busy computer takes its time.
+            for (var i = 0; i < 600 && pid is null; i++)
+            {
+                var ended = process.HasExited;
+                if (long.TryParse((await TryRead(pidFile))?.Trim(), out var group)) pid = group;
+                else if (ended) break;
+                else await Task.Delay(50);
+            }
         }
         using var _ = process;
         if (pid is { } started) Save(("status", "running"), ("pid", started));
+        else Save(("status", "running"));
 
         await using (var output = new CappedOutput(outPath, Cap, @base => Save(("base", @base))))
         {
             var pumps = new List<Task> { output.Pump(process.StandardOutput.BaseStream) };
-            if (OperatingSystem.IsWindows()) pumps.Add(output.Pump(process.StandardError.BaseStream));
-            await Task.WhenAll(pumps);
+            if (OperatingSystem.IsWindows())
+            {
+                pumps.Add(output.Pump(process.StandardError.BaseStream));
+                // The pipes close only when every process that inherited them has ended, and a command may leave one
+                // running for good (dotnet dev-certs does). pwsh's end is the job's end: read what's left, don't wait.
+                await process.WaitForExitAsync();
+                await Task.WhenAny(Task.WhenAll(pumps), Task.Delay(DrainMs));
+            }
+            else
+            {
+                await Task.WhenAll(pumps);
+            }
         }
         await process.WaitForExitAsync();
         var killed = File.Exists(Path.Combine(dir, "kill"));
@@ -233,6 +304,7 @@ public static class HostJob
         private readonly SemaphoreSlim gate = new(1, 1);
         private FileStream file = new(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
         private long @base, size;
+        private bool closed; // a leftover process may still write to the pipes after the job ended
 
         public async Task Pump(Stream source)
         {
@@ -246,6 +318,7 @@ public static class HostJob
             await gate.WaitAsync();
             try
             {
+                if (closed) return;
                 await file.WriteAsync(data);
                 await file.FlushAsync();
                 size += data.Length;
@@ -281,8 +354,10 @@ public static class HostJob
 
         public async ValueTask DisposeAsync()
         {
+            await gate.WaitAsync();
+            closed = true;
             await file.DisposeAsync();
-            gate.Dispose();
+            gate.Release();
         }
     }
 }
