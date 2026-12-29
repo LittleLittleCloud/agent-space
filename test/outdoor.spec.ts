@@ -35,10 +35,12 @@ describe("time outdoors", () => {
     expect((await tool(mom, spaceId, "log_outdoor", { durationMin: 0 })).status).toBe(400);
     expect((await tool(mom, spaceId, "log_outdoor", { durationMin: 721 })).status).toBe(400);
 
-    const id = (await tool(mom, spaceId, "log_outdoor", { durationMin: 30, occurredAt: minutesAgo(120) })).body.result.event.id;
+    // Both times are taken at once: a minute that passes between two calls would make it 61.
+    const [start, end] = [minutesAgo(120), minutesAgo(60)];
+    const id = (await tool(mom, spaceId, "log_outdoor", { durationMin: 30, occurredAt: start })).body.result.event.id;
     expect((await tool(mom, spaceId, "update_event", { eventId: id, amount: 100 })).status).toBe(400);
     expect((await tool(mom, spaceId, "update_event", { eventId: id, endedAt: null })).status).toBe(400);
-    const longer = await tool(mom, spaceId, "update_event", { eventId: id, endedAt: minutesAgo(60) });
+    const longer = await tool(mom, spaceId, "update_event", { eventId: id, endedAt: end });
     expect(longer.status, JSON.stringify(longer.body)).toBe(200);
     expect((await tool(mom, spaceId, "summarize", { lastHours: 3 })).body.result.outdoor).toMatchObject({ count: 1, minutes: 60 });
   });
