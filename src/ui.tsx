@@ -847,7 +847,7 @@ const PlanCard: FC<{ locale: Locale; month: string; plan: PlanView; payments: Pa
           <p class="small muted" style="margin:0">{p.keepIntro(itemLimit)}</p>
           {items.map((item) => (
             <label class="radio-card">
-              <input type={itemLimit === 1 ? "radio" : "checkbox"} name="item" value={item.id} checked={item.runs} />
+              <input type="checkbox" name="item" value={item.id} checked={item.runs} />
               {item.name}
             </label>
           ))}

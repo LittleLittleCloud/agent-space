@@ -248,6 +248,7 @@ const diagnose: ReadTool<{ machine: typeof machineRef }> = {
         ],
       };
     }
+    known.lastSeenAt = live.lastHeartbeatAt ?? live.connectedAt;
     try {
       return { machine: known, online: true, ...(await callMachine(ctx, target, "diagnose", {}, 60_000)) };
     } catch (error) {

@@ -29,6 +29,8 @@ import { machineText } from "./text";
 
 /** How often the DO checks that the connector is still there while it is connected. */
 const ALARM_MS = 2 * 60_000;
+/** How often last_seen_at is written while connected. Pages ask the DO; this is for when it can no longer tell. */
+const TOUCH_MS = 60 * 60_000;
 /** No heartbeat for this long and the socket is considered dead (a sleeping laptop leaves a half-open TCP connection). */
 const STALE_MS = 3 * 60_000;
 
@@ -313,7 +315,7 @@ export class MachineDO extends DurableObject<Env> {
       await this.touch(machineId);
       return;
     }
-    await this.touch(machineId, last);
+    if ((Date.now() - connectedAt) % TOUCH_MS < ALARM_MS) await this.touch(machineId, last);
     await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
   }
 
