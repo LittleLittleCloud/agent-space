@@ -277,10 +277,11 @@ public static class Service
     }
 
     /// <summary>
-    /// The service always runs the installed binary, msc(.exe). An update renames the running one to msc.exe.old, and
-    /// Windows then calls the process msc.exe.
+    /// The service always runs the installed binary, msc(.exe). An update renames the running one (Updates.OldName), and
+    /// Windows then calls the process msc.exe.old: only a name that ends in .exe loses its extension.
     /// </summary>
-    internal static bool IsMscName(string name) => name.ToLowerInvariant() is "msc" or "msc.exe";
+    internal static bool IsMscName(string name) =>
+        name.Equals("msc", StringComparison.OrdinalIgnoreCase) || name.StartsWith("msc.exe.old", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Holds an exclusive lock file in ~/.agent-space for as long as this process runs (released by the OS when it
@@ -316,7 +317,7 @@ public static class Service
         var runners = supervisors.Count > 0 ? LockHolders.Of(RunLock) : [];
         foreach (var pid in supervisors) problem = Stop(pid, runners) ?? problem;
 
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(supervisors.Count > 0 ? 10 : 1);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(supervisors.Count > 0 && problem is null ? 10 : 1);
         while (Held("supervise.lock") || Held("run.lock"))
         {
             if (DateTime.UtcNow < until)
@@ -358,6 +359,7 @@ public static class Service
                     if (IsMsc(one)) one.Kill();
                 }
             }
+            process.WaitForExit(5000);
             return null;
         }
         catch (ArgumentException)

@@ -30,7 +30,8 @@ public class SingleInstanceTests
     [Theory]
     [InlineData("msc", true)]
     [InlineData("MSC", true)]
-    [InlineData("msc.exe", true)] // what Windows calls it once an update renamed the running program to msc.exe.old
+    [InlineData("msc.exe.old", true)] // what Windows calls it once an update renamed the running program
+    [InlineData("msc.exe.old-0123456789abcdef", true)]
     [InlineData("mscorsvw", false)]
     [InlineData("msc-helper", false)]
     [InlineData("dotnet", false)]
@@ -81,7 +82,7 @@ public class SingleInstanceTests
             Assert.Equal([service.Id], LockHolders.Of(Path.Combine(Paths.Home, "supervise.lock")));
 
             File.Move(program, program + ".old");
-            using (var renamed = Process.GetProcessById(service.Id)) TestContext.Current.TestOutputHelper?.WriteLine($"renamed, Windows calls it {renamed.ProcessName}");
+            using (var renamed = Process.GetProcessById(service.Id)) Assert.Equal("msc.exe.old", renamed.ProcessName);
             if (withoutPidFile) File.Delete(Paths.PidFile);
             Service.StopWindows();
 
