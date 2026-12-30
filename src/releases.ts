@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.6",
+    date: "2026-12-29",
+    notes: {
+      en: [
+        "Machine Space (msc 0.27.3): on Windows, msc update and msc restart now really stop the running msc, and say which process is in the way when they can't. On every system they report success only once the new version runs, and say that the container is rebuilt.",
+        "Updating from 0.27.2 or older on Windows can still leave the old msc running once: run msc update a second time and it restarts the service.",
+        "The msc terminal UI has a Remove page for each machine on the computer. It says what is deleted and what is kept, and asks first.",
+      ],
+      "zh-CN": [
+        "Machine Space（msc 0.27.3）：在 Windows 上，msc update 和 msc restart 现在会真正停掉正在运行的 msc；停不掉时会说明是哪个进程。在所有系统上，都要等新版本运行起来才显示成功，并提示容器会重建。",
+        "在 Windows 上从 0.27.2 或更早的版本更新时，旧的 msc 仍可能留着没停：再运行一次 msc update，它会重启服务。",
+        "msc 终端界面为电脑上的每台机器增加了 Remove 页面，会说明删除什么、保留什么，并先请你确认。",
+      ],
+    },
+  },
+  {
     version: "v0.37.5",
     date: "2026-12-29",
     notes: {

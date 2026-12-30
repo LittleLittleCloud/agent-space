@@ -102,6 +102,20 @@ public class InstancesTests
     }
 
     [Fact]
+    public void SaysWhatRemovingAnInstanceLeaves()
+    {
+        var gone = Config("12345678-abcd", Modes.Container);
+        gone.Removed = true;
+        var note = Instances.KeptNote(new InstanceInfo("default", gone));
+        Assert.Contains("docker volume rm agentspace-12345678-home", note);
+        Assert.DoesNotContain("stays listed", note);
+        // A host instance has no container; one still in its space stays listed there.
+        note = Instances.KeptNote(new InstanceInfo("host", Config("m-host", Modes.Host)));
+        Assert.DoesNotContain("docker", note);
+        Assert.Contains("stays listed", note);
+    }
+
+    [Fact]
     public void WhereAPairingGoes()
     {
         Clean();

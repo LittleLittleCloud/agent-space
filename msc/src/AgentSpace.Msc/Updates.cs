@@ -81,18 +81,54 @@ public static class Updates
         }
 
         // A running program can be renamed (also on Windows) but not overwritten there: move it aside first.
-        var old = target + ".old";
-        File.Delete(old);
-        if (File.Exists(target)) File.Move(target, old);
+        RemoveOld();
+        if (File.Exists(target)) File.Move(target, OldName());
         File.Move(download, target);
-        try { File.Delete(old); } catch { /* still running on Windows; removed next time */ }
+        RemoveOld();
 
         if (Service.RunsInstalledBinary())
         {
             progress?.Invoke("Restarting the service…");
-            await Service.Restart();
+            try
+            {
+                await Service.Restart(latest);
+            }
+            catch (UserError error)
+            {
+                throw new UserError($"msc {latest} is installed, but the service doesn't run it yet. {error.Message}");
+            }
         }
         Log.Write($"updated to {latest}");
         return latest;
     }
+
+    /// <summary>Where the replaced program goes: a name that is free, since one from an earlier update may still run.</summary>
+    internal static string OldName()
+    {
+        var old = Paths.InstalledBinary + ".old";
+        return File.Exists(old) ? $"{old}-{Guid.NewGuid():N}" : old;
+    }
+
+    /// <summary>Deletes replaced programs; one that still runs (on Windows) stays until the next update.</summary>
+    internal static void RemoveOld()
+    {
+        foreach (var file in Directory.GetFiles(Paths.BinDir, Path.GetFileName(Paths.InstalledBinary) + ".old*"))
+        {
+            try { File.Delete(file); } catch { /* still running */ }
+        }
+    }
+
+    /// <summary>
+    /// The service should run this program but runs another version (or one too old to say): a restart that didn't take,
+    /// such as the one `msc update` did on Windows before 0.27.3.
+    /// </summary>
+    public static async Task<bool> ServiceIsBehind() =>
+        string.Equals(Environment.ProcessPath, Paths.InstalledBinary, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+        && Service.RunsInstalledBinary() && Instances.List().Count > 0
+        && Service.RunningVersion() != Versions.Connector && (await Service.Status()).Running;
+
+    /// <summary>What a new version means for the containers, or "" with none on this computer.</summary>
+    public static string ContainerNote() => Instances.List().Any(i => !i.IsHost && !i.Config.IsRemoved)
+        ? " The work container is rebuilt for it now: until that is done (a few minutes) the machine shows as offline. Programs that ran in the container have to be started again; its home and the shared folders are kept."
+        : "";
 }

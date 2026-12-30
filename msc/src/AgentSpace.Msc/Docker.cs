@@ -176,6 +176,9 @@ public static class Docker
         };
     }
 
+    /// <summary>The volume with the container's /home/agent; it outlives the container.</summary>
+    public static string HomeVolume(string machineId) => $"{ContainerName(machineId)}-home";
+
     public static string ContainerName(string machineId) => $"agentspace-{machineId[..Math.Min(8, machineId.Length)]}";
 
     internal static List<string> RunArgs(ConnectorConfig config, MachineSettings settings, string tag)
@@ -194,7 +197,7 @@ public static class Docker
             "--tmpfs", "/tmp:rw,exec,size=8g",
             "-v", $"{Paths.WorkspaceDir(config.Name)}:/workspace",
             "-v", $"{Paths.JobsDir}:/jobs",
-            "-v", $"{name}-home:/home/agent",
+            "-v", $"{HomeVolume(config.MachineId)}:/home/agent",
         };
         // Chrome for the browser, downloaded here on first use (Chrome.cs), read-only for the container.
         Directory.CreateDirectory(Paths.ChromeDir);

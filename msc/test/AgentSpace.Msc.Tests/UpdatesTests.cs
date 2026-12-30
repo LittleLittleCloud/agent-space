@@ -1,5 +1,6 @@
 namespace AgentSpace.Msc.Tests;
 
+[Collection("agent-space home")]
 public class UpdatesTests
 {
     [Theory]
@@ -18,5 +19,27 @@ public class UpdatesTests
         Assert.Matches("^(osx|win|linux)-(x64|arm64)$", Updates.Target);
         Assert.True(new UpdateInfo("0.8.0", "0.9.0").Available);
         Assert.False(new UpdateInfo("0.9.0", null).Available);
+    }
+
+    [Fact]
+    public void AReplacedProgramThatStillRunsDoesntBlockTheNextUpdate()
+    {
+        Directory.CreateDirectory(Paths.BinDir);
+        var old = Paths.InstalledBinary + ".old";
+        try
+        {
+            Assert.Equal(old, Updates.OldName());
+            File.WriteAllText(old, "");
+            var next = Updates.OldName();
+            Assert.NotEqual(old, next);
+            File.WriteAllText(next, "");
+            File.WriteAllText(Paths.InstalledBinary, "");
+            Updates.RemoveOld();
+            Assert.Equal([Paths.InstalledBinary], Directory.GetFiles(Paths.BinDir));
+        }
+        finally
+        {
+            Directory.Delete(Paths.BinDir, recursive: true);
+        }
     }
 }
