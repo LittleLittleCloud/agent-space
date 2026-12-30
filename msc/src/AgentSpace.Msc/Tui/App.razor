@@ -64,6 +64,9 @@
             case "add-host":
                 <PairView OnPaired="Paired" Target="host" />
                 break;
+            case "remove":
+                <RemoveView OnRemoved="Removed" OnCancel="@(() => Select(Model.Paired ? "status" : "pair"))" />
+                break;
             case "shares":
                 <SharesView Tick="tick" />
                 break;
@@ -102,6 +105,7 @@
             {
                 tabs.Add(new("add-container", "+ Container"));
                 if (!instances.Any(i => i.IsHost && !i.Config.IsRemoved)) tabs.Add(new("add-host", "+ Host"));
+                tabs.Add(new("remove", "Remove"));
             }
             return tabs;
         }
@@ -125,7 +129,17 @@
         Paths.Instance = name;
         Model.Message = null;
         await Model.Refresh(force: true);
-        if (current is "add-container" or "add-host") current = "status";
+        // Each instance is removed on purpose: showing another one never leaves its confirmation open.
+        if (current is "add-container" or "add-host" or "remove") current = Model.Paired ? "status" : "pair";
+    }
+
+    /// <summary>The instance shown is gone: show the first one left, or pairing when there is none.</summary>
+    private async Task Removed()
+    {
+        instances = Instances.List();
+        Paths.Instance = instances.Count > 0 ? instances[0].Name : null;
+        await Model.Refresh(force: true);
+        current = Model.Paired ? "status" : "pair";
     }
 
     protected override async Task OnInitializedAsync()
@@ -166,7 +180,7 @@
         {
             await Updates.Apply(server, latest, line => InvokeAsync(() => { Model.Say(line); StateHasChanged(); }));
             Model.Updated();
-            Model.Say($"Updated to msc {latest}. Quit and run msc again to use it here.");
+            Model.Say($"Updated to msc {latest}. Quit and run msc again to use it here.{Updates.ContainerNote()}");
         }
         catch (Exception error)
         {

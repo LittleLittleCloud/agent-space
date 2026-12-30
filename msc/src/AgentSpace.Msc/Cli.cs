@@ -527,6 +527,7 @@ public static class Cli
             Console.Error.WriteLine(message);
             return 2;
         }
+        Service.SaveRunning();
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
@@ -709,6 +710,12 @@ public static class Cli
         if (!info.Available)
         {
             Console.WriteLine($"msc {info.Current} is up to date (the server's version is {info.Latest}).");
+            if (!args.Contains("--check") && await Updates.ServiceIsBehind())
+            {
+                Console.WriteLine("The service still runs an older version. Restarting it…");
+                await Service.Restart(info.Current);
+                Console.WriteLine($"The service runs msc {info.Current} now.{Updates.ContainerNote()}");
+            }
             return 0;
         }
         if (args.Contains("--check"))
@@ -717,7 +724,7 @@ public static class Cli
             return 10;
         }
         await Updates.Apply(server, info.Latest, Console.WriteLine);
-        Console.WriteLine($"Updated to msc {info.Latest}.");
+        Console.WriteLine($"Updated to msc {info.Latest}.{Updates.ContainerNote()}");
         return 0;
     }
 
@@ -759,7 +766,7 @@ public static class Cli
     {
         var name = Positional(args) ?? throw new UserError("Usage: msc remove <name> (msc instances lists them)");
         var instance = Instances.List().FirstOrDefault(i => i.Name == name) ?? throw new UserError($"There's no instance \"{name}\".{Instances.Known()}");
-        if (!Confirm(args, $"This removes {name} ({instance.Mode}): \"{instance.Config.Name}\" on {instance.Config.Server} stops connecting, and its container and pairing go. Its shared folder ~/AgentSpace/{instance.Config.Name} is kept. The machine stays listed in its space until an admin removes it there."))
+        if (!Confirm(args, $"This removes {name} ({instance.Mode}): \"{instance.Config.Name}\" on {instance.Config.Server} stops connecting, and its container and pairing go. {Instances.KeptNote(instance)}"))
             throw new UserError("Cancelled.");
         await Instances.Remove(instance);
         Console.WriteLine($"Removed {name}.{(Instances.List().Count == 0 ? " There are no instances left; the service has nothing to run (msc uninstall removes it)." : "")}");

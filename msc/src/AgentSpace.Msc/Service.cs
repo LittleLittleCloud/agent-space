@@ -154,18 +154,59 @@ public static class Service
         }
     }
 
-    /// <summary>Restarts the installed service (picks up a new binary or config).</summary>
-    public static async Task Restart()
+    /// <summary>How long a restarted service gets to say that it runs.</summary>
+    internal static TimeSpan StartTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Restarts the installed service (picks up a new binary or config) and returns once the new one runs: with
+    /// `version`, once that version does. Throws when the old one can't be stopped or the new one doesn't come up.
+    /// </summary>
+    public static async Task Restart(string? version = null)
     {
         var state = await Status();
         if (!state.Installed) throw new UserError("The service is not installed. Run: msc install");
+        if (OperatingSystem.IsWindows()) StopWindows();
+        File.Delete(Paths.ServiceFile); // the new one writes it again
         if (OperatingSystem.IsMacOS()) await Must("launchctl", "kickstart", "-k", $"{LaunchdDomain}/{Label}");
         else if (OperatingSystem.IsLinux()) await Must("systemctl", "--user", "restart", Unit);
         else if (OperatingSystem.IsWindows())
         {
-            StopWindows();
             Proc.RefreshPath(); // the new supervisor starts with programs installed since logon on its PATH
             Proc.Detached("wscript.exe", StartupScript);
+        }
+        if (Instances.List().Count == 0) return; // nothing for it to run
+        if (await WaitForStart(version, StartTimeout)) return;
+        // An installed msc from before 0.27.3 doesn't write the file: without a version to check, running is enough.
+        if (version is null && (await Status()).Running) return;
+        throw new UserError($"The service was restarted but {(version is null ? "it" : $"msc {version}")} isn't running after {StartTimeout.TotalSeconds:0} s. See {Paths.LogFile}, or run: msc doctor");
+    }
+
+    /// <summary>The service says which process and version it is (`msc run` for every instance, once it holds its lock).</summary>
+    internal static void SaveRunning() => File.WriteAllText(Paths.ServiceFile, $"{Environment.ProcessId} {Versions.Connector}");
+
+    /// <summary>The version of the service that runs now; null when none does, or when it is from before msc 0.27.3.</summary>
+    public static string? RunningVersion()
+    {
+        try
+        {
+            var parts = File.ReadAllText(Paths.ServiceFile).Trim().Split(' ');
+            using var process = Process.GetProcessById(int.Parse(parts[0]));
+            return parts[1];
+        }
+        catch
+        {
+            return null; // not written, half written, or that process is gone
+        }
+    }
+
+    internal static async Task<bool> WaitForStart(string? version, TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            if (RunningVersion() is { } running && (version is null || running == version)) return true;
+            if (DateTime.UtcNow >= until) return false;
+            await Task.Delay(200);
         }
     }
 
@@ -197,22 +238,24 @@ public static class Service
 
     private static bool PidAlive()
     {
-        using var process = Supervisor();
-        return process is not null;
+        if (OperatingSystem.IsWindows() && LockHolders.Of(SuperviseLock).Count > 0) return true;
+        return PidFromFile() is not null;
     }
+
+    private static string SuperviseLock => Path.Combine(Paths.Home, "supervise.lock");
+    private static string RunLock => Path.Combine(Paths.Home, "run.lock");
 
     /// <summary>
     /// The supervisor recorded in the pid file, only if that process is still msc: Windows reuses process ids,
     /// so a stale pid file can name an unrelated program, which must never be stopped.
     /// </summary>
-    private static Process? Supervisor()
+    private static int? PidFromFile()
     {
         try
         {
             var pid = int.Parse(File.ReadAllText(Paths.PidFile).Trim());
-            var process = Process.GetProcessById(pid);
-            if (!process.HasExited && IsMsc(process)) return process;
-            process.Dispose();
+            using var process = Process.GetProcessById(pid);
+            if (!process.HasExited && IsMsc(process)) return pid;
         }
         catch
         {
@@ -225,14 +268,20 @@ public static class Service
     {
         try
         {
-            // The service always runs the installed binary, msc(.exe).
-            return string.Equals(process.ProcessName, "msc", StringComparison.OrdinalIgnoreCase);
+            return IsMscName(process.ProcessName);
         }
         catch
         {
             return false;
         }
     }
+
+    /// <summary>
+    /// The service always runs the installed binary, msc(.exe). An update renames the running one (Updates.OldName), and
+    /// Windows then calls the process msc.exe.old: only a name that ends in .exe loses its extension.
+    /// </summary>
+    internal static bool IsMscName(string name) =>
+        name.Equals("msc", StringComparison.OrdinalIgnoreCase) || name.StartsWith("msc.exe.old", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Holds an exclusive lock file in ~/.agent-space for as long as this process runs (released by the OS when it
@@ -254,22 +303,72 @@ public static class Service
         }
     }
 
-    /// <summary>Stops a running supervisor (and its connector) recorded in the pid file.</summary>
-    private static void StopWindows()
+    /// <summary>
+    /// Stops the running supervisor and its connector, and returns once both are gone. Throws when something still
+    /// holds the service's locks after that: a new service would see them and quietly not start.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void StopWindows()
+    {
+        string? problem = null;
+        var supervisors = LockHolders.Of(SuperviseLock);
+        if (supervisors.Count == 0 && PidFromFile() is { } recorded) supervisors.Add(recorded);
+        // Its `msc run`; without a supervisor, that is one someone started in a terminal.
+        var runners = supervisors.Count > 0 ? LockHolders.Of(RunLock) : [];
+        foreach (var pid in supervisors) problem = Stop(pid, runners) ?? problem;
+
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(supervisors.Count > 0 && problem is null ? 10 : 1);
+        while (Held("supervise.lock") || Held("run.lock"))
+        {
+            if (DateTime.UtcNow < until)
+            {
+                Thread.Sleep(100);
+                continue;
+            }
+            var left = LockHolders.Of(SuperviseLock).Concat(LockHolders.Of(RunLock)).Distinct().ToList();
+            var who = left.Count > 0 ? $"process {string.Join(", ", left)}" : "a process Windows doesn't name";
+            throw new UserError($"msc is still running ({who}) and couldn't be stopped{(problem is null ? "" : $": {problem}")}. "
+                + (left.Count > 0 ? $"Close it, or end it from an administrator PowerShell: Stop-Process -Force -Id {string.Join(",", left)}. Then run: msc restart" : "Restart the computer, or end msc in Task Manager and run: msc restart"));
+        }
+        File.Delete(Paths.PidFile);
+    }
+
+    private static bool Held(string name)
+    {
+        using var free = TryLock(name);
+        return free is null;
+    }
+
+    /// <summary>Ends the supervisor and everything it started. Returns why it couldn't, or null.</summary>
+    private static string? Stop(int pid, List<int> runners)
     {
         try
         {
-            using var process = Supervisor();
-            if (process is not null)
+            using var process = Process.GetProcessById(pid);
+            if (!IsMsc(process)) return $"process {pid} is {process.ProcessName}, not msc";
+            try
             {
                 process.Kill(entireProcessTree: true);
-                process.WaitForExit(5000);
             }
+            catch (InvalidOperationException)
+            {
+                // This command was started by the service itself (a host mode job): end the service, not the job.
+                foreach (var runner in runners.Where(r => r != Environment.ProcessId).Prepend(pid))
+                {
+                    using var one = Process.GetProcessById(runner);
+                    if (IsMsc(one)) one.Kill();
+                }
+            }
+            process.WaitForExit(5000);
+            return null;
         }
-        catch
+        catch (ArgumentException)
         {
-            // Not running.
+            return null; // ended meanwhile
         }
-        File.Delete(Paths.PidFile);
+        catch (Exception error)
+        {
+            return error.Message; // access denied, usually: it was started as administrator
+        }
     }
 }

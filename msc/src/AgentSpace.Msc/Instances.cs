@@ -175,7 +175,20 @@ public static partial class Instances
     /// <summary>The other instances on this computer: what a host instance with shell on can see into.</summary>
     public static List<InstanceInfo> Others(string name) => List().Where(i => i.Name != name && !i.Config.IsRemoved).ToList();
 
-    /// <summary>Removes an instance: its container, its pairing and files. Its shared folder (~/AgentSpace/&lt;name&gt;) is kept.</summary>
+    /// <summary>What Remove leaves behind, said before it: the shared folder, a container's home, and the space's entry.</summary>
+    public static string KeptNote(InstanceInfo instance)
+    {
+        var note = $"Its shared folder ~/AgentSpace/{instance.Config.Name} is kept.";
+        if (!instance.IsHost)
+        {
+            var volume = Docker.HomeVolume(instance.Config.MachineId);
+            note += $" So is the container's home, in the Docker volume {volume} (to delete that too, for good: docker volume rm {volume}).";
+        }
+        if (!instance.Config.IsRemoved) note += " The machine stays listed in its space until an admin removes it there.";
+        return note;
+    }
+
+    /// <summary>Removes an instance: its container, its pairing and files. Its shared folder and home volume are kept (KeptNote).</summary>
     public static async Task Remove(InstanceInfo instance)
     {
         try { await Backends.For(instance.Config.Settings ?? new MachineSettings()).Remove(instance.Config.MachineId); } catch { /* no Docker */ }

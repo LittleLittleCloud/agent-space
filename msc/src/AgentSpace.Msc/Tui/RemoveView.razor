@@ -1,0 +1,59 @@
+@inject TuiModel Model
+
+@* Removes the instance that is shown (msc remove): says what goes and what stays, and asks first. *@
+<Rows>
+    @if (instance is null)
+    {
+        <Markup Content="There is no instance to remove." Foreground="@Theme.Dim" />
+    }
+    else if (busy)
+    {
+        <Spinner Message="@($"Removing {instance.Name}…")" />
+    }
+    else
+    {
+        <Markup Content="@($"Remove {instance.Name} from this computer?")" Foreground="@Theme.Text" Decoration="@Decoration.Bold" />
+        <Markup Content="@($"“{instance.Config.Name}” on {instance.Config.Server} · {instance.Mode}")" Foreground="@Theme.Dim" />
+        <Markup Content=" " />
+        <Markup Content="@($"It stops connecting, and {(instance.IsHost ? "" : "its container (with whatever runs in it), ")}its pairing and its job files are deleted.")" />
+        <Markup Content="@Instances.KeptNote(instance)" Foreground="@Theme.Dim" />
+        <Markup Content=" " />
+        <Columns>
+            <Action Label="Keep it" OnClick="() => OnCancel.InvokeAsync()" FocusOrder="1" />
+            <TextButton Content="@($" Remove {instance.Name} ")" OnClick="Remove" BackgroundColor="@Theme.Surface" HoverColor="@Theme.Error" FocusedColor="@Theme.Error" FocusOrder="2" />
+        </Columns>
+    }
+    <Markup Content=" " />
+</Rows>
+
+@code {
+    [Parameter] public EventCallback OnRemoved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    /// <summary>Fixed when the page opens, so what is confirmed is what is removed.</summary>
+    private InstanceInfo? instance;
+    private bool busy;
+
+    protected override void OnInitialized() => instance = Instances.List().FirstOrDefault(i => i.Name == Paths.Instance);
+
+    private async Task Remove()
+    {
+        if (busy || instance is null) return;
+        busy = true;
+        StateHasChanged();
+        try
+        {
+            await Instances.Remove(instance);
+            Model.Say($"Removed {instance.Name}.{(Instances.List().Count == 0 ? " There are no instances left." : "")}");
+            await OnRemoved.InvokeAsync();
+        }
+        catch (Exception error)
+        {
+            Model.Say(error.Message, error: true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

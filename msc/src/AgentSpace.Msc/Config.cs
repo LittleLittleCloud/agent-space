@@ -52,6 +52,8 @@ public static class Paths
     public static string StateFile => Path.Combine(Current, "state.json");
     /// <summary>The instance's switches in host mode (shell, computer, browser).</summary>
     public static string LocalFile => Path.Combine(Current, "local.json");
+    /// <summary>The running service's process id and version (Service.SaveRunning).</summary>
+    public static string ServiceFile => Path.Combine(Home, "service.txt");
     public static string PidFile => Path.Combine(Home, "connector.pid");
     public static string ImageCacheDir => Path.Combine(Home, "image");
     /// <summary>Downloads kept between runs: the Linux msc that goes into the work image.</summary>
