@@ -18,7 +18,7 @@ Agent Space is the project; these products are built on it. In each, a family or
 | --- | --- |
 | [**App Space**](https://appspace.littlelittlecloud.com) | Shared apps, built by talking to your agent |
 | [**Baby Log**](https://feed.littlelittlecloud.com) | One baby log for the whole family |
-| [**Machine Space**](https://machine.littlelittlecloud.com) | Your own computers, used through your agent |
+| [**Machine Space**](https://machine.littlelittlecloud.com) | Remote MCP server for your computer: any agent gets commands, a browser and a screen on it |
 
 The rest of this page is about App Space.
 

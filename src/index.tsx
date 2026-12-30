@@ -26,7 +26,10 @@ import { AgentsPage, ErrorPage, HomePage, InvitePage, LoginCodePage, LoginPage, 
 import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
 import { projectSite, site, SITE } from "./sites";
 import { ProjectHome } from "./sites/project";
+import { AnyAgentPage } from "./sites/machine/any-agent";
 import { KelivoUseCase } from "./sites/machine/kelivo";
+import { llmsTxt } from "./sites/machine/llms";
+import { PricingPage } from "./sites/machine/pricing";
 import { spaceTypes } from "./spaces/registry";
 import { setAppVersion } from "./version";
 
@@ -82,6 +85,11 @@ function publicPage(app: App, path: string, render: (c: Context<{ Bindings: Env 
 
 publicPage(app, "/", async (c, locale) => ((await getSessionUser(c.env, c.req.raw.headers)) ? c.redirect("/spaces") : c.html(<HomePage locale={locale} />)));
 app.get("/zh/", (c) => c.redirect(localizedPath("/", "zh-CN"), 301));
+// Chinese pages live under /zh; people and crawlers also guess the full locale name.
+app.get("/zh-CN/*", (c) => {
+  const url = new URL(c.req.url);
+  return c.redirect(`/zh${url.pathname.slice("/zh-CN".length).replace(/\/$/, "")}${url.search}`, 301);
+});
 
 // Claude and search engines look for a site's icon here. The three sites share public/, so each picks its own.
 app.get("/favicon.ico", async (c) => {
@@ -95,6 +103,9 @@ app.get("/sitemap.xml", (c) => c.body(sitemapXml(), 200, { "content-type": "appl
 publicPage(app, "/releases", async (c, locale) => c.html(<ReleasesPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 
 if (SITE === "machine") {
+  app.get("/llms.txt", (c) => c.text(llmsTxt()));
+  publicPage(app, "/pricing", async (c, locale) => c.html(<PricingPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  publicPage(app, "/add-computer-use-to-any-agent", async (c, locale) => c.html(<AnyAgentPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
   publicPage(app, "/use-cases/kelivo", async (c, locale) => c.html(<KelivoUseCase locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 }
 

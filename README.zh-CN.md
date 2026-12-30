@@ -18,7 +18,7 @@ Agent Space 是项目的名字，下面几个产品都基于它构建。在每�
 | --- | --- |
 | [**App Space**](https://appspace.littlelittlecloud.com/zh) | 跟 agent 说话就能做出来的共享应用 |
 | [**宝宝日志**](https://feed.littlelittlecloud.com/zh) | 全家共用的宝宝日志 |
-| [**Machine Space**](https://machine.littlelittlecloud.com/zh) | 通过 agent 使用你自己的电脑 |
+| [**Machine Space**](https://machine.littlelittlecloud.com/zh) | 让 agent 使用你电脑的远程 MCP 服务器：运行命令、使用浏览器和屏幕 |
 
 下面介绍的是 App Space。
 

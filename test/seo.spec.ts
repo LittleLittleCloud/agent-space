@@ -34,6 +34,11 @@ describe("one URL per language", () => {
     expect((await get("/", { cookie: "locale=zh-CN" })).headers.get("location")).toBe("/zh");
     expect((await get("/privacy", { "accept-language": "zh-CN", cookie: "locale=en" })).status).toBe(200);
     expect((await get("/zh/")).headers.get("location")).toBe("/zh");
+    for (const [from, to] of [["/zh-CN", "/zh"], ["/zh-CN/", "/zh"], ["/zh-CN/privacy?x=1", "/zh/privacy?x=1"]] as const) {
+      const res = await get(from);
+      expect(res.status, from).toBe(301);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
   });
 
   it("the language switch opens the same page in the other language", async () => {

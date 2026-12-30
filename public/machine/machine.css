@@ -205,6 +205,17 @@ body.plain .term-bar { width: 100%; border-bottom: 0; background: transparent; p
 .m-feature strong { font-size: 15px; }
 .m-feature p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
 
+.m-points { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.m-points li::before { content: "✓ "; color: var(--accent); }
+.term-link { color: var(--ink-2); font-size: 13px; }
+@media (max-width: 640px) { .term-link { display: none; } }
+
+/* Pricing. */
+.m-plans { width: 100%; border-collapse: collapse; margin: 24px 0 8px; font-size: 14px; }
+.m-plans th, .m-plans td { text-align: left; vertical-align: top; padding: 10px 12px; border: 1px solid var(--line); }
+.m-plans thead th { background: var(--surface-2); color: var(--accent); }
+.m-plans tbody th { font-weight: 500; color: var(--ink-2); }
+
 /* Use case pages. */
 .m-use-case { margin: 0 0 32px; font-size: 14px; }
 .m-article { max-width: 760px; margin: 0 auto; padding: 24px 0 40px; }

@@ -58,6 +58,7 @@ export const MachineLayout: FC<LayoutProps> = ({ locale, title, description, pat
           <header class="term-bar">
             {brand}
             <span class="term-right">
+              <a class="term-link" href={localizedPath("/pricing", locale)}>{machineSiteMessages[locale].pricing}</a>
               <ThemeToggle locale={locale} />
               <LangLinks locale={locale} />
               {page !== "login" ? <a class="btn sm secondary" href="/login">{m.nav.signIn}</a> : null}
