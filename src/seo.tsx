@@ -9,7 +9,18 @@ import { SITE, type SiteInfo, brandOf, site } from "./sites";
 const env = workerEnv as unknown as Env;
 
 /** The machine site's own public pages. */
-export const MACHINE_PATHS = ["/pricing", "/add-computer-use-to-any-agent", "/use-cases/kelivo"];
+export const MACHINE_PATHS = [
+  "/pricing",
+  "/add-computer-use-to-any-agent",
+  "/use-cases/claude",
+  "/use-cases/chatgpt",
+  "/use-cases/cursor",
+  "/use-cases/codex",
+  "/use-cases/kelivo",
+  "/compare/desktop-commander",
+  "/compare/mcp-desk",
+  "/compare/local-vs-remote-mcp",
+];
 
 /**
  * Public pages have one URL per language: English at the plain path, Chinese under /zh. The plain path

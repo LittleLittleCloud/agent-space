@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { FREE_MACHINE_LIMITS, PRO_LIMITS } from "../src/platform/plans";
 import { MACHINE_PATHS } from "../src/seo";
 import { AnyAgentPage } from "../src/sites/machine/any-agent";
+import { ClientPage } from "../src/sites/machine/client";
+import { CLIENTS } from "../src/sites/machine/client-messages";
+import { ComparePage } from "../src/sites/machine/compare";
+import { COMPARISONS } from "../src/sites/machine/compare-messages";
 import { MachineHome } from "../src/sites/machine/home";
 import { llmsTxt } from "../src/sites/machine/llms";
 import { PricingPage } from "../src/sites/machine/pricing";
@@ -15,7 +19,7 @@ describe("machine site's public pages", () => {
     const html = String(await MachineHome({ locale }));
     expect(html).toMatch(/<title>[^<]*MCP/);
     expect(html).toMatch(/<meta name="description" content="[^"]*computer use/);
-    expect(html).toContain(`href="${locale === "en" ? "" : "/zh"}/pricing"`);
+    for (const path of MACHINE_PATHS) expect(html, path).toContain(`href="${locale === "en" ? "" : "/zh"}${path}"`);
     expect(jsonLd(html).map((d) => d["@type"])).toEqual(["WebSite", "FAQPage", "SoftwareApplication"]);
   });
 
@@ -32,6 +36,26 @@ describe("machine site's public pages", () => {
     const html = String(await AnyAgentPage({ locale }));
     expect(html).toContain("/connector/install.sh");
     expect(html).toContain(`claude mcp add --transport http machine-space ${BASE}/mcp`);
+  });
+
+  it.each(CLIENTS)("the %s guide has the install command and the MCP address in both languages", async (client) => {
+    for (const locale of ["en", "zh-CN"] as const) {
+      const html = String(await ClientPage({ client, locale }));
+      expect(html).toContain("/connector/install.sh");
+      expect(html).toContain(`${BASE}/mcp`);
+      expect(html).not.toContain("{mcp}");
+    }
+  });
+
+  it.each(COMPARISONS)("the %s comparison names its sources in both languages", async (id) => {
+    for (const locale of ["en", "zh-CN"] as const) {
+      const html = String(await ComparePage({ id, locale }));
+      expect(html).toMatch(/<table[\s\S]*<li><a href="https:/);
+    }
+  });
+
+  it("every client and comparison is in the sitemap's list", () => {
+    expect(MACHINE_PATHS).toEqual(expect.arrayContaining([...CLIENTS.map((c) => `/use-cases/${c}`), ...COMPARISONS.map((id) => `/compare/${id}`)]));
   });
 
   it("llms.txt links the site's pages and has the MCP address", () => {

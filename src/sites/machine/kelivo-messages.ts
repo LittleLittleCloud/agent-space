@@ -5,7 +5,6 @@ type Step = { title: string; body: string; command?: string; /** Shows the MCP a
 /** Strings of /use-cases/kelivo. Button names are Kelivo's own. */
 const en = {
   title: "How to use Kelivo and Machine Space to develop on a remote machine",
-  link: "How to use Kelivo and Machine Space to develop on a remote machine →",
   lead: "Connect Kelivo, an open-source AI client for iOS and Android, to Machine Space. The model can then read code, change it and run tests on your computer or server. No open ports, no VPN.",
   setup: "Setup",
   steps: [
@@ -34,7 +33,6 @@ const en = {
 
 const zh: typeof en = {
   title: "如何用 Kelivo 和 Machine Space 在远程机器上开发",
-  link: "如何用 Kelivo 和 Machine Space 在远程机器上开发 →",
   lead: "把 Kelivo（开源 AI 客户端，支持 iOS 和 Android）连到 Machine Space，模型就能在你的电脑或服务器上看代码、改代码、跑测试。不用开端口，不用配 VPN。",
   setup: "设置",
   steps: [
