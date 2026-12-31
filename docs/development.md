@@ -68,6 +68,8 @@ That only counts rows; add `--apply` to write.
 
 ### Releasing msc
 
+Machine Space's entry in the official [MCP Registry](https://registry.modelcontextprotocol.io) is `registry/machine-space/server.json`. Merging a change to it publishes it (`.github/workflows/mcp-registry.yml`, no secret needed); raise its `version` each time, which is independent of the site's tags.
+
 msc has its own version, `msc/VERSION`, independent of the site's tags. Every change under `msc/` runs msc's tests (on Linux, plus the Windows-only ones on Windows) and builds all six binaries (`.github/workflows/msc.yml`); site CI (`ci.yml`) runs on Linux only and leaves msc out; a pull request that changes `msc/` without bumping `msc/VERSION` gets a notice. Once merged, a version that isn't published yet goes to the R2 bucket `agent-space-blobs`, in its own `msc/` folder (`msc/<version>/msc-<target>`, then `msc/latest.json`) and gets the git tag `msc-v<version>`. The machine site serves it right away in every environment: `/connector/download/<target>` streams it from the bucket and `/connector/latest` (what `msc update` asks) reports it. To re-upload a published version, run the workflow by hand on `main` with `force`.
 
 ### One-time setup per environment (`<env>` = `preview` or `production`)

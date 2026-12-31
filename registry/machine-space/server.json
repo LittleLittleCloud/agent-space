@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.LittleLittleCloud/machine-space",
+  "title": "Machine Space",
+  "description": "Let any agent use your Mac, Windows or Linux computer: shell, browser use and computer use.",
+  "version": "1.0.0",
+  "websiteUrl": "https://machine.littlelittlecloud.com",
+  "repository": {
+    "url": "https://github.com/LittleLittleCloud/agent-space",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://machine.littlelittlecloud.com/mcp"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+name: MCP Registry
+
+# Lists Machine Space in the official MCP Registry (registry.modelcontextprotocol.io), which other
+# directories copy from. The entry is registry/machine-space/server.json, with a version of its own:
+# the registry refuses to publish a version twice, so raise it with every change.
+#
+#   pull request (entry changes) → validate it
+#   push to main (entry changes) → validate it, then publish it
+#   manual run on main           → the same
+#
+# No secret: the registry trusts GitHub's OIDC token for names under io.github.LittleLittleCloud/.
+
+on:
+  pull_request:
+    paths: ["registry/**", ".github/workflows/mcp-registry.yml"]
+  push:
+    branches: [main]
+    paths: ["registry/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.28
+  ENTRY: registry/machine-space/server.json
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - &cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - &publisher
+        name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - run: ./mcp-publisher validate "$ENTRY"
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - *cosign
+      - *publisher
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish "$ENTRY"
