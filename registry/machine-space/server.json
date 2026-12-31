@@ -3,8 +3,15 @@
   "name": "io.github.LittleLittleCloud/machine-space",
   "title": "Machine Space",
   "description": "Let any agent use your Mac, Windows or Linux computer: shell, browser use and computer use.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://machine.littlelittlecloud.com",
+  "icons": [
+    {
+      "src": "https://machine.littlelittlecloud.com/machine/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/LittleLittleCloud/agent-space",
     "source": "github"
