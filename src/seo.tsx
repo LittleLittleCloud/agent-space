@@ -16,6 +16,7 @@ export const MACHINE_PATHS = [
   "/use-cases/chatgpt",
   "/use-cases/cursor",
   "/use-cases/codex",
+  "/use-cases/muse",
   "/use-cases/kelivo",
   "/compare/desktop-commander",
   "/compare/mcp-desk",
