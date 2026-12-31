@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.8",
+    date: "2026-12-30",
+    notes: {
+      en: ["Machine Space has setup guides for Claude, ChatGPT, Cursor and Codex, and comparisons with Desktop Commander, MCP Desk and local MCP servers. The front page links to them."],
+      "zh-CN": ["Machine Space 新增 Claude、ChatGPT、Cursor 和 Codex 的设置指南，以及与 Desktop Commander、MCP Desk 和本地 MCP 服务器的对比，首页有入口。"],
+    },
+  },
+  {
     version: "v0.37.7",
     date: "2026-12-30",
     notes: {

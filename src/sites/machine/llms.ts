@@ -4,6 +4,8 @@ import type { Env } from "../../env";
 import { FREE_MACHINE_LIMITS, PRO_LIMITS } from "../../platform/plans";
 import { installCommands } from "../../spaces/machine/routes";
 import { site } from "..";
+import { CLIENTS, clientGuides } from "./client-messages";
+import { COMPARISONS, comparisons } from "./compare-messages";
 import { machineSiteMessages } from "./messages";
 
 const env = workerEnv as unknown as Env;
@@ -38,7 +40,9 @@ Add a remote MCP server (Streamable HTTP) with the URL ${origin}/mcp and sign in
 
 - [Pricing](${origin}/pricing)
 - [Add computer use to any agent](${origin}/add-computer-use-to-any-agent)
+${CLIENTS.map((c) => `- [${clientGuides[c].en.title}](${origin}/use-cases/${c})`).join("\n")}
 - [Develop on a remote machine with Kelivo](${origin}/use-cases/kelivo)
+${COMPARISONS.map((id) => `- [${comparisons[id].en.title}](${origin}/compare/${id})`).join("\n")}
 - [Release notes](${origin}/releases)
 - [Privacy](${origin}/privacy)
 - [Terms](${origin}/terms)

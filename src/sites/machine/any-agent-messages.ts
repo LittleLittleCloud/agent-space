@@ -3,7 +3,6 @@ import type { Locale } from "../../i18n";
 /** Strings of /add-computer-use-to-any-agent. */
 const en = {
   title: "Add computer use to any agent that supports MCP",
-  link: "How to add computer use and browser use to any agent →",
   lead: "Your agent can call MCP tools but has no computer use or browser use of its own? Connect it to Machine Space, a remote MCP server, and it gets a screen, a browser and a shell on a computer you own.",
   getTitle: "What the agent gets",
   tools: [
@@ -33,7 +32,6 @@ const en = {
 
 const zh: typeof en = {
   title: "给任何支持 MCP 的 agent 加上 computer use",
-  link: "如何给任何 agent 加上 computer use 和 browser use →",
   lead: "你的 agent 能调用 MCP 工具，但自己没有 computer use 或 browser use？把它连到远程 MCP 服务器 Machine Space，它就能在你自己的电脑上使用屏幕、浏览器和 shell。",
   getTitle: "agent 能用什么",
   tools: [

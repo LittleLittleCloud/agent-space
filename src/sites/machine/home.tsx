@@ -9,6 +9,8 @@ import { Layout } from "../../ui";
 import { Faq } from "../faq";
 import { PoweredBy } from "../powered-by";
 import { anyAgentMessages } from "./any-agent-messages";
+import { CLIENTS, clientGuides } from "./client-messages";
+import { COMPARISONS, comparisons } from "./compare-messages";
 import { kelivoMessages } from "./kelivo-messages";
 import { machineSiteMessages } from "./messages";
 import { SoftwareData } from "./software-data";
@@ -24,6 +26,12 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
     { label: m.unix, command: install.unix },
     { label: m.windows, command: install.windows },
   ];
+  const guides: [path: string, label: string][] = [
+    ["/add-computer-use-to-any-agent", anyAgentMessages[locale].title],
+    ...CLIENTS.map((c): [string, string] => [`/use-cases/${c}`, clientGuides[c][locale].title]),
+    ["/use-cases/kelivo", kelivoMessages[locale].title],
+  ];
+  const compares = COMPARISONS.map((id): [string, string] => [`/compare/${id}`, comparisons[id][locale].title]);
   return (
     <Layout locale={locale} title={m.title} description={m.description} path="/">
       <section class="m-hero">
@@ -72,8 +80,14 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
-      <p class="m-use-case"><a href={localizedPath("/add-computer-use-to-any-agent", locale)}>{anyAgentMessages[locale].link}</a></p>
-      <p class="m-use-case"><a href={localizedPath("/use-cases/kelivo", locale)}>{kelivoMessages[locale].link}</a></p>
+      <section class="m-guides">
+        {[{ title: m.guides, links: guides }, { title: m.comparisons, links: compares }].map((group) => (
+          <div>
+            <h2>{group.title}</h2>
+            <ul>{group.links.map(([path, label]) => <li><a href={localizedPath(path, locale)}>{label}</a></li>)}</ul>
+          </div>
+        ))}
+      </section>
       <Faq title={m.faqTitle} items={m.faq} />
       <SoftwareData locale={locale} />
       <PoweredBy />

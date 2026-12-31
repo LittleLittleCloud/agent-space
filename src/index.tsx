@@ -27,6 +27,10 @@ import { localizedPath, robotsTxt, sitemapXml, switchLocale } from "./seo";
 import { projectSite, site, SITE } from "./sites";
 import { ProjectHome } from "./sites/project";
 import { AnyAgentPage } from "./sites/machine/any-agent";
+import { ClientPage } from "./sites/machine/client";
+import { CLIENTS } from "./sites/machine/client-messages";
+import { ComparePage } from "./sites/machine/compare";
+import { COMPARISONS } from "./sites/machine/compare-messages";
 import { KelivoUseCase } from "./sites/machine/kelivo";
 import { llmsTxt } from "./sites/machine/llms";
 import { PricingPage } from "./sites/machine/pricing";
@@ -106,6 +110,12 @@ if (SITE === "machine") {
   app.get("/llms.txt", (c) => c.text(llmsTxt()));
   publicPage(app, "/pricing", async (c, locale) => c.html(<PricingPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
   publicPage(app, "/add-computer-use-to-any-agent", async (c, locale) => c.html(<AnyAgentPage locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  for (const client of CLIENTS) {
+    publicPage(app, `/use-cases/${client}`, async (c, locale) => c.html(<ClientPage client={client} locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  }
+  for (const id of COMPARISONS) {
+    publicPage(app, `/compare/${id}`, async (c, locale) => c.html(<ComparePage id={id} locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
+  }
   publicPage(app, "/use-cases/kelivo", async (c, locale) => c.html(<KelivoUseCase locale={locale} user={await getSessionUser(c.env, c.req.raw.headers)} />));
 }
 
