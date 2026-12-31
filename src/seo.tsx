@@ -8,12 +8,15 @@ import { SITE, type SiteInfo, brandOf, site } from "./sites";
 
 const env = workerEnv as unknown as Env;
 
+/** The machine site's own public pages. */
+export const MACHINE_PATHS = ["/pricing", "/add-computer-use-to-any-agent", "/use-cases/kelivo"];
+
 /**
  * Public pages have one URL per language: English at the plain path, Chinese under /zh. The plain path
  * also sends people whose choice (cookie) or browser is Chinese on to /zh; crawlers, which send neither,
  * get English there. Everything behind sign-in keeps one URL and follows the viewer.
  */
-export const PUBLIC_PATHS: string[] = ["/", ...(SITE === "machine" ? ["/use-cases/kelivo"] : []), "/releases", "/privacy", "/terms"];
+export const PUBLIC_PATHS: string[] = ["/", ...(SITE === "machine" ? MACHINE_PATHS : []), "/releases", "/privacy", "/terms"];
 
 const PREFIX: Record<Locale, string> = { en: "", "zh-CN": "/zh" };
 /** hreflang values: "zh" covers every Chinese reader, not only zh-CN. */

@@ -14,6 +14,22 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.7",
+    date: "2026-12-30",
+    notes: {
+      en: [
+        "Machine Space has a pricing page at /pricing: Free has 5 computers and 2,000 commands a month; Pro has up to 20 computers, no monthly command limit and the remote desktop.",
+        "Machine Space: a guide to adding computer use and browser use to any agent that supports MCP, and a clearer front page. The front page now says correctly that in container mode agents always have the container's own screen and browser.",
+        "Machine Space has a summary for AI assistants at /llms.txt. On every site, addresses that start with /zh-CN lead to the Chinese pages.",
+      ],
+      "zh-CN": [
+        "Machine Space 新增价格页 /pricing：Free 有 5 台电脑、每月 2000 条命令；Pro 最多 20 台电脑，命令不限次数，含远程桌面。",
+        "Machine Space 新增指南：给任何支持 MCP 的 agent 加上 computer use 和 browser use。首页说明更清楚，并更正了一处：容器模式下，agent 始终可以使用容器自己的屏幕和浏览器。",
+        "Machine Space 在 /llms.txt 提供给 AI 助手看的简介。所有网站上以 /zh-CN 开头的地址会转到中文页面。",
+      ],
+    },
+  },
+  {
     version: "v0.37.6",
     date: "2026-12-29",
     notes: {

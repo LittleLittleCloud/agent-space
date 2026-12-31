@@ -11,7 +11,7 @@ import { machineSiteMessages } from "./messages";
 
 const env = workerEnv as unknown as Env;
 
-const CopyBox: FC<{ text: string; copy: string }> = ({ text, copy }) => (
+export const CopyBox: FC<{ text: string; copy: string }> = ({ text, copy }) => (
   <div class="copybox wrap"><code>{text}</code><button type="button" class="btn sm" data-copy={text}>{copy}</button></div>
 );
 

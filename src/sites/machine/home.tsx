@@ -8,8 +8,10 @@ import { installCommands } from "../../spaces/machine/routes";
 import { Layout } from "../../ui";
 import { Faq } from "../faq";
 import { PoweredBy } from "../powered-by";
+import { anyAgentMessages } from "./any-agent-messages";
 import { kelivoMessages } from "./kelivo-messages";
 import { machineSiteMessages } from "./messages";
+import { SoftwareData } from "./software-data";
 
 const env = workerEnv as unknown as Env;
 
@@ -28,8 +30,10 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
         <div>
           <h1>{m.heading}</h1>
           <p class="m-lead">{m.lead}</p>
+          <ul class="m-points">{m.points.map((point) => <li>{point}</li>)}</ul>
           <div class="row" style="gap:12px;margin-top:20px">
             <a class="btn lg" href="/login">{m.cta}</a>
+            <a class="btn lg secondary" href={localizedPath("/pricing", locale)}>{m.pricing}</a>
           </div>
         </div>
         <div class="m-window" aria-hidden="true">
@@ -68,8 +72,10 @@ export const MachineHome: FC<{ locale: Locale }> = ({ locale }) => {
           </div>
         ))}
       </section>
+      <p class="m-use-case"><a href={localizedPath("/add-computer-use-to-any-agent", locale)}>{anyAgentMessages[locale].link}</a></p>
       <p class="m-use-case"><a href={localizedPath("/use-cases/kelivo", locale)}>{kelivoMessages[locale].link}</a></p>
       <Faq title={m.faqTitle} items={m.faq} />
+      <SoftwareData locale={locale} />
       <PoweredBy />
     </Layout>
   );

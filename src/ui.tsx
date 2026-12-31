@@ -19,6 +19,7 @@ import { Faq } from "./sites/faq";
 import { FeedHome } from "./sites/feed/home";
 import { MachineHome } from "./sites/machine/home";
 import { MachineLayout } from "./sites/machine/layout";
+import { machineSiteMessages } from "./sites/machine/messages";
 import { appVersion } from "./version";
 
 const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
@@ -205,6 +206,7 @@ export const Scripts: FC<{ locale: Locale }> = ({ locale }) => (
 export const Footer: FC<{ locale: Locale; of?: SiteInfo }> = ({ locale, of = site }) => (
   <footer class="site-footer">
     <span>{brandOf(locale, of)} <span class="version" data-version={appVersion()}>{appVersion()}</span></span>
+    {SITE === "machine" ? <a href={localizedPath("/pricing", locale)}>{machineSiteMessages[locale].pricing}</a> : null}
     <a href={localizedPath("/releases", locale)}>{messagesFor(locale).footer.releaseNotes}</a>
     <a href={localizedPath("/privacy", locale)}>{messagesFor(locale).footer.privacy}</a>
     <a href={localizedPath("/terms", locale)}>{messagesFor(locale).footer.terms}</a>
