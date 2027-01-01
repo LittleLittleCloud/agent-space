@@ -66,10 +66,12 @@ function diaperText(e) {
 function title(e) {
   const minutesBetween = (a, b) => (localMs(b) - localMs(a)) / MINUTE;
   switch (e.kind) {
-    case "feed":
-      if (isBreast(e)) return f("nurseTitle", { side: side(e.method) }) + (e.endedAt ? ` · ${duration(minutesBetween(e.occurredAt, e.endedAt))}` : "");
-      if (e.method === "solid") return f("solidTitle");
-      return f(e.method === "bottle_formula" ? "formulaTitle" : "breastMilkTitle", { amount: e.amount ?? "" }).trim();
+    case "feed": {
+      const took = e.endedAt ? ` · ${duration(minutesBetween(e.occurredAt, e.endedAt))}` : "";
+      if (isBreast(e)) return f("nurseTitle", { side: side(e.method) }) + took;
+      if (e.method === "solid") return f("solidTitle") + took;
+      return f(e.method === "bottle_formula" ? "formulaTitle" : "breastMilkTitle", { amount: e.amount ?? "" }).trim() + took;
+    }
     case "diaper":
       return f("diaperTitle", { what: diaperText(e) });
     case "sleep":
@@ -205,7 +207,7 @@ function renderHome(ctx) {
     const bilirubinLabel = units.bilirubin === "umol/L" ? "μmol/L" : "mg/dL";
     const input = (v) => (v ? String(v).replace(" ", "T") : "");
     const now = spaceNow(tz).replace(" ", "T");
-    const hasEnd = e.kind === "sleep" || e.kind === "bath" || e.kind === "outdoor" || (e.kind === "feed" && e.endedAt);
+    const hasEnd = e.kind === "sleep" || e.kind === "bath" || e.kind === "outdoor";
     const seg = (group, options, current) =>
       `<div class="choices" style="--n:${options.length}" data-group="${group}">${options
         .map(([value, label]) => `<button type="button" class="choice-btn" data-value="${value}" aria-pressed="${value === current}">${esc(label)}</button>`)
@@ -230,6 +232,7 @@ function renderHome(ctx) {
         ),
       );
       fields += `<label class="field" data-amount>${fh("amount")} (${esc(units.volume)})<input name="amount" type="number" inputmode="decimal" min="0" step="any" value="${numberIn(e.amount) ?? ""}" /></label>`;
+      fields += `<label class="field">${fh("feedDurationMin")}<input name="duration" type="number" inputmode="numeric" min="1" max="240" step="1" value="${e.durationMin ?? ""}" /></label>`;
     } else if (e.kind === "diaper") {
       fields += field(fh("diaperKind"), seg("diaper", ["wet", "dirty", "both"].map((k) => [k, f(`diaper.${k}`)]), e.diaper));
       fields += field(fh("diaperAmount"), seg("amount", ["small", "normal", "large"].map((k) => [k, f(`amount.${k}`)]), e.wetAmount ?? e.dirtyAmount));
@@ -292,6 +295,8 @@ function renderHome(ctx) {
               patch.amount = amount;
               if (amount !== null) patch.unit = units.volume;
             }
+            const minutes = els.duration.value.trim() === "" ? null : Number(els.duration.value);
+            if (minutes !== (e.durationMin ?? null)) patch.durationMin = minutes;
           } else if (e.kind === "diaper") {
             const kind = getDiaper();
             const amount = getAmount();
@@ -373,6 +378,10 @@ function renderHome(ctx) {
             .join("")}</div>
           ${lastBottle ? `<p class="small muted" style="text-align:center">${fh("lastBottle", { amount: lastBottle.amount, time: clock(lastBottle.occurredAt) })}</p>` : ""}
         </div>
+        <div class="stack-sm"><span class="field-label">${fh("feedDuration")}</span>
+          <div class="choices" style="--n:4" data-group="duration">${[10, 15, 20, 30]
+            .map((n) => `<button type="button" class="choice-btn" data-value="${n}" aria-pressed="false">${fh("minutesN", { n })}</button>`)
+            .join("")}</div></div>
         ${whenField(tz)}`,
       onMount: (dialog, form) => {
         const amount = form.elements.amount;
@@ -387,12 +396,14 @@ function renderHome(ctx) {
           }),
         );
         amount.addEventListener("input", syncPresets);
+        const getDuration = choiceGroup($('[data-group="duration"]', form));
         const getWhen = wireWhen(form, tz);
         form.submitHandler = async () => {
           const value = Number(amount.value);
           if (!(value > 0)) throw new Error(f("amountRequired"));
           const m = getMethod();
-          await write("log_feed", { method: m, amount: value, occurredAt: getWhen() }, f("loggedBottle", { what: f(m === "bottle_formula" ? "formula" : "breastMilk"), amount: `${value} ${unit}` }));
+          const minutes = getDuration();
+          await write("log_feed", { method: m, amount: value, occurredAt: getWhen(), ...(minutes ? { durationMin: Number(minutes) } : {}) }, f("loggedBottle", { what: f(m === "bottle_formula" ? "formula" : "breastMilk"), amount: `${value} ${unit}` }));
         };
       },
       onSubmit: (form) => form.submitHandler(),

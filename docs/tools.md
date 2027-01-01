@@ -10,7 +10,7 @@ Platform tools: `list_spaces`, `set_default_space`, `create_space`, `call_space_
 
 | Tool | Role | Purpose |
 | --- | --- | --- |
-| `log_feed` | member | breast left/right, bottle (breast milk/formula), solids; amount in ml or oz |
+| `log_feed` | member | breast left/right, bottle (breast milk/formula), solids; amount in ml or oz, how long it took in minutes |
 | `log_diaper` | member | wet / dirty / both, optional amount of each (small / normal / large) |
 | `log_sleep` | member | start / end |
 | `log_jaundice` | member | bilirubin reading in mg/dL or μmol/L, skin meter (TcB) or blood test (TSB) |

@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.9",
+    date: "2027-01-01",
+    notes: {
+      en: ["Baby Log: every feed can record how long it took, bottles and solids included. Pick it when you log a bottle, add or change it by editing any feed, or tell your agent. The log shows it next to the feed."],
+      "zh-CN": ["Baby Log：每次喂奶都可以记录喂了多久，瓶喂和辅食也可以。记录瓶喂时可以直接选，其他喂奶记录可以在编辑时补上或修改，也可以告诉你的 agent。记录列表会显示时长。"],
+    },
+  },
+  {
     version: "v0.37.8",
     date: "2026-12-30",
     notes: {

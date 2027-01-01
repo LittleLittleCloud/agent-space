@@ -272,6 +272,7 @@ function present(ctx: ToolContext, event: Event, recordedBy?: string | null) {
     kind: event.kind,
     occurredAt: formatSpaceTime(event.occurredAt, tz),
     endedAt: event.endedAt ? formatSpaceTime(event.endedAt, tz) : null,
+    durationMin: event.kind === "feed" && event.endedAt ? Math.round((event.endedAt.getTime() - event.occurredAt.getTime()) / 60_000) : null,
     method: event.method,
     amount: event.amountMl === null ? null : formatAmount(event.amountMl, unit),
     diaper: event.diaper,
@@ -395,6 +396,8 @@ const unit = z.enum(["ml", "oz"]).optional().describe("Unit of amount. Defaults 
 // Tools
 // ---------------------------------------------------------------------------
 
+const feedDuration = z.number().int().positive().max(240);
+
 const logFeed: WriteTool<{
   method: z.ZodEnum<{ [K in Method]: K }>;
   amount: z.ZodOptional<z.ZodNumber>;
@@ -412,7 +415,7 @@ const logFeed: WriteTool<{
     method: z.enum(FEED_METHODS).describe("breast_left / breast_right (nursing), bottle_breastmilk, bottle_formula, solid"),
     amount: z.number().positive().max(1000).optional().describe("Volume for bottles; omit for nursing"),
     unit,
-    durationMin: z.number().int().positive().max(240).optional().describe("Nursing duration in minutes"),
+    durationMin: feedDuration.optional().describe("How long the feed took in minutes, for nursing, bottles and solids"),
     occurredAt: time("When the feed started"),
     note,
   },
@@ -793,6 +796,7 @@ const updateEvent: WriteTool<{
   eventId: z.ZodString;
   occurredAt: z.ZodOptional<z.ZodString>;
   endedAt: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  durationMin: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   method: z.ZodOptional<z.ZodEnum<{ [K in Method]: K }>>;
   amount: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   unit: typeof unit;
@@ -813,12 +817,13 @@ const updateEvent: WriteTool<{
   name: "update_event",
   title: "Correct an entry",
   description:
-    "Change fields of an existing entry. Your own entries need member; someone else's need admin. null clears endedAt, amount, wetAmount, dirtyAmount, length, headCircumference or note.",
+    "Change fields of an existing entry. Your own entries need member; someone else's need admin. null clears endedAt, durationMin, amount, wetAmount, dirtyAmount, length, headCircumference or note.",
   minRole: "member",
   input: {
     eventId: z.string(),
     occurredAt: z.string().optional(),
     endedAt: z.string().nullable().optional(),
+    durationMin: feedDuration.nullable().optional().describe("Feeds only: how long the feed took in minutes, instead of endedAt"),
     method: z.enum(FEED_METHODS).optional(),
     amount: z.number().positive().max(1000).nullable().optional(),
     unit,
@@ -848,6 +853,10 @@ const updateEvent: WriteTool<{
       throw new SpaceError("invalid_input", "amount and endedAt do not apply to jaundice entries.");
     }
     onlyFor("weight", [input.weight], "weight");
+    onlyFor("feed", [input.durationMin], "durationMin");
+    if (input.durationMin !== undefined && input.endedAt !== undefined) {
+      throw new SpaceError("invalid_input", "Pass durationMin or endedAt, not both.");
+    }
     const isGrowth = before.kind === "weight" || before.kind === "height" || before.kind === "head";
     if (input.length !== undefined && (!isGrowth || before.kind === "head")) {
       throw new SpaceError("invalid_input", "length applies to weight and height entries only.");
@@ -868,6 +877,12 @@ const updateEvent: WriteTool<{
     const after: Event = { ...before, updatedAt: ctx.now };
     if (input.occurredAt !== undefined) after.occurredAt = parseTime(ctx, input.occurredAt, "occurredAt");
     if (input.endedAt !== undefined) after.endedAt = input.endedAt === null ? null : parseTime(ctx, input.endedAt, "endedAt");
+    else if (input.durationMin !== undefined) {
+      after.endedAt = input.durationMin === null ? null : new Date(after.occurredAt.getTime() + input.durationMin * 60_000);
+    } else if (before.kind === "feed" && before.endedAt) {
+      // A feed moved to another start keeps how long it took.
+      after.endedAt = new Date(after.occurredAt.getTime() + before.endedAt.getTime() - before.occurredAt.getTime());
+    }
     if (input.method !== undefined) {
       if (before.kind !== "feed") throw new SpaceError("invalid_input", "method applies to feeds only.");
       after.method = input.method;
@@ -1013,7 +1028,7 @@ const importRow = z.discriminatedUnion("kind", [
     method: z.enum(FEED_METHODS),
     amount: z.number().positive().max(1000).optional(),
     unit,
-    durationMin: z.number().int().positive().max(240).optional(),
+    durationMin: feedDuration.optional(),
     occurredAt: importTime("When the feed started"),
     note,
   }),
@@ -1462,7 +1477,7 @@ export const feedingSpace = defineSpaceType({
   agentGuide: [
     "One space tracks one baby. Every family member logs through their own agent; everyone reads the same log.",
     "Times: pass local wall time like 2026-11-23T03:00 (space time zone) or ISO with offset; omit for now. Resolve 'just now', 'at 3' using get_space's localNow.",
-    "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end; 'gave her a bath' / '洗澡了' → log_bath (+durationMin if they say how long); 'went for a walk', 'outside for an hour' / '出去晒太阳了', '户外 40 分钟' → log_outdoor (durationMin; ask how long if they don't say).",
+    "Map speech to tools: nursing → log_feed method breast_left/breast_right (+durationMin); bottle → bottle_breastmilk or bottle_formula (+amount, +durationMin if they say how long); 'pee/poop' → log_diaper wet/dirty/both; 'fell asleep'/'woke up' → log_sleep start/end; 'gave her a bath' / '洗澡了' → log_bath (+durationMin if they say how long); 'went for a walk', 'outside for an hour' / '出去晒太阳了', '户外 40 分钟' → log_outdoor (durationMin; ask how long if they don't say).",
     "After every write, repeat the stored entry back to the user so they can correct mistakes. If they say it is wrong, call update_event, or undo_last for their latest change.",
     "Moving from another app: convert its export to import_events rows (same fields as log_feed, log_diaper and so on; dryRun first, then the real call with a clientRequestId); duplicates are skipped and undo_last reverts the import.",
     "Diapers: 'wet normal, a little poop' → log_diaper diaper=both wetAmount=normal dirtyAmount=small.",

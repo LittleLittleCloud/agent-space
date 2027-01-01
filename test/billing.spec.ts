@@ -154,27 +154,26 @@ describe("billing", () => {
     const owner = await signUp("Leaver");
     const created = await apiCall<{ id: string }>(owner, "POST", "/spaces", { type: "app", name: "Gone", displayName: "Owner", timezone: "UTC", locale: "en" });
     const spaceId = created.body.id;
-    const today = utcDay();
-    const yesterday = utcDay(Date.now() - 86_400_000);
-    const monthStart = `${today.slice(0, 8)}01`;
-    await addRuns(spaceId, monthStart, 30);
-    await addRuns(spaceId, yesterday, 40);
+    // A fixed day mid-month: on the 1st or 2nd these three days would not be distinct.
+    const today = utcDay(NOW);
+    await addRuns(spaceId, "2026-12-01", 30);
+    await addRuns(spaceId, "2026-12-14", 40);
     await addRuns(spaceId, today, 50);
 
-    await rollupUsage(appEnv);
+    await rollupUsage(appEnv, NOW);
     const ledger = () => appEnv.DB.prepare("SELECT SUM(quantity) AS n FROM owner_usage WHERE owner_id = ? AND meter = 'runs'").bind(owner.id).first<{ n: number }>();
-    const closedRuns = monthStart === today ? 0 : monthStart === yesterday ? 40 : 70;
+    const closedRuns = 70;
     expect((await ledger())?.n ?? 0).toBe(closedRuns);
     // Today is not closed yet.
     expect(await appEnv.DB.prepare("SELECT day FROM usage_rollup WHERE day = ?").bind(today).first()).toBeNull();
     // Running it again writes nothing twice.
-    await rollupUsage(appEnv);
+    await rollupUsage(appEnv, NOW);
     expect((await ledger())?.n ?? 0).toBe(closedRuns);
 
-    expect(line(await monthBill(appEnv, owner.id), "runs").used).toBe(closedRuns + 50);
+    expect(line(await monthBill(appEnv, owner.id, NOW), "runs").used).toBe(closedRuns + 50);
     expect((await apiCall(owner, "DELETE", `/spaces/${spaceId}`)).status).toBe(200);
     // Closed days stay with the owner; today's runs had no owner any more.
-    expect(line(await monthBill(appEnv, owner.id), "runs").used).toBe(closedRuns);
+    expect(line(await monthBill(appEnv, owner.id, NOW), "runs").used).toBe(closedRuns);
   });
 
   it("shows the bill on the usage page", async () => {
