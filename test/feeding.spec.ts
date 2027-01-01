@@ -44,6 +44,27 @@ describe("feeding space type", () => {
     expect(s.lastDiaper.ago).toMatch(/^1[01] min$/);
   });
 
+  it("records how long a feed took, for bottles too, and corrects it", async () => {
+    const mom = await signUp("Mom");
+    const spaceId = await createFeedingSpace(mom);
+    const start = localMinutesAgo(90);
+    const logged = (await tool(mom, spaceId, "log_feed", { method: "bottle_formula", amount: 90, durationMin: 20, occurredAt: start })).body.result.event;
+    expect(logged).toMatchObject({ durationMin: 20, endedAt: localMinutesAgo(70).replace("T", " ") });
+
+    const update = (input: Record<string, unknown>) => tool(mom, spaceId, "update_event", { eventId: logged.id, ...input });
+    expect((await update({ durationMin: 25 })).body.result.event.durationMin).toBe(25);
+    // Moving the start, even past the old end, keeps the duration.
+    const movedTo = localMinutesAgo(40);
+    expect((await update({ occurredAt: movedTo })).body.result.event).toMatchObject({ occurredAt: movedTo.replace("T", " "), durationMin: 25 });
+    expect((await update({ durationMin: 10, endedAt: localMinutesAgo(5) })).status).toBe(400);
+    expect((await update({ durationMin: 0 })).status).toBe(400);
+    expect((await update({ durationMin: null })).body.result.event).toMatchObject({ durationMin: null, endedAt: null });
+
+    const diaper = (await tool(mom, spaceId, "log_diaper", { diaper: "wet" })).body.result.event;
+    expect(diaper.durationMin).toBeNull();
+    expect((await tool(mom, spaceId, "update_event", { eventId: diaper.id, durationMin: 5 })).status).toBe(400);
+  });
+
   it("tracks sleep start/end and refuses overlapping sleeps", async () => {
     const mom = await signUp("Mom");
     const spaceId = await createFeedingSpace(mom);
