@@ -17,6 +17,10 @@ export const FETCH_LIMITS = {
   responseBytes: 2 * 1024 * 1024,
 } as const;
 
+/** What ctx.fetch may send. The hosts bound where a request goes; the method adds nothing POST could not already do. */
+export const FETCH_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
+const READ_METHODS = new Set(["GET", "HEAD"]);
+
 /** Names that mean a machine or network of ours, not a public site. */
 const PRIVATE_SUFFIX = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|arpa|test|example|invalid|onion)$/;
 
@@ -88,9 +92,10 @@ export class Outbound extends RpcTarget {
   async fetch(address: string, init: OutboundInit): Promise<OutboundReply> {
     let url = this.#allowed(address);
     const method = String(init.method ?? "GET").toUpperCase();
-    if (method !== "GET" && method !== "POST") throw new Error("ctx.fetch: only GET and POST are allowed");
+    if (!(FETCH_METHODS as readonly string[]).includes(method)) throw new Error(`ctx.fetch: only ${FETCH_METHODS.join(", ")} are allowed`);
     const body = init.body ?? null;
     if (body !== null && typeof body !== "string") throw new Error("ctx.fetch: body must be a string");
+    if (body !== null && READ_METHODS.has(method)) throw new Error(`ctx.fetch: a ${method} request has no body`);
     if (body !== null && new TextEncoder().encode(body).length > FETCH_LIMITS.requestBytes) throw new Error(`ctx.fetch: the body is larger than ${FETCH_LIMITS.requestBytes / 1024} KB`);
     const headers = new Headers({ "user-agent": "AgentSpace-App/1.0", ...Object.fromEntries((init.headers ?? []).filter(([name]) => !REFUSED_HEADER.test(name))) });
 
@@ -107,7 +112,7 @@ export class Outbound extends RpcTarget {
         throw new Error(`ctx.fetch: ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`);
       }
       const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
-      if (!location || method !== "GET") return { status: response.status, headers: [...response.headers], body: await readText(response, url) };
+      if (!location || !READ_METHODS.has(method)) return { status: response.status, headers: [...response.headers], body: await readText(response, url) };
       await response.body?.cancel();
       if (hop >= FETCH_LIMITS.redirects) throw new Error(`ctx.fetch: too many redirects from ${url.hostname}`);
       const next = this.#allowed(location, url);
