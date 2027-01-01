@@ -14,6 +14,14 @@ export type Release = {
  */
 export const RELEASES: Release[] = [
   {
+    version: "v0.37.10",
+    date: "2027-01-01",
+    notes: {
+      en: ["Machine Space has a guide to letting Meta's Muse use your computer at home, without Tailscale, at /use-cases/muse."],
+      "zh-CN": ["Machine Space 新增指南：不用 Tailscale，让 Meta 的 Muse 远程使用家里的电脑，见 /use-cases/muse。"],
+    },
+  },
+  {
     version: "v0.37.9",
     date: "2027-01-01",
     notes: {

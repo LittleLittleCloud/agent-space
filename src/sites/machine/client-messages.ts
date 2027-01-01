@@ -34,7 +34,7 @@ export const clientCommon = {
   },
 };
 
-export const CLIENTS = ["claude", "chatgpt", "cursor", "codex"] as const;
+export const CLIENTS = ["claude", "chatgpt", "cursor", "codex", "muse"] as const;
 export type Client = (typeof CLIENTS)[number];
 
 /** /use-cases/<client>. Menu names are each client's own; checked against its docs on the date above. */
@@ -169,6 +169,42 @@ export const clientGuides: Record<Client, Localized<ClientGuide>> = {
         "电脑上没有浏览器时，登录命令加上 --no-browser。",
       ],
       docs: { label: "Codex 文档：MCP（英文）", url: "https://developers.openai.com/codex/mcp" },
+    },
+  },
+  muse: {
+    en: {
+      title: "Let Muse use your computer at home, without Tailscale",
+      description: "Ask Meta's Muse to add Machine Space as a custom connector. From your phone, Muse can then run commands, check on long jobs, browse and use a screen on your own Mac, Windows or Linux computer at home. No Tailscale, no VPN, no open ports.",
+      steps: [
+        { text: "Open Muse in the app or at muse.ai and start a new chat. Send this message:", command: "Create a custom connector for Machine Space. It is a remote MCP server over streamable HTTP at {mcp} and it signs in with OAuth." },
+        { text: "When Muse shows the connector card, tap Connect, sign in to Machine Space and choose your machine space." },
+        { text: "Muse tries the tools once. Approve each call in the Sentinel dialog when it asks." },
+      ],
+      ask: "What is running on studio-mac right now? Has my long job finished, and how much GPU memory is in use?",
+      know: [
+        "Muse works from its own computer in Meta's cloud, not on your home network, so it can't reach a computer at home by itself. Machine Space connects the two without Tailscale, a VPN or an open port: the computer dials out, and Muse's calls come back over that connection.",
+        "Meta doesn't review custom connectors. Read the command in each Sentinel approval before you allow it.",
+        "Muse also has a browser of its own. To use the one on your computer, say in the prompt that it should use Machine Space.",
+        "To disconnect it, open Settings, then Connectors in Muse, or remove the computer from the space.",
+      ],
+      docs: { label: "How Muse works with Connectors, in Meta's help center", url: "https://www.meta.com/help/artificial-intelligence/1687253048996149/" },
+    },
+    "zh-CN": {
+      title: "让 Muse 远程使用家里的电脑，不用 Tailscale",
+      description: "在聊天里让 Meta 的 Muse 把 Machine Space 加成自定义连接器，手机上的 Muse 就能在你家里的 Mac、Windows 或 Linux 电脑上运行命令、查看长任务、浏览网页、使用屏幕。不用 Tailscale，不用 VPN，不开端口。",
+      steps: [
+        { text: "在 Muse 应用或 muse.ai 上新开一个对话，发送这段话：", command: "Create a custom connector for Machine Space. It is a remote MCP server over streamable HTTP at {mcp} and it signs in with OAuth." },
+        { text: "Muse 显示连接器卡片后，点 Connect，登录 Machine Space，选择你的 machine space。" },
+        { text: "Muse 会先试用一遍工具。Sentinel 弹出确认时，逐条批准。" },
+      ],
+      ask: "studio-mac 上现在在跑什么？我那个长任务跑完了吗？显存用了多少？",
+      know: [
+        "Muse 在 Meta 云端自己的电脑上工作，不在你家的网络里，自己连不到家里的电脑。Machine Space 不用 Tailscale、VPN 或开端口就能把两边连起来：电脑主动往外连，Muse 的调用顺着这条连接回来。",
+        "Meta 不审核自定义连接器。在 Sentinel 里批准之前，先看清要执行的命令。",
+        "Muse 自己也有浏览器。想用你电脑上的浏览器，在指令里说明要用 Machine Space。",
+        "要断开，在 Muse 的设置里打开 Connectors，或者在空间里删除这台电脑。",
+      ],
+      docs: { label: "Meta 帮助中心：Muse 如何使用连接器（英文）", url: "https://www.meta.com/help/artificial-intelligence/1687253048996149/" },
     },
   },
 };
